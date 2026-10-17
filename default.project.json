@@ -1,0 +1,23 @@
+{
+  "name": "TheLastShift-Night",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Main": { "$path": "src/server/Main.server.lua" },
+      "Services": { "$path": "src/server/Services" }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Main": { "$path": "src/client/Main.client.lua" },
+        "Controllers": { "$path": "src/client/Controllers" }
+      }
+    }
+  }
+}

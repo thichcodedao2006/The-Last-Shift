@@ -1,0 +1,10 @@
+# File place Roblox: map nằm trên Roblox, không đưa vào Git
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+# File sinh tự động cho extension Luau
+sourcemap.json
+
+# Thư mục của Visual Studio
+.vs/
