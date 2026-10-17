@@ -8,3 +8,7 @@ sourcemap.json
 
 # Thư mục của Visual Studio
 .vs/
+
+# Claude Code: file cá nhân, không commit
+.claude/settings.local.json
+CLAUDE.local.md

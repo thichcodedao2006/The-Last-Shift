@@ -78,7 +78,7 @@ Vẫn trong terminal của VS Code (terminal đang ở thư mục repo), chạy:
 rokit install
 ```
 
-Nếu Rokit hỏi có tin tưởng (trust) `rojo-rbx/rojo` không, chọn **yes**. Gõ `rojo --version` để kiểm tra: hiện số phiên bản là được.
+Lệnh này cài đúng phiên bản các công cụ ghi trong `rokit.toml` (Rojo, Selene, StyLua). Nếu Rokit hỏi có tin tưởng (trust) công cụ nào không, chọn **yes**. Gõ `rojo --version` để kiểm tra: hiện số phiên bản là được.
 
 Tiếp theo **tắt Roblox Studio**, rồi chạy:
 
@@ -187,6 +187,7 @@ git push -u origin truong/player-state
 **Thêm service mới:** tạo file `src/server/Services/<TênCụm>/<TênService>.lua`. `Main` tự tìm và chạy mọi module trong `Services`, nên không phải đăng ký thêm ở đâu. Controller phía client làm tương tự, trong `src/client/Controllers/`. Khung mẫu:
 
 ```lua
+--!strict
 local MyService = {}
 
 function MyService.Init(services)
@@ -220,3 +221,62 @@ Lệnh làm mới PATH:
 ```powershell
 $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
 ```
+
+---
+
+## 7. Dùng Claude Code
+
+Repo đã có sẵn cấu hình để Claude Code hiểu dự án: quy ước, hợp đồng giữa các cụm, cùng một số agent và skill dùng chung.
+
+### 7.1. Cài đặt
+
+Cần tài khoản Claude có Claude Code: gói Pro, Max, Team, Enterprise hoặc tài khoản Console. Gói miễn phí không có Claude Code.
+
+- **Trong VS Code (dễ nhất):** mở Extensions (Ctrl+Shift+X), tìm **Claude Code** của Anthropic, bấm **Install**. Cần VS Code 1.94 trở lên.
+- **Trong terminal:** chạy lệnh này trong PowerShell, rồi mở terminal mới và gõ `claude --version` để kiểm tra:
+
+```powershell
+irm https://claude.ai/install.ps1 | iex
+```
+
+Lần đầu mở, Claude Code yêu cầu đăng nhập qua trình duyệt. Luôn mở Claude Code ở **thư mục gốc của repo** (gõ `claude` trong terminal của VS Code, hoặc mở khung Claude Code của extension) để nó đọc được cấu hình bên dưới.
+
+### 7.2. Trong repo có gì
+
+| File | Dùng để |
+|---|---|
+| `CLAUDE.md` | Quy ước và kiến trúc. Claude Code tự đọc ở đầu mỗi phiên |
+| `docs/contracts.md` | Hợp đồng giữa các cụm: API, signal, Attribute, Remote, luồng chính |
+| `.claude/settings.json` | Quyền dùng chung: lệnh nào chạy không cần hỏi, lệnh nào bị chặn |
+| `.claude/agents/luau-reviewer.md` | Agent review code theo 9 quy ước và hợp đồng |
+| `.claude/agents/studio-debugger.md` | Agent tìm lỗi gốc từ Output của Studio |
+| `.claude/skills/new-service/` | Tạo service hoặc controller mới đúng khuôn |
+| `.claude/skills/add-remote/` | Thêm Remote hoặc Attribute theo hợp đồng |
+| `.claude/skills/open-pr/` | Commit, push nhánh và mở Pull Request |
+
+### 7.3. Cách dùng
+
+Cứ nói chuyện bình thường bằng tiếng Việt; Claude tự chọn agent hay skill phù hợp. Muốn gọi thẳng thì:
+
+- `/new-service NoiseService World`: tạo service mới.
+- `/add-remote Crouch`: thêm Remote mới.
+- `/open-pr Thêm stub NightClock`: đóng gói việc đã làm thành Pull Request.
+- "Dùng luau-reviewer review thay đổi của mình": review trước khi mở PR.
+- Dán nguyên đoạn Output có chữ đỏ rồi hỏi "lỗi gì đây, dùng studio-debugger".
+
+### 7.4. Ghi chú riêng của bạn
+
+Tạo file `CLAUDE.local.md` ở thư mục gốc để ghi những gì chỉ đúng với bạn, ví dụ:
+
+```markdown
+Mình là Nam, giữ cụm K3 Người chơi và K5 Quái vật.
+Tên nhánh của mình bắt đầu bằng nam/.
+```
+
+File này đã nằm trong `.gitignore` nên không bị commit. Quyền riêng của bạn (ví dụ cho phép thêm lệnh) để trong `.claude/settings.local.json`, cũng không bị commit.
+
+### 7.5. Lưu ý
+
+- Claude Code cũng phải theo các quy tắc ở mục 3. Đọc lại thay đổi của Claude trước khi commit: bạn vẫn là người chịu trách nhiệm cho code của mình.
+- Muốn sửa hay thêm agent, skill, quy ước thì sửa file trong `.claude/` hoặc `CLAUDE.md` rồi mở Pull Request như với code.
+- Đổi hợp đồng thì sửa `docs/contracts.md` và tài liệu Technical Architecture trong cùng một Pull Request.

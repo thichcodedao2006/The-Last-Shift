@@ -1,0 +1,105 @@
+# Hợp đồng giữa các cụm
+
+Chép từ phần 4 và 5 của tài liệu **Ca Trực Cuối — Technical Architecture** (bản 17/10/2026). Đổi hợp đồng thì sửa cả tài liệu đó và file này trong cùng một Pull Request.
+
+Mỗi cụm công bố 3 thứ: hàm API, signal phát ra và Attribute mình ghi; cụm khác chỉ được dùng 3 thứ đó. Muốn đổi tên hay tham số thì báo người giữ cụm và sửa bảng này trước khi sửa code.
+
+## 4.1. API và signal theo cụm
+
+| Cụm | API công khai (cụm khác gọi) | Signal phát ra |
+|---|---|---|
+| K1 Nền tảng | `Config`, `Defs` (chỉ đọc) · `Net.OnServer(name, fn)`, `Net.FireClient(name, p, ...)`, `Net.FireAll(name, ...)` · `DebugService.Register(name, fn)` · `TelemetryService.Log(event, data)` | — |
+| K2 Thế giới | `WorldService.ZoneOf(pos)`, `Tagged(tag)`, `IsSafe(pos)` · `LightingService.IsLit(pos)`, `SetPower(zone, on)`, `Flicker(pos, radius, sec)`, `AddLight(pos, radius, sec)`, `SetRedLights(building, on)` · `DoorService.Close(door)`, `IsClosed(door)`, `Breach(door, sec)`, `Unlock(door)` · `NoiseService.Emit(pos, radius, source)` | `NoiseService.Heard(pos, radius, source)` · `DoorService.Changed(door, state)` · `LightingService.PowerChanged(zone, on)` |
+| K3 Người chơi | `InteractionService.Register(tag, spec)` · `MovementService.SetCrawl(p, on)`, `AddSpeed(p, id, mult, sec)` · `FlashlightService.IsOn(p)`, `Look(p)`, `Flick(p)`, `Recharge(p)` · `HidingService.IsHidden(p)`, `SpotKind(p)`, `Eject(p)` · `ItemService.Give(p, id)`, `Has(p, id)`, `Consume(p, id)` · `RoleService.Stat(p, name)` | `HidingService.Changed(p, hidden)` · `ItemService.Used(p, id, pos)` · `PingService.Pinged(p, kind, pos)` |
+| K4 Luật của đêm | `PlayerState.Get(p)`, `Request(p, state, reason)` · `NightClock.Now()`, `Advance(min)`, `Hold(reason)`, `Release(reason)`, `LockedMinutes()` · `TaskService.Progress()` · `SanityService.Change(p, delta, reason)`, `Get(p)` · `KnockdownService.Revive(p, by, how)`, `IsImmune(p)` · `NightDirector.Night()`, `Players()` | `NightClock.HourChanged`, `MarkReached`, `Locked`, `Alarm`, `Dawn` · `TaskService.StepDone`, `TaskDone(taskId, finisher, helpers)` · `EventDirector.Started`, `Ended(id, ok)` · `SanityService.Died` · `KnockdownService.Downed`, `Revived` · `PlayerState.Changed(p, old, new)` · `NightDirector.Ended(result)` |
+| K5 Quái vật | `MonsterAI.Spawn(kind, zone)`, `SetMode(mode)`, `Stun(monster, sec)` · `Detection.Multiplier(monster, p)` · `ShadeAI.GazeOf(p)` | `MonsterAI.ChaseStarted(monster, p)`, `ChaseEnded(monster)`, `Caught(monster, p)` |
+| K6 Meta & dữ liệu | `DataService.Get(p)`, `AddSalary(p, n, why)`, `AddXP(p, n)`, `Unlock(p, kind, id)`, `MarkNightWon(p, night)` · `PartyService.JoinData(p)`, `ReturnToLobby(players, summary)` · `PayrollService.Compute(result)` | `DataService.Loaded(p)` |
+| K7 Trình bày | Không có API phía server; chỉ đọc Attribute và nghe Remote `Fx`, `Announce` | — |
+
+- `MonsterAI.SetMode` nhận 4 chế độ: `Normal`; `Alarm` khi Báo động (săn cả nhóm); `Siren` khi còi Đêm 3 thất bại (kéo về người gần nhất 20 giây); `Suppressed` lúc điểm danh (không có quái). Chỉ `NightClock` và `EventDirector` gọi hàm này.
+- Đồ là nơi chạm nhiều cụm nhất: mỗi món khai báo hiệu ứng trong `Defs.Items`, và `ItemService` gọi API công khai của cụm bị tác động: `NoiseService.Emit` cho chai, `LightingService.AddLight` cho pháo sáng, `DoorService.Unlock` cho chìa, `KnockdownService.Revive` cho băng gạc.
+
+## 4.2. Attribute dùng chung
+
+Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi đổi tên hay kiểu. Thời điểm lưu bằng giờ server (`workspace:GetServerTimeNow()`) để client tự đếm ngược.
+
+| Đặt trên | Attribute | Giá trị | Cụm ghi | Ai đọc |
+|---|---|---|---|---|
+| Player | `State` | `Alive`, `Hiding`, `Downed`, `Dead` | Luật của đêm (chỉ `PlayerState`) | Mọi cụm, HUD |
+| Player | `Sanity`, `MaxSanity` | số | Luật của đêm | HUD, FX, Quái vật |
+| Player | `DownedUntil` | giờ server | Luật của đêm | HUD đếm ngược, viền HELP |
+| Player | `Stamina` | 0–1 | Người chơi | HUD, FX |
+| Player | `Battery`, `FlashlightOn` | 0–1, true/false | Người chơi | HUD, Quái vật |
+| Player | `Item1`, `Item2` | mã đồ hoặc `""` | Người chơi | HUD |
+| Player | `Role` | mã role | Người chơi | HUD, Screens |
+| Player | `InSafeZone` | true/false | Thế giới | HUD, FX, Sanity |
+| Player | `NoiseLevel` | 0–3 | Thế giới | HUD (biểu tượng ồn) |
+| Player | `ChasedBy`, `ShadeGaze` | mã quái hoặc `""`, 0–1 | Quái vật | Audio, FX |
+| NightState | `Night`, `Clock` | 1–3, phút game 0–360 | Luật của đêm | HUD, Audio |
+| NightState | `Locked`, `Alarm` | true/false | Luật của đêm | HUD, Audio, FX |
+| NightState | `TasksDone`, `TasksMin`, `TasksTotal` | số | Luật của đêm | HUD |
+| NightState | `Event`, `GateOpenUntil` | mã sự kiện, giờ server | Luật của đêm | HUD, Audio |
+| NightState | `PowerOut`, `DarkZone` | true/false, 0–3 (0 là không) | Thế giới | HUD, FX |
+
+`NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
+
+## 4.3. Remote
+
+Mọi Remote khai báo trong `Shared/Net/Remotes`; server chỉ nhận gói đúng kiểu và đúng tần suất.
+
+| Remote | Chiều | Dữ liệu | Cụm xử lý | Ghi chú |
+|---|---|---|---|---|
+| `Interact` | client → server | targetId, `"Begin"` hoặc `"Cancel"` | Người chơi | Server tự đếm thời gian giữ E rồi gọi handler đã đăng ký |
+| `Sprint`, `Crouch`, `Flashlight` | client → server | true/false | Người chơi | |
+| `Look` | client → server | LookVector | Người chơi | `UnreliableRemoteEvent`, khoảng 10 lần/giây; không bảo đảm tới nơi hay đúng thứ tự nên chỉ dùng cho hướng nhìn |
+| `UseItem`, `DropItem` | client → server | ô 1 hoặc 2 | Người chơi | |
+| `Ping` | hai chiều | loại, vị trí | Người chơi | Server gửi lại cho cả nhóm |
+| `LobbyAction` | client → server | `ChooseNight`, `ChooseRole`, `Buy`, `Ready` + giá trị | Meta | Chỉ có ở place Lobby |
+| `Fx` | server → client | loại, tham số | Trình bày nghe | Luật của đêm, Quái vật gửi: jumpscare, chớp, rung |
+| `Announce` | server → client | khóa chữ, tham số | Trình bày nghe | Loa báo trước 30 phút, dòng nhắc trên HUD |
+
+Định dạng khai báo:
+
+```lua
+-- Shared/Net/Remotes
+return {
+	Interact = { kind = "RemoteEvent", args = { "string", "string" }, perSecond = 10 }, -- targetId, "Begin" | "Cancel"
+	Sprint = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 10 },
+	Look = { kind = "UnreliableRemoteEvent", args = { "Vector3" }, perSecond = 12 }, -- khoảng 10 lần/giây
+	UseItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 }, -- ô 1 hoặc 2
+}
+-- Server: Net.OnServer("UseItem", function(player, slot) ... end)
+-- Net tự bỏ gói sai kiểu hoặc vượt perSecond trước khi gọi hàm.
+```
+
+## 4.4. Dữ liệu lưu
+
+Chỉ `DataService` đọc và ghi DataStore, qua ProfileStore; cụm khác gọi API của `DataService`. Teleport data chỉ gồm số đêm, role từng người và mã party; lương, đồ, XP luôn đọc lại từ DataStore vì client đọc được teleport data.
+
+## 5. Luồng chính
+
+Chỉ module `PlayerState` (cụm Luật của đêm) ghi Attribute `State`; cụm khác xin đổi bằng `PlayerState.Request`, và lời xin bị từ chối (trả về `false`) nếu chuyển không hợp lệ, ví dụ đang nằm bò mà xin vào tủ. Nhờ vậy trốn tủ, nằm bò và chết không bao giờ ghi đè lên nhau.
+
+### Hoàn thành một bước task
+
+1. Client giữ E ở TaskNode và gửi `Interact(targetId, "Begin")`.
+2. `InteractionService` kiểm tra khoảng cách và State là `Alive`, rồi tự đếm thời gian giữ: số giây trong `Defs` nhân hệ số `RoleService.Stat(p, "TaskSpeed")` (Mario nhanh hơn 20%).
+3. Hết thời gian, `InteractionService` gọi handler mà `TaskService` đã đăng ký; `TaskService` ghi bước xong, bước ồn thì gọi `NoiseService.Emit(pos, 40, "task")`.
+4. Bước cuối của task: `TaskService` phát `TaskDone(taskId, finisher, helpers)` và cập nhật `TasksDone`.
+5. `SanityService` nghe `TaskDone` (+15 người làm bước cuối, +5 người giúp); `NightClock` nghe `TaskDone` (+18 phút, dừng ở mốc sự kiện theo luật GDD 4.5).
+6. HUD thấy `TasksDone`, `Clock`, `Sanity` đổi và tự vẽ lại.
+
+### Bị quái bắt
+
+1. `MonsterAI` không bắt người đang nằm bò, đang miễn nhiễm (`KnockdownService.IsImmune`) hoặc đang trong tủ; bắt được thì phát `Caught(monster, p)`.
+2. `KnockdownService` nghe `Caught`. Người đó cầm pháo chuột thì `ItemService.Consume`, `MonsterAI.Stun(monster, 5)` và sanity −10; nếu không thì `PlayerState.Request(p, "Downed")` và ghi `DownedUntil`.
+3. Lúc bò: sanity trừ mỗi giây theo đêm (tổng tối đa 30/35/40), `MovementService.SetCrawl(p, true)`, client vẽ viền HELP từ `State`.
+4. Đồng đội giữ E 3 giây (handler `KnockdownService` đăng ký với `InteractionService`) hoặc dùng băng gạc thì `Revive`, kèm 5 giây miễn nhiễm; quái rời đi tuần hướng khác.
+5. Hết 30 giây thì tự đứng dậy; sanity về 0 lúc nào thì `PlayerState` chuyển `Dead` và client sang xem đồng đội.
+
+### Hết đêm
+
+1. `NightClock` phát `Dawn` lúc 6h; `NightDirector` mở cổng 90 giây và ghi `GateOpenUntil`.
+2. Hết 90 giây, `NightDirector` xét thắng thua theo GDD 2.2 (trường hợp không ai về kịp vẫn chờ Design chốt, đừng tự quyết) rồi phát `Ended(result)`.
+3. `PayrollService` tính lương từng người; `DataService` cộng lương, XP, lore, đánh dấu đêm thắng rồi lưu.
+4. `PartyService` teleport cả nhóm về Lobby kèm tóm tắt; Lobby mở màn tổng kết.
