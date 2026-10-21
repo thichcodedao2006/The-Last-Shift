@@ -9,7 +9,7 @@ function HelloService.Init(_services)
 end
 
 function HelloService.Start()
-	print("[HelloService] Xin chào từ " .. Config.GameName)
+	print("[TestService] Xin chào từ " .. Config.GameName)
 end
 
 return HelloService
