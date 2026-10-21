@@ -1,11 +1,103 @@
--- Mọi con số cân bằng của game nằm ở đây (GDD mục 4)
+--!strict
+-- Mọi con số cân bằng của game (GDD mục 4). Chỉ đọc: service không được ghi vào Config.
+-- Quy ước tên: thời gian ghi đơn vị trong tên (Seconds, Minutes), tốc độ là stud/giây.
 local Config = {}
 
 Config.GameName = "The Last Shift"
 
-Config.Night = {
-	RealMinutes = 34,    -- 0h -> 6h nếu không ai làm task
-	MinutesPerTask = 18, -- mỗi task xong nhảy thêm 18 phút giờ game
+Config.Clock = {
+	RealMinutes = 34,             -- 0h → 6h mất 34 phút thật nếu không ai làm task
+	GameMinutes = 360,            -- 0h → 6h = 360 phút game
+	FastForwardMultiplier = 4,    -- xong hết task thì đồng hồ chạy ×4
+	LockAtMinute = 300,           -- khóa ở 5h nếu thiếu task tối thiểu
+	AlarmAfterLockSeconds = 240,  -- khóa quá 4 phút thì Báo động
+	GateOpenSeconds = 90,         -- 6h mở cổng 90 giây
 }
 
-return Config
+Config.Task = {
+	MinutesPerTask = 18,          -- mỗi task xong cộng 18 phút game
+	MinByPlayers = { [1] = 2, [2] = 2, [3] = 3, [4] = 3 },  -- số task tối thiểu dựa theo số người
+}
+
+Config.Sanity = {
+	Max = 100,
+	DarkDrainEverySeconds = 25,   -- ở chỗ tối, tắt đèn: −1 mỗi 25 giây
+	LockerGraceSeconds = 20,      -- trong tủ quá 20 giây thì bắt đầu trừ
+	LockerDrainPerSecond = 1,     -- tạm
+	TaskFinisherGain = 15,        -- người làm bước cuối của task
+	TaskHelperGain = 5,           -- người giúp
+	SafeZoneGainEverySeconds = 3, -- khu an toàn: +1 mỗi 3 giây...
+	SafeZoneCap = 70,             -- ...tới 70 thì dừng
+	-- 4 mức: 70–100, 30–69, 1–29, 0. FX và Detection dùng chung
+	Tiers = { High = 70, Mid = 30, Low = 1 },
+	LowTierDetectionBonus = 0.25, -- dưới 30: dễ bị phát hiện hơn 25%
+}
+
+Config.Stamina = {
+	WalkSpeed = 12,
+	RunSpeed = 20,
+	CrouchSpeed = 8,              -- tạm
+	CrawlSpeed = 7,               -- nằm bò
+	RunSeconds = 15,              -- chạy liên tục tối đa 15 giây
+	RefillSeconds = 9,            -- hồi từ 0 lên đầy mất 9 giây
+}
+
+Config.Flashlight = {
+	BatterySeconds = 240,         -- khoảng 4 phút dùng liên tục
+	LowThreshold = 0.15,          -- dưới 15% thì nhấp nháy
+	FlickSeconds = 1,             -- chập khi bắt đầu bị dí
+	LookPerSecond = 10,           -- client gửi hướng nhìn khoảng 10 lần/giây
+}
+
+Config.Noise = {
+	Walk = 0,
+	Door = 20,
+	Run = 25,
+	TaskStep = 40,
+	Bottle = 50,
+	LevelDecaySeconds = 3,        -- tạm: NoiseLevel tự về 0 sau vài giây
+	GroupMultiplier = 1,          -- chờ Design chốt (câu hỏi 1)
+}
+
+Config.Hiding = {
+	LockerMaxSeconds = 60,        -- ở tủ quá 60 giây thì bị đẩy ra
+}
+
+Config.Knockdown = {
+	DownedSeconds = 30,
+	SanityLossByNight = { 30, 35, 40 }, -- tổng sanity mất khi nằm bò, theo đêm 1/2/3
+	ReviveHoldSeconds = 3,
+	ImmuneSeconds = 5,
+}
+
+Config.Monster = {
+	PatrolSpeed = 16,
+	ChaseSpeed = 23,
+	ChaseRampSeconds = 4,         -- tăng tốc 16 → 23 trong 4 giây
+	LoseTrackSeconds = 8,
+	CooldownSeconds = 30,         -- yên 30 giây sau mỗi lần bắt hoặc mất dấu
+	BreachSeconds = 2,            -- quái mở cửa đã đóng mất 2 giây
+	SearchSeconds = 6,            -- lục gầm giường, buồng vệ sinh
+	Night1Sensitivity = 2,        -- tạm: Đêm 1 nhạy hơn khoảng 2 lần
+	DetectionCap = 2,             -- tạm: trần của Detection.Multiplier
+}
+
+-- Chế độ Studio: không có teleport data thì dùng các số này
+Config.Dev = {
+	Night = 1,
+	Players = 2,
+	TasksMinOverride = 2,         -- Đêm 1 rút gọn chỉ có 3 task
+	Admins = {} :: { number },    -- UserId được dùng lệnh debug ngoài Studio
+}
+
+-- Không cho phép service ghi vào config (chỉ đọc)
+local function deepFreeze<T>(t: T): T
+	for _, v in t :: any do
+		if type(v) == "table" and not table.isfrozen(v) then
+			deepFreeze(v)
+		end
+	end
+	return table.freeze(t :: any) :: any
+end
+
+return deepFreeze(Config)
