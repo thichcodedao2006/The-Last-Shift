@@ -11,13 +11,56 @@ Mỗi cụm công bố 3 thứ: hàm API, signal phát ra và Attribute mình gh
 | K1 Nền tảng | `Config`, `Defs` (chỉ đọc) · `Net.OnServer(name, fn)`, `Net.FireClient(name, p, ...)`, `Net.FireAll(name, ...)` · `DebugService.Register(name, fn)` · `TelemetryService.Log(event, data)` | — |
 | K2 Thế giới | `WorldService.ZoneOf(pos)`, `Tagged(tag)`, `IsSafe(pos)` · `LightingService.IsLit(pos)`, `SetPower(zone, on)`, `Flicker(pos, radius, sec)`, `AddLight(pos, radius, sec)`, `SetRedLights(building, on)` · `DoorService.Close(door)`, `IsClosed(door)`, `Breach(door, sec)`, `Unlock(door)` · `NoiseService.Emit(pos, radius, source)` | `NoiseService.Heard(pos, radius, source)` · `DoorService.Changed(door, state)` · `LightingService.PowerChanged(zone, on)` |
 | K3 Người chơi | `InteractionService.Register(tag, spec)` · `MovementService.SetCrawl(p, on)`, `AddSpeed(p, id, mult, sec)` · `FlashlightService.IsOn(p)`, `Look(p)`, `Flick(p)`, `Recharge(p)` · `HidingService.IsHidden(p)`, `SpotKind(p)`, `Eject(p)` · `ItemService.Give(p, id)`, `Has(p, id)`, `Consume(p, id)` · `RoleService.Stat(p, name)` | `HidingService.Changed(p, hidden)` · `ItemService.Used(p, id, pos)` · `PingService.Pinged(p, kind, pos)` |
-| K4 Luật của đêm | `PlayerState.Get(p)`, `Request(p, state, reason)` · `NightClock.Now()`, `Advance(min)`, `Hold(reason)`, `Release(reason)`, `LockedMinutes()` · `TaskService.Progress()` · `SanityService.Change(p, delta, reason)`, `Get(p)` · `KnockdownService.Revive(p, by, how)`, `IsImmune(p)` · `NightDirector.Night()`, `Players()` | `NightClock.HourChanged`, `MarkReached`, `Locked`, `Alarm`, `Dawn` · `TaskService.StepDone`, `TaskDone(taskId, finisher, helpers)` · `EventDirector.Started`, `Ended(id, ok)` · `SanityService.Died` · `KnockdownService.Downed`, `Revived` · `PlayerState.Changed(p, old, new)` · `NightDirector.Ended(result)` |
-| K5 Quái vật | `MonsterAI.Spawn(kind, zone)`, `SetMode(mode)`, `Stun(monster, sec)` · `Detection.Multiplier(monster, p)` · `ShadeAI.GazeOf(p)` | `MonsterAI.ChaseStarted(monster, p)`, `ChaseEnded(monster)`, `Caught(monster, p)` |
+| K4 Luật của đêm | `PlayerState.Get(p)`, `Request(p, state, reason)` · `NightClock.Now()`, `Advance(min)`, `Hold(reason)`, `Release(reason)`, `LockedMinutes()` · `TaskService.Progress()` · `SanityService.Change(p, delta, reason)`, `Get(p)` · `KnockdownService.Revive(p, by, how)`, `IsImmune(p)` · `NightDirector.Night()`, `Players()` | `NightClock.HourChanged`, `MarkReached`, `Locked`, `Alarm`, `Dawn` · `TaskService.StepDone`, `TaskDone(taskId, finisher, helpers)` · `EventDirector.Started`, `Ended(id, ok)` (chưa có stub, C4 tuần 11) · `SanityService.Died` · `KnockdownService.Downed`, `Revived` · `PlayerState.Changed(p, old, new)` · `NightDirector.Ended(result)` |
+| K5 Quái vật | `MonsterAI.Spawn(kind, zone)`, `SetMode(mode)`, `Stun(monster, sec)` · `Detection.Multiplier(monster, p)` · `ShadeAI.GazeOf(p)` (chưa có stub, D3 tuần 10) | `MonsterAI.ChaseStarted(monster, p)`, `ChaseEnded(monster)`, `Caught(monster, p)` |
 | K6 Meta & dữ liệu | `DataService.Get(p)`, `AddSalary(p, n, why)`, `AddXP(p, n)`, `Unlock(p, kind, id)`, `MarkNightWon(p, night)` · `PartyService.JoinData(p)`, `ReturnToLobby(players, summary)` · `PayrollService.Compute(result)` | `DataService.Loaded(p)` |
 | K7 Trình bày | Không có API phía server; chỉ đọc Attribute và nghe Remote `Fx`, `Announce` | — |
 
 - `MonsterAI.SetMode` nhận 4 chế độ: `Normal`; `Alarm` khi Báo động (săn cả nhóm); `Siren` khi còi Đêm 3 thất bại (kéo về người gần nhất 20 giây); `Suppressed` lúc điểm danh (không có quái). Chỉ `NightClock` và `EventDirector` gọi hàm này.
 - Đồ là nơi chạm nhiều cụm nhất: mỗi món khai báo hiệu ứng trong `Defs.Items`, và `ItemService` gọi API công khai của cụm bị tác động: `NoiseService.Emit` cho chai, `LightingService.AddLight` cho pháo sáng, `DoorService.Unlock` cho chìa, `KnockdownService.Revive` cho băng gạc.
+
+### 4.1b. Tham số signal và giá trị trả về
+
+Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Người giữ cụm muốn đổi thì sửa bảng này trước.
+
+| Cụm | Signal hoặc hàm | Tham số hoặc giá trị trả về |
+|---|---|---|
+| K1 | `DebugService.Register(name, fn)` | `fn(p: Player, ...string)`; tham số gõ từ chat luôn là chuỗi |
+| K1 | `TelemetryService.Log(event, data)` | `event: string`, `data` là bảng tùy chọn |
+| K2 | `WorldService.ZoneOf(pos)` | trả về `number`; 0 là không thuộc khu nào |
+| K2 | `WorldService.Tagged(tag)` | trả về danh sách `Instance` |
+| K2 | `WorldService.IsSafe(pos)`, `LightingService.IsLit(pos)`, `DoorService.IsClosed(door)` | trả về `boolean` |
+| K2 | `DoorService.Changed` | `(door: Instance, state)`; `state` là `"Open"`, `"Closed"` hoặc `"Locked"` |
+| K2 | `LightingService.PowerChanged` | `(zone: number, on: boolean)` |
+| K3 | `InteractionService.Register(tag, spec)` | `spec` gồm `HoldSeconds`, `MaxDistance` (tùy chọn), `CanUse(p, target)` (tùy chọn), `OnComplete(p, target)` |
+| K3 | `FlashlightService.Look(p)` | trả về `Vector3`, hướng đèn đang chiếu |
+| K3 | `HidingService.Changed` | `(p: Player, hidden: boolean)` |
+| K3 | `HidingService.SpotKind(p)` | trả về `"Locker"`, `"Bed"`, `"Toilet"`, hoặc nil khi không trốn |
+| K3 | `ItemService.Give`, `Has`, `Consume` | trả về `boolean`; `Give` trả `false` khi đã đầy 2 ô |
+| K3 | `ItemService.Used`, `PingService.Pinged` | `(p: Player, id hoặc kind: string, pos: Vector3)` |
+| K3 | `RoleService.Stat(p, name)` | trả về hệ số nhân, mặc định 1 (không đổi gì) |
+| K4 | `PlayerState.Get(p)` | trả về `Types.PlayerStateName` |
+| K4 | `PlayerState.Request(p, state, reason)` | trả về `boolean`; `false` khi chuyển không hợp lệ |
+| K4 | `NightClock.HourChanged` | `(hour: number)`, giờ mới 0–6 |
+| K4 | `NightClock.MarkReached` | `(minute: number)`, phút game của mốc |
+| K4 | `NightClock.Locked`, `Alarm`, `Dawn` | không tham số |
+| K4 | `NightClock.Now()`, `LockedMinutes()` | trả về `number`, tính bằng phút game |
+| K4 | `TaskService.StepDone` | `(taskId: string, step: number, p: Player)` |
+| K4 | `TaskService.TaskDone` | `(taskId: string, finisher: Player, helpers: danh sách Player)` |
+| K4 | `TaskService.Progress()` | trả về 3 số: đã xong, tối thiểu, tổng |
+| K4 | `SanityService.Get(p)` | trả về `number` |
+| K4 | `SanityService.Died` | `(p: Player)` |
+| K4 | `KnockdownService.IsImmune(p)` | trả về `boolean` |
+| K4 | `KnockdownService.Downed` | `(p: Player)` |
+| K4 | `KnockdownService.Revived` | `(p: Player, by: Player hoặc nil, how: string)`; `by` là nil khi tự đứng dậy |
+| K4 | `NightDirector.Night()` | trả về `number` 1–3 |
+| K4 | `NightDirector.Players()` | trả về danh sách `Player` thuộc trận này |
+| K4 | `NightDirector.Ended` | `(result: Types.NightResult)` |
+| K5 | `MonsterAI.Spawn(kind, zone)` | trả về `Model` của con quái, hoặc nil |
+| K5 | `MonsterAI.SetMode(mode)` | `mode: Types.MonsterMode` |
+| K5 | `Detection.Multiplier(monster, p)` | trả về `number`; 1 là bình thường, không vượt `Config.Monster.DetectionCap` |
+
+Kiểu dùng chung giữa các cụm nằm trong `Shared/Types`: `PlayerStateName`, `MonsterMode`, `NightResult`.
 
 ## 4.2. Attribute dùng chung
 
@@ -83,8 +126,8 @@ Chỉ module `PlayerState` (cụm Luật của đêm) ghi Attribute `State`; c�
 ### Hoàn thành một bước task
 
 1. Client giữ E ở TaskNode và gửi `Interact(targetId, "Begin")`.
-2. `InteractionService` kiểm tra khoảng cách và State là `Alive`, rồi tự đếm thời gian giữ: số giây trong `Defs` nhân hệ số `RoleService.Stat(p, "TaskSpeed")` (Mario nhanh hơn 20%).
-3. Hết thời gian, `InteractionService` gọi handler mà `TaskService` đã đăng ký; `TaskService` ghi bước xong, bước ồn thì gọi `NoiseService.Emit(pos, 40, "task")`.
+2. `InteractionService` kiểm tra khoảng cách và State là `Alive`, rồi tự đếm thời gian giữ: số giây trong `Defs` nhân hệ số `RoleService.Stat(p, "TaskHoldTime")` (Mario 0,8: giữ E ngắn hơn 20%).
+3. Hết thời gian, `InteractionService` gọi handler mà `TaskService` đã đăng ký; `TaskService` ghi bước xong, bước ồn thì gọi `NoiseService.Emit(pos, step.Noise, "task")` (bán kính lấy từ `Defs`, mặc định `Config.Noise.TaskStep`).
 4. Bước cuối của task: `TaskService` phát `TaskDone(taskId, finisher, helpers)` và cập nhật `TasksDone`.
 5. `SanityService` nghe `TaskDone` (+15 người làm bước cuối, +5 người giúp); `NightClock` nghe `TaskDone` (+18 phút, dừng ở mốc sự kiện theo luật GDD 4.5).
 6. HUD thấy `TasksDone`, `Clock`, `Sanity` đổi và tự vẽ lại.

@@ -1,0 +1,3 @@
+--!strict
+-- Chứa thông tin các sự kiện như mất điện, còi tập hợp, ...
+return table.freeze({})
