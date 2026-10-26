@@ -1,5 +1,10 @@
 --!strict
 -- Bootstrap server: nạp service theo Init rồi Start
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- Net phải có trước mọi service: lần require đầu ở server sẽ tạo các Remote
+require(ReplicatedStorage.Shared.Net)
+
 type Service = {
 	Init: ((services: { [string]: any }) -> ())?,
 	Start: (() -> ())?,

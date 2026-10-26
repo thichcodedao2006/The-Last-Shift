@@ -1,31 +1,73 @@
 --!strict
--- Hiện là stub. Chỉ sử dụng để các Service khác gọi mà không báo lỗi, chưa có thân hàm
--- Service này dùng để lưu trữ trạng thái của người chơi, thể hiện trạng thái ra khi đưa cho client
--- Chỉ thể hiện việc chuyển trạng thái người chơi, không cần lý do
+-- Services/Player/PlayerState 
+-- Sổ trạng thái người chơi. Chỉ module này ghi Attribute "State" của Player
+-- Cụm khác xin đổi bằng Request; chuyển sai luật thì trả về false.
+-- VD từ Hide không thể qua Downed (bị knock out)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local Types = require(ReplicatedStorage.Shared.Types)
+local TelemetryService = require(script.Parent.Parent.Core.TelemetryService)
+local DebugService = require(script.Parent.Parent.Core.DebugService)
+
+type State = Types.PlayerStateName
 
 local PlayerState = {}
 
-PlayerState.Changed = Signal.new() :: Signal.Signal<Player, Types.PlayerStateName, Types.PlayerStateName>
+-- p, old, new
+PlayerState.Changed = Signal.new() :: Signal.Signal<Player, State, State>
 
-function PlayerState.Get(p: Player): Types.PlayerStateName
-	return (p:GetAttribute("State") or "Alive") :: Types.PlayerStateName
+-- Bảng chuyển hợp lệ: đang là [khóa ngoài] thì được chuyển sang [khóa trong].
+-- Alive → Dead và Hiding → Dead (sanity về 0 ngoài lúc nằm bò)
+local ALLOWED: { [State]: { [State]: boolean } } = {
+	Alive = { Hiding = true, Downed = true, Dead = true },
+	Hiding = { Alive = true, Dead = true },
+	Downed = { Alive = true, Dead = true },
+	Dead = {},
+}
+
+local states: { [Player]: State } = {}
+
+local function setup(p: Player)
+	states[p] = "Alive"
+	p:SetAttribute("State", "Alive")
 end
 
-function PlayerState.Request(p: Player, state: Types.PlayerStateName, _reason: string): boolean
-	-- stub: đồng ý mọi lời xin, chưa kiểm tra luật
-	local old: Types.PlayerStateName = PlayerState.Get(p)
+function PlayerState.Get(p: Player): State
+	return states[p] or "Alive"
+end
+
+function PlayerState.Request(p: Player, state: State, reason: string): boolean
+	if states[p] == nil then
+		return false
+	end
+	local old = states[p]
+	if old == state then
+		return false -- không có gì để đổi
+	end
+	if not ALLOWED[old :: any][state] then
+		return false
+	end
+
+	states[p] = state
 	p:SetAttribute("State", state)
-	PlayerState.Changed:Fire(p, old, state)
+	TelemetryService.Log("state", { userId = p.UserId, from = old, to = state, reason = reason })
+	PlayerState.Changed:Fire(p, old :: any, state)
 	return true
 end
 
 function PlayerState.Start()
-	Players.PlayerAdded:Connect(function(p)
-		p:SetAttribute("State", "Alive")
+	for _, p in Players:GetPlayers() do
+		setup(p)
+	end
+	Players.PlayerAdded:Connect(setup)
+	Players.PlayerRemoving:Connect(function(p)
+		states[p] = nil
+	end)
+	DebugService.Register("state", function(p, target)
+		local ok = PlayerState.Request(p, target :: any, "debug")
+		print(`[PlayerState] {p.Name} xin {target}: {if ok then "được" else "bị từ chối"} (giờ là {PlayerState.Get(p)})`)
 	end)
 end
 
