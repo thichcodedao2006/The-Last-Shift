@@ -1,0 +1,32 @@
+--!strict
+-- Danh bạ Remote của place Night
+-- args: kiểu của từng tham số client gửi lên, theo typeof().
+-- perSecond: số gói tối đa mỗi giây cho mỗi người chơi; 0 nghĩa là client không được gửi.
+
+export type RemoteKind = "RemoteEvent" | "UnreliableRemoteEvent"
+
+export type RemoteSpec = {
+	kind: RemoteKind,
+	args: { string },
+	perSecond: number,
+}
+
+local Remotes: { [string]: RemoteSpec } = {
+	-- client → server
+	Interact = { kind = "RemoteEvent", args = { "string", "string" }, perSecond = 10 },   -- targetId, "Begin" | "Cancel"
+	Sprint = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 10 },
+	Crouch = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 10 },
+	Flashlight = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 10 },
+	Look = { kind = "UnreliableRemoteEvent", args = { "Vector3" }, perSecond = 12 },   -- khoảng 10 lần/giây
+	UseItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },             -- ô 1 hoặc 2
+	DropItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },            -- ô 1 hoặc 2
+
+	-- hai chiều: client gửi lên, server phát lại cho cả nhóm
+	Ping = { kind = "RemoteEvent", args = { "string", "Vector3" }, perSecond = 2 },     -- loại, vị trí
+
+	-- server → client: client không được gửi
+	Fx = { kind = "RemoteEvent", args = {}, perSecond = 0 },        -- loại, tham số
+	Announce = { kind = "RemoteEvent", args = {}, perSecond = 0 },  -- khóa chữ, tham số
+}
+
+return table.freeze(Remotes)

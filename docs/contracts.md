@@ -8,7 +8,7 @@ Mỗi cụm công bố 3 thứ: hàm API, signal phát ra và Attribute mình gh
 
 | Cụm | API công khai (cụm khác gọi) | Signal phát ra |
 |---|---|---|
-| K1 Nền tảng | `Config`, `Defs` (chỉ đọc) · `Net.OnServer(name, fn)`, `Net.FireClient(name, p, ...)`, `Net.FireAll(name, ...)` · `DebugService.Register(name, fn)` · `DebugDraw.Sphere(group, pos, radius, color?, sec?)`, `Line(group, from, to, color?, sec?)`, `Box(group, cframe, size, color?, sec?)`, `Cone(group, origin, dir, angle, range, color?, sec?)`, `IsOn(group)` · `TelemetryService.Log(event, data)` | — |
+| K1 Nền tảng | `Config`, `Defs` (chỉ đọc) · `Net.OnServer(name, fn)`, `Net.FireClient(name, p, ...)`, `Net.FireAll(name, ...)` · `DebugService.Register(name, fn)` · `DebugDraw.Sphere(group, pos, radius, color?, sec?)`, `Line(group, from, to, color?, sec?)`, `Box(group, cframe, size, color?, sec?)`, `Cone(group, origin, dir, angle, range, color?, sec?)`, `IsOn(group)` · `TelemetryService.Log(event, data)`,`Net.Fire(name, ...)`, `Net.OnClient(name, fn)` (phía client) | — |
 | K2 Thế giới | `WorldService.ZoneOf(pos)`, `Tagged(tag)`, `IsSafe(pos)` · `LightingService.IsLit(pos)`, `SetPower(zone, on)`, `Flicker(pos, radius, sec)`, `AddLight(pos, radius, sec)`, `SetRedLights(building, on)` · `DoorService.Close(door)`, `IsClosed(door)`, `Breach(door, sec)`, `Unlock(door)` · `NoiseService.Emit(pos, radius, source)` | `NoiseService.Heard(pos, radius, source)` · `DoorService.Changed(door, state)` · `LightingService.PowerChanged(zone, on)` |
 | K3 Người chơi | `InteractionService.Register(tag, spec)` · `MovementService.SetCrawl(p, on)`, `AddSpeed(p, id, mult, sec)` · `FlashlightService.IsOn(p)`, `Look(p)`, `Flick(p)`, `Recharge(p)` · `HidingService.IsHidden(p)`, `SpotKind(p)`, `Eject(p)` · `ItemService.Give(p, id)`, `Has(p, id)`, `Consume(p, id)` · `RoleService.Stat(p, name)` | `HidingService.Changed(p, hidden)` · `ItemService.Used(p, id, pos)` · `PingService.Pinged(p, kind, pos)` |
 | K4 Luật của đêm | `PlayerState.Get(p)`, `Request(p, state, reason)` · `NightClock.Now()`, `Advance(min)`, `Hold(reason)`, `Release(reason)`, `LockedMinutes()` · `TaskService.Progress()` · `SanityService.Change(p, delta, reason)`, `Get(p)` · `KnockdownService.Revive(p, by, how)`, `IsImmune(p)` · `NightDirector.Night()`, `Players()` | `NightClock.HourChanged`, `MarkReached`, `Locked`, `Alarm`, `Dawn` · `TaskService.StepDone`, `TaskDone(taskId, finisher, helpers)` · `EventDirector.Started`, `Ended(id, ok)` (chưa có stub, C4 tuần 11) · `SanityService.Died` · `KnockdownService.Downed`, `Revived` · `PlayerState.Changed(p, old, new)` · `NightDirector.Ended(result)` |
@@ -116,6 +116,9 @@ return {
 -- Server: Net.OnServer("UseItem", function(player, slot) ... end)
 -- Net tự bỏ gói sai kiểu hoặc vượt perSecond trước khi gọi hàm.
 ```
+
+- Remote chiều server → client (`Fx`, `Announce`) khai báo `perSecond = 0`: client gửi lên đều bị bỏ.
+- Net chỉ kiểm tra số lượng, kiểu, số hữu hạn và độ dài chuỗi (tối đa 200 ký tự). Giá trị hợp lệ (`"Begin"` hay `"Cancel"`, ô 1 hay 2) do handler tự kiểm tra.
 
 ## 4.4. Dữ liệu lưu
 
