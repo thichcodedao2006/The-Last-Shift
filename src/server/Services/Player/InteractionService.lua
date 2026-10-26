@@ -1,20 +1,201 @@
 --!strict
--- -- Hiện là stub. Chỉ sử dụng để các Service khác gọi mà không báo lỗi, chưa có thân hàm
--- Service dùng để kiểm soát sự tương tác của Player với các object, item, ...
+-- Giữ E để tương tác. Cụm khác đăng ký theo tag; server tự đếm thời gian giữ.
+-- Client chỉ báo "Begin" và "Cancel": không có cách nào báo "xong" sớm.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Types = require(ReplicatedStorage.Shared.Types)
+local Validate = require(ServerScriptService.Util.Validate)
+local RoleService = require(script.Parent.RoleService)
+
+-- Server gắn tag này cho mọi vật đã đăng ký; client dùng nó để tìm vật trước mặt
+local INTERACTABLE_TAG = "Interactable"
+
 local InteractionService = {}
 
 export type Spec = {
-	HoldSeconds: number,                                     -- số giây giữ E, trước hệ số TaskSpeed
-	MaxDistance: number?,                                    -- mặc định lấy trong Config sau này
-	CanUse: ((p: Player, target: Instance) -> boolean)?,     -- điều kiện thêm, ví dụ "đang cầm chìa"
-	OnComplete: (p: Player, target: Instance) -> (),         -- gọi khi giữ đủ thời gian
+	HoldSeconds: number | (p: Player, target: Instance) -> number,
+	MaxDistance: number?,                          -- mặc định Config.Interaction.DefaultRange
+	States: { Types.PlayerStateName }?,            -- mặc định chỉ Alive
+	Text: string?,                                 -- chữ hiện trên màn hình, ví dụ "Đóng cửa"
+	CanUse: ((p: Player, target: Instance) -> boolean)?,             -- điều kiện thêm
+	OnComplete: (p: Player, target: Instance) -> (),                 -- giữ đủ thời gian
+	OnCancel: ((p: Player, target: Instance, reason: string) -> ())?, -- "released", "moved", "state", "gone"
 }
 
-local specs: { [string]: Spec } = {}
+type Target = { instance: Instance, tag: string }
+type Hold = { id: string, target: Target, spec: Spec, endsAt: number }
 
+local specs: { [string]: Spec } = {}    -- tag → spec
+local targets: { [string]: Target } = {} -- InteractId → vật
+local holds: { [Player]: Hold } = {}    -- ai đang giữ E vào vật nào
+local nextId = 0
+
+local function rangeOf(spec: Spec): number
+	return spec.MaxDistance or Config.Interaction.DefaultRange
+end
+
+local function stateAllowed(p: Player, spec: Spec): boolean
+	local states = spec.States or { "Alive" }
+	return Validate.StateIs(p, table.unpack(states))
+end
+
+local function clearAttributes(p: Player)
+	p:SetAttribute("InteractId", "")
+	p:SetAttribute("InteractStart", 0)
+	p:SetAttribute("InteractEnd", 0)
+end
+
+local function cancel(p: Player, reason: string)
+	local hold = holds[p]
+	if hold == nil then
+		return
+	end
+	holds[p] = nil
+	clearAttributes(p)
+	local onCancel = hold.spec.OnCancel
+	if onCancel then
+		task.spawn(onCancel, p, hold.target.instance, reason)
+	end
+end
+
+local function complete(p: Player, hold: Hold)
+	holds[p] = nil
+	clearAttributes(p)
+	task.spawn(hold.spec.OnComplete, p, hold.target.instance)
+end
+
+-- Mỗi vật chỉ một người giữ cùng lúc
+local function isBusy(id: string): boolean
+	for _, hold in holds do
+		if hold.id == id then
+			return true
+		end
+	end
+	return false
+end
+
+local function begin(p: Player, id: string)
+	if holds[p] then
+		return -- đang giữ E vào vật khác
+	end
+	local target = targets[id]
+	if target == nil then
+		return -- mã không tồn tại (gõ bừa hoặc vật đã bị xoá)
+	end
+	local spec = specs[target.tag]
+	local instance = target.instance
+	if not stateAllowed(p, spec) then
+		return
+	end
+	if not Validate.Near(p, instance, rangeOf(spec)) then
+		return
+	end
+	if isBusy(id) then
+		return
+	end
+	if spec.CanUse and not spec.CanUse(p, instance) then
+		return
+	end
+
+	local holdSeconds = spec.HoldSeconds
+	local base = if type(holdSeconds) == "function" then holdSeconds(p, instance) else holdSeconds
+	local seconds = base * RoleService.Stat(p, "TaskHoldTime")
+
+	local now = workspace:GetServerTimeNow()
+	holds[p] = { id = id, target = target, spec = spec, endsAt = now + seconds }
+	p:SetAttribute("InteractId", id)
+	p:SetAttribute("InteractStart", now)
+	p:SetAttribute("InteractEnd", now + seconds)
+end
+
+local function update()
+	local now = workspace:GetServerTimeNow()
+	for p, hold in holds do
+		local instance = hold.target.instance
+		if instance.Parent == nil or targets[hold.id] == nil then
+			cancel(p, "gone")
+		elseif not stateAllowed(p, hold.spec) then
+			cancel(p, "state")
+		elseif not Validate.Near(p, instance, rangeOf(hold.spec)) then
+			cancel(p, "moved")
+		elseif now >= hold.endsAt then
+			complete(p, hold)
+		end
+	end
+end
+
+local function addTarget(tag: string, instance: Instance)
+	if instance:GetAttribute("InteractId") ~= nil then
+		warn(`[Interaction] {instance:GetFullName()} đã thuộc một tag tương tác khác; bỏ qua tag {tag}`)
+		return
+	end
+	nextId += 1
+	local id = tostring(nextId)
+	local spec = specs[tag]
+	targets[id] = { instance = instance, tag = tag }
+	instance:SetAttribute("InteractId", id)
+	instance:SetAttribute("InteractText", spec.Text or "")
+	instance:SetAttribute("InteractRange", rangeOf(spec))
+	CollectionService:AddTag(instance, INTERACTABLE_TAG)
+end
+
+local function removeTarget(instance: Instance)
+	local id = instance:GetAttribute("InteractId")
+	if typeof(id) ~= "string" then
+		return
+	end
+	targets[id] = nil -- ai đang giữ vào vật này sẽ bị hủy ở frame sau ("gone")
+	if instance.Parent then -- chỉ bị gỡ tag, vật vẫn còn: xoá dấu để đăng ký lại được
+		instance:SetAttribute("InteractId", nil)
+		instance:SetAttribute("InteractText", nil)
+		instance:SetAttribute("InteractRange", nil)
+		CollectionService:RemoveTag(instance, INTERACTABLE_TAG)
+	end
+end
+
+-- API công khai 
+
+-- Mọi vật mang `tag` (Part hoặc Model) tương tác được theo `spec`, kể cả vật thêm vào sau
 function InteractionService.Register(tag: string, spec: Spec)
-    -- Stub hiện chỉ lưu trữ lại món đồ theo tên của nó, chưa xử lý gì thêm
-	specs[tag] = spec 
+	assert(specs[tag] == nil, `[Interaction] Tag "{tag}" đã được đăng ký`)
+	specs[tag] = spec
+	for _, instance in CollectionService:GetTagged(tag) do
+		addTarget(tag, instance)
+	end
+	CollectionService:GetInstanceAddedSignal(tag):Connect(function(instance)
+		addTarget(tag, instance)
+	end)
+	CollectionService:GetInstanceRemovedSignal(tag):Connect(removeTarget)
+end
+
+function InteractionService.Start()
+	for _, p in Players:GetPlayers() do
+		clearAttributes(p)
+	end
+	Players.PlayerAdded:Connect(clearAttributes)
+	Players.PlayerRemoving:Connect(function(p)
+		holds[p] = nil
+	end)
+
+	Net.OnServer("Interact", function(p, id, phase)
+		if phase == "Begin" then
+			begin(p, id)
+		elseif phase == "Cancel" then
+			local hold = holds[p]
+			if hold and hold.id == id then
+				cancel(p, "released")
+			end
+		end
+		-- phase khác "Begin" và "Cancel" thì bỏ qua: Net chỉ biết đó là chuỗi
+	end)
+
+	RunService.Heartbeat:Connect(update)
 end
 
 return InteractionService

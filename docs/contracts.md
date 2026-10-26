@@ -86,6 +86,8 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | NightState | `Event`, `GateOpenUntil` | mã sự kiện, giờ server | Luật của đêm | HUD, Audio |
 | NightState | `PowerOut`, `DarkZone` | true/false, 0–3 (0 là không) | Thế giới | HUD, FX |
 | Player | `MoveMode` | `Walk`, `Slow`, `Run`, `Crawl` | Người chơi | Audio (bước chân), HUD |
+| Player | `InteractId`, `InteractStart`, `InteractEnd` | mã vật hoặc `""`, giờ server | Người chơi | Prompt giữ E |
+| Vật đã đăng ký | `InteractId`, `InteractText`, `InteractRange` và tag `Interactable` | mã, chữ, stud | Người chơi | Prompt giữ E |
 
 `NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
 

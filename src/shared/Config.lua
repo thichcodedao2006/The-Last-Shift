@@ -90,6 +90,10 @@ Config.Dev = {
 	Admins = {} :: { number },    -- UserId được dùng lệnh debug ngoài Studio
 }
 
+Config.Interaction = {
+	DefaultRange = 8, -- tạm: khoảng cách giữ E nếu spec không ghi MaxDistance
+}
+
 -- Không cho phép service ghi vào config (chỉ đọc)
 local function deepFreeze<T>(t: T): T
 	for _, v in t :: any do
