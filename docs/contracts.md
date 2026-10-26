@@ -8,7 +8,7 @@ Mỗi cụm công bố 3 thứ: hàm API, signal phát ra và Attribute mình gh
 
 | Cụm | API công khai (cụm khác gọi) | Signal phát ra |
 |---|---|---|
-| K1 Nền tảng | `Config`, `Defs` (chỉ đọc) · `Net.OnServer(name, fn)`, `Net.FireClient(name, p, ...)`, `Net.FireAll(name, ...)` · `DebugService.Register(name, fn)` · `TelemetryService.Log(event, data)` | — |
+| K1 Nền tảng | `Config`, `Defs` (chỉ đọc) · `Net.OnServer(name, fn)`, `Net.FireClient(name, p, ...)`, `Net.FireAll(name, ...)` · `DebugService.Register(name, fn)` · `DebugDraw.Sphere(group, pos, radius, color?, sec?)`, `Line(group, from, to, color?, sec?)`, `Box(group, cframe, size, color?, sec?)`, `Cone(group, origin, dir, angle, range, color?, sec?)`, `IsOn(group)` · `TelemetryService.Log(event, data)` | — |
 | K2 Thế giới | `WorldService.ZoneOf(pos)`, `Tagged(tag)`, `IsSafe(pos)` · `LightingService.IsLit(pos)`, `SetPower(zone, on)`, `Flicker(pos, radius, sec)`, `AddLight(pos, radius, sec)`, `SetRedLights(building, on)` · `DoorService.Close(door)`, `IsClosed(door)`, `Breach(door, sec)`, `Unlock(door)` · `NoiseService.Emit(pos, radius, source)` | `NoiseService.Heard(pos, radius, source)` · `DoorService.Changed(door, state)` · `LightingService.PowerChanged(zone, on)` |
 | K3 Người chơi | `InteractionService.Register(tag, spec)` · `MovementService.SetCrawl(p, on)`, `AddSpeed(p, id, mult, sec)` · `FlashlightService.IsOn(p)`, `Look(p)`, `Flick(p)`, `Recharge(p)` · `HidingService.IsHidden(p)`, `SpotKind(p)`, `Eject(p)` · `ItemService.Give(p, id)`, `Has(p, id)`, `Consume(p, id)` · `RoleService.Stat(p, name)` | `HidingService.Changed(p, hidden)` · `ItemService.Used(p, id, pos)` · `PingService.Pinged(p, kind, pos)` |
 | K4 Luật của đêm | `PlayerState.Get(p)`, `Request(p, state, reason)` · `NightClock.Now()`, `Advance(min)`, `Hold(reason)`, `Release(reason)`, `LockedMinutes()` · `TaskService.Progress()` · `SanityService.Change(p, delta, reason)`, `Get(p)` · `KnockdownService.Revive(p, by, how)`, `IsImmune(p)` · `NightDirector.Night()`, `Players()` | `NightClock.HourChanged`, `MarkReached`, `Locked`, `Alarm`, `Dawn` · `TaskService.StepDone`, `TaskDone(taskId, finisher, helpers)` · `EventDirector.Started`, `Ended(id, ok)` (chưa có stub, C4 tuần 11) · `SanityService.Died` · `KnockdownService.Downed`, `Revived` · `PlayerState.Changed(p, old, new)` · `NightDirector.Ended(result)` |
@@ -26,6 +26,8 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | Cụm | Signal hoặc hàm | Tham số hoặc giá trị trả về |
 |---|---|---|
 | K1 | `DebugService.Register(name, fn)` | `fn(p: Player, ...string)`; tham số gõ từ chat luôn là chuỗi |
+| K1 | `DebugDraw.Sphere`, `Line`, `Box`, `Cone` | `group: string` là tên nhóm do cụm gọi tự đặt; nhóm đang tắt (mặc định) thì không vẽ. `color: Color3?` mặc định trắng, `sec: number?` mặc định 1. `Cone`: `angle` là góc mở cả nón tính bằng độ, `range` là độ dài cạnh. Chỉ gọi trên server |
+| K1 | `DebugDraw.IsOn(group)` | trả về `boolean` |
 | K1 | `TelemetryService.Log(event, data)` | `event: string`, `data` là bảng tùy chọn |
 | K2 | `WorldService.ZoneOf(pos)` | trả về `number`; 0 là không thuộc khu nào |
 | K2 | `WorldService.Tagged(tag)` | trả về danh sách `Instance` |
