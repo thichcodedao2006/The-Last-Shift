@@ -85,6 +85,7 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | NightState | `TasksDone`, `TasksMin`, `TasksTotal` | số | Luật của đêm | HUD |
 | NightState | `Event`, `GateOpenUntil` | mã sự kiện, giờ server | Luật của đêm | HUD, Audio |
 | NightState | `PowerOut`, `DarkZone` | true/false, 0–3 (0 là không) | Thế giới | HUD, FX |
+| Player | `MoveMode` | `Walk`, `Slow`, `Run`, `Crawl` | Người chơi | Audio (bước chân), HUD |
 
 `NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
 
