@@ -1,0 +1,236 @@
+--!strict
+-- Controllers/Player/Interaction (cụm K3, client) · B3.2, B3.3
+-- Tìm vật tương tác trước mặt, viền trắng quanh vật, vòng "E" và tên hành động,
+-- gửi Begin/Cancel, vòng tiến độ chạy theo giờ server (InteractStart, InteractEnd trên Player).
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local Input = require(script.Parent.Input)
+
+local INTERACTABLE_TAG = "Interactable"
+local MIN_FACING = 0.5 -- cos 60°: vật phải nằm trong khoảng 60° quanh hướng nhìn
+
+local RING_SIZE = 56       -- đường kính vòng, pixel
+local RING_THICKNESS = 5   -- độ dày vòng, pixel
+
+-- Nửa đầu hiện, nửa sau ẩn, đổi đột ngột ở giữa: dùng để che nửa vòng tròn
+local HALF_MASK = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0),
+	NumberSequenceKeypoint.new(0.5, 0),
+	NumberSequenceKeypoint.new(0.501, 1),
+	NumberSequenceKeypoint.new(1, 1),
+})
+
+local Interaction = {}
+
+local player = Players.LocalPlayer
+
+local focus: Instance? = nil     -- vật đang nhắm tới
+local holdingId: string? = nil   -- mã vật đang giữ E (đã gửi Begin)
+
+local prompt: Frame          -- cả cụm vòng và chữ
+local label: TextLabel       -- tên hành động dưới vòng
+local rightGradient: UIGradient
+local leftGradient: UIGradient
+local highlight: Highlight   -- một Highlight dùng chung, đổi Adornee theo vật
+
+local function positionOf(instance: Instance): Vector3?
+	if instance:IsA("BasePart") then
+		return instance.Position
+	elseif instance:IsA("Model") then
+		return instance:GetPivot().Position
+	end
+	return nil
+end
+
+-- Vật "Interactable" trong tầm, gần tâm màn hình nhất
+local function findFocus(): Instance?
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root == nil then
+		return nil
+	end
+	local camera = workspace.CurrentCamera
+	local best: Instance? = nil
+	local bestFacing = MIN_FACING
+	for _, instance in CollectionService:GetTagged(INTERACTABLE_TAG) do
+		local position = positionOf(instance)
+		local range = instance:GetAttribute("InteractRange")
+		if position and typeof(range) == "number" and (position - root.Position).Magnitude <= range then
+			local toTarget = position - camera.CFrame.Position
+			local facing = if toTarget.Magnitude > 0.1 then camera.CFrame.LookVector:Dot(toTarget.Unit) else 1
+			if facing >= bestFacing then
+				best = instance
+				bestFacing = facing
+			end
+		end
+	end
+	return best
+end
+
+-- Một vòng tròn chỉ có viền, thu vào RING_THICKNESS để viền không bị khung cắt mất
+local function makeRing(parent: Instance, color: Color3, transparency: number): (Frame, UIStroke)
+	local ring = Instance.new("Frame")
+	ring.BackgroundTransparency = 1
+	ring.Size = UDim2.new(1, -RING_THICKNESS * 2, 1, -RING_THICKNESS * 2)
+	ring.Position = UDim2.fromOffset(RING_THICKNESS, RING_THICKNESS)
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = ring
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = RING_THICKNESS
+	stroke.Color = color
+	stroke.Transparency = transparency
+	stroke.Parent = ring
+
+	ring.Parent = parent
+	return ring, stroke
+end
+
+-- Một nửa vòng tiến độ: khung chỉ rộng nửa vòng (cắt phần thừa), bên trong là vòng tròn đầy đủ
+-- có gradient che nửa; xoay gradient thì phần lộ ra trong khung tăng dần
+local function makeHalf(parent: Instance, isRight: boolean): UIGradient
+	local clip = Instance.new("Frame")
+	clip.BackgroundTransparency = 1
+	clip.ClipsDescendants = true
+	clip.Size = UDim2.fromScale(0.5, 1)
+	clip.Position = if isRight then UDim2.fromScale(0.5, 0) else UDim2.fromScale(0, 0)
+	clip.Parent = parent
+
+	local ring, stroke = makeRing(clip, Color3.new(1, 1, 1), 0)
+	-- Vòng rộng gấp đôi khung, đặt sao cho tâm vòng trùng tâm cụm
+	ring.Size = UDim2.new(2, -RING_THICKNESS * 2, 1, -RING_THICKNESS * 2)
+	ring.Position = if isRight
+		then UDim2.new(-1, RING_THICKNESS, 0, RING_THICKNESS)
+		else UDim2.fromOffset(RING_THICKNESS, RING_THICKNESS)
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Transparency = HALF_MASK
+	gradient.Rotation = if isRight then 0 else 180 -- tiến độ 0: cả 2 nửa đều ẩn
+	gradient.Parent = stroke
+	return gradient
+end
+
+-- progress 0–1: nửa phải đầy trong 0–0,5, nửa trái đầy trong 0,5–1 (chiều kim đồng hồ từ 12 giờ)
+local function setProgress(progress: number)
+	rightGradient.Rotation = math.clamp(progress * 360, 0, 180)
+	leftGradient.Rotation = 180 + math.clamp((progress - 0.5) * 360, 0, 180)
+end
+
+local function buildUI()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "InteractionPrompt"
+	gui.ResetOnSpawn = false
+
+	prompt = Instance.new("Frame")
+	prompt.AnchorPoint = Vector2.new(0.5, 0.5)
+	prompt.Position = UDim2.fromScale(0.5, 0.75)
+	prompt.Size = UDim2.fromOffset(RING_SIZE, RING_SIZE)
+	prompt.BackgroundTransparency = 1
+	prompt.Visible = false
+	prompt.Parent = gui
+
+	-- Vòng nền mờ, luôn hiện khi nhắm vào vật
+	makeRing(prompt, Color3.new(0, 0, 0), 0.5)
+
+	-- Hai nửa vòng tiến độ màu trắng
+	rightGradient = makeHalf(prompt, true)
+	leftGradient = makeHalf(prompt, false)
+
+	-- Chữ E ở giữa vòng
+	local key = Instance.new("TextLabel")
+	key.Size = UDim2.fromScale(1, 1)
+	key.BackgroundTransparency = 1
+	key.Font = Enum.Font.GothamBold
+	key.TextSize = 22
+	key.TextColor3 = Color3.new(1, 1, 1)
+	key.TextStrokeTransparency = 0.5
+	key.Text = "E"
+	key.Parent = prompt
+
+	-- Tên hành động dưới vòng
+	label = Instance.new("TextLabel")
+	label.AnchorPoint = Vector2.new(0.5, 0)
+	label.Position = UDim2.new(0.5, 0, 1, 6)
+	label.Size = UDim2.fromOffset(240, 22)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 16
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextStrokeTransparency = 0.4
+	label.Text = ""
+	label.Parent = prompt
+
+	-- Viền trắng quanh vật đang nhắm
+	highlight = Instance.new("Highlight")
+	highlight.FillTransparency = 1                          -- không tô kín, chỉ viền
+	highlight.OutlineColor = Color3.new(1, 1, 1)
+	highlight.OutlineTransparency = 0
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded -- vật khuất sau tường thì không thấy viền
+	highlight.Adornee = nil
+	highlight.Parent = gui
+
+	setProgress(0)
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+
+local function textOf(instance: Instance): string
+	local text = instance:GetAttribute("InteractText")
+	return if typeof(text) == "string" and text ~= "" then text else "Tương tác"
+end
+
+-- Mỗi frame: nếu server đang đếm thì vẽ tiến độ; nếu không thì tìm vật trước mặt
+local function render()
+	local id = player:GetAttribute("InteractId")
+	if typeof(id) == "string" and id ~= "" then
+		local start = player:GetAttribute("InteractStart")
+		local finish = player:GetAttribute("InteractEnd")
+		if typeof(start) == "number" and typeof(finish) == "number" then
+			local now = workspace:GetServerTimeNow()
+			setProgress(math.clamp((now - start) / math.max(finish - start, 0.001), 0, 1))
+			prompt.Visible = true
+		end
+		return
+	end
+
+	setProgress(0)
+	if holdingId == nil then
+		focus = findFocus() -- đang giữ E thì giữ nguyên vật đã chọn
+	end
+	prompt.Visible = focus ~= nil
+	label.Text = if focus then textOf(focus) else ""
+	highlight.Adornee = focus
+end
+
+function Interaction.Start()
+	buildUI()
+
+	Input.Pressed:Connect(function(action)
+		if action ~= "Interact" or focus == nil then
+			return
+		end
+		local id = focus:GetAttribute("InteractId")
+		if typeof(id) ~= "string" then
+			return
+		end
+		holdingId = id
+		Net.Fire("Interact", id, "Begin")
+	end)
+
+	Input.Released:Connect(function(action)
+		if action ~= "Interact" or holdingId == nil then
+			return
+		end
+		Net.Fire("Interact", holdingId, "Cancel")
+		holdingId = nil
+	end)
+
+	RunService.RenderStepped:Connect(render)
+end
+
+return Interaction
