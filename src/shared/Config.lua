@@ -58,9 +58,12 @@ Config.Noise = {
 	Run = 25,
 	TaskStep = 40,
 	Bottle = 50,
-	LevelDecaySeconds = 3,        -- tạm: NoiseLevel tự về 0 sau vài giây
-	GroupMultiplier = 1,          -- chờ Design chốt (câu hỏi 1)
+	LevelDecaySeconds = 3,         -- tạm: NoiseLevel tự về 0 sau vài giây
+	GroupMultiplier = 1,           -- chờ Design chốt (câu hỏi 1)
+	LevelThresholds = {1, 25, 40}, -- Ngưỡng NoiseLevel tương ứng với 3 mốc bán kính
+	GroupRadius = 10			   -- Bán kính tính đồng đội xung quanh
 }
+
 
 Config.Hiding = {
 	LockerMaxSeconds = 60,        -- ở tủ quá 60 giây thì bị đẩy ra
