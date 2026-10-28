@@ -1,11 +1,116 @@
 --!strict
--- Góc nhìn thứ nhất.
+-- Controllers/Player/Camera (cụm K3, client) · B2.1
+-- Góc nhìn thứ nhất "thân thật": nhìn xuống thấy thân, tay, chân của mình như mắt ngoài đời.
+-- Đầu và mọi thứ trên đầu (tóc, mũ, kính) luôn ẩn; phụ kiện nào sát camera cũng ẩn,
+-- để tầm nhìn không bị che dù tóc kiểu gì.
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Đẩy camera ra trước mặt (stud): nhìn xuống không thấy bên trong cổ, ngực.
+-- Lớn quá thì dí sát tường camera có thể lọt qua tường.
+local CAMERA_FORWARD = 0.6
+-- Lưới an toàn: phụ kiện có phần nào cách camera dưới mức này (stud) thì ẩn trong frame đó
+local CAMERA_CLEARANCE = 0.75
+local RENDER_STEP_NAME = "ShowOwnBody"
 
 local Camera = {}
 
+local player = Players.LocalPlayer
+local bodyParts: { BasePart } = {}       -- thân, tay, chân: luôn hiện
+local accessoryParts: { BasePart } = {}  -- phụ kiện không gắn vào đầu: hiện, trừ khi sát camera
+local rebuildQueued = false
+
+-- Phụ kiện này có gắn vào đầu không, theo bất kỳ cách nào
+local function isOnHead(accessory: Accessory, head: BasePart): boolean
+	for _, descendant in accessory:GetDescendants() do
+		-- 1. Điểm gắn trùng tên với điểm gắn trên đầu (cách Roblox tự đặt phụ kiện)
+		if descendant:IsA("Attachment") and head:FindFirstChild(descendant.Name) then
+			return true
+		end
+		-- 2. Nối vào đầu bằng khớp hoặc ràng buộc
+		if descendant:IsA("JointInstance") or descendant:IsA("WeldConstraint") then
+			local joint = descendant :: any
+			if joint.Part0 == head or joint.Part1 == head then
+				return true
+			end
+		elseif descendant:IsA("Constraint") then
+			local constraint = descendant :: any
+			local a0, a1 = constraint.Attachment0, constraint.Attachment1
+			if (a0 and a0.Parent == head) or (a1 and a1.Parent == head) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Lập lại danh sách bộ phận (khi có nhân vật mới hoặc phụ kiện tải xong)
+local function rebuild(character: Model)
+	rebuildQueued = false
+	table.clear(bodyParts)
+	table.clear(accessoryParts)
+	local headInstance = character:FindFirstChild("Head")
+	local head = if headInstance and headInstance:IsA("BasePart") then headInstance else nil
+
+	for _, descendant in character:GetDescendants() do
+		if not descendant:IsA("BasePart") or descendant == head then
+			continue -- đầu luôn ẩn (Roblox tự ẩn ở first person)
+		end
+		local accessory = descendant:FindFirstAncestorOfClass("Accessory")
+		if accessory == nil then
+			table.insert(bodyParts, descendant)
+		elseif head == nil or not isOnHead(accessory, head) then
+			table.insert(accessoryParts, descendant)
+		end
+		-- phụ kiện gắn vào đầu: không đưa vào danh sách nào, nên luôn ẩn
+	end
+end
+
+local function queueRebuild(character: Model)
+	if rebuildQueued then
+		return
+	end
+	rebuildQueued = true
+	task.defer(rebuild, character) -- gom nhiều phụ kiện thêm cùng lúc thành một lần lập lại
+end
+
+-- Phần này có bao trùm hoặc ở sát camera không (hộp của phần, nới thêm CAMERA_CLEARANCE)
+local function nearCamera(part: BasePart, cameraPosition: Vector3): boolean
+	local p = part.CFrame:PointToObjectSpace(cameraPosition)
+	local h = part.Size / 2
+	return math.abs(p.X) <= h.X + CAMERA_CLEARANCE
+		and math.abs(p.Y) <= h.Y + CAMERA_CLEARANCE
+		and math.abs(p.Z) <= h.Z + CAMERA_CLEARANCE
+end
+
+local function onCharacter(character: Model)
+	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	humanoid.CameraOffset = Vector3.new(0, 0, -CAMERA_FORWARD)
+	rebuild(character)
+	-- Tóc, mũ, áo tải sau khi nhân vật xuất hiện; mối nối phụ kiện cũng có thể tới sau
+	character.DescendantAdded:Connect(function()
+		queueRebuild(character)
+	end)
+end
+
 function Camera.Start()
-	Players.LocalPlayer.CameraMode = Enum.CameraMode.LockFirstPerson
+	player.CameraMode = Enum.CameraMode.LockFirstPerson
+
+	if player.Character then
+		task.spawn(onCharacter, player.Character)
+	end
+	player.CharacterAdded:Connect(onCharacter)
+
+	-- Chạy ngay SAU camera của Roblox (camera vừa ẩn cả người), rồi hiện lại những gì được phép
+	RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value + 1, function()
+		local cameraPosition = workspace.CurrentCamera.CFrame.Position
+		for _, part in bodyParts do
+			part.LocalTransparencyModifier = 0
+		end
+		for _, part in accessoryParts do
+			part.LocalTransparencyModifier = if nearCamera(part, cameraPosition) then 1 else 0
+		end
+	end)
 end
 
 return Camera
