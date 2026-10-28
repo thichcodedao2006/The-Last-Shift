@@ -12,6 +12,9 @@ Config.Clock = {
 	LockAtMinute = 300,           -- khóa ở 5h nếu thiếu task tối thiểu
 	AlarmAfterLockSeconds = 240,  -- khóa quá 4 phút thì Báo động
 	GateOpenSeconds = 90,         -- 6h mở cổng 90 giây
+	-- Mốc sự kiện bắt buộc theo đêm (phút game): điểm danh 3h đêm 2, còi tập hợp 4h30 đêm 3 (GDD 4.5)
+	MarksByNight = { [2] = { 180 }, [3] = { 270 } },
+	NormalSpeedBeforeMarkMinutes = 30, -- đang ×4 thì về tốc độ thường 30 phút game trước mốc
 }
 
 Config.Task = {
