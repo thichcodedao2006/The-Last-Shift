@@ -15,20 +15,20 @@ return deepFreeze({
 	-- Chỉnh trong Studio với Lighting.LightingStyle = Realistic (Soft làm đèn nhoè thành mảng sáng).
 	-- Tâm chùm nhận cả 2 đèn (1.5 + 2.2), vùng ngoài chỉ có Spill: tỉ lệ khoảng 60%, mép tự mờ dần.
 	Hotspot = {
-		Brightness = 1.8, -- Roblox (Hotspot Strength). Cao hơn ~2 là tâm cháy trắng khi cách tường ~10 stud
-		Range = 45, -- Roblox, stud, tối đa 60 (suy giảm theo khoảng cách do Roblox tự tính)
+		Brightness = 2, -- Roblox (Hotspot Strength). Cao hơn ~2 là tâm cháy trắng khi cách tường ~10 stud
+		Range = 60, -- Roblox, stud, tối đa 60 (suy giảm theo khoảng cách do Roblox tự tính)
 		Angle = 35, -- Roblox, độ (góc mở cả nón). Guard nhạy sáng đọc góc này
 	},
 	Spill = {
 		Brightness = 2.2, -- Roblox (Spill Strength): sáng hơn Hotspot nhưng trải rộng nên mỗi điểm nhận ít hơn
-		Range = 30, -- Roblox, stud: ngắn hơn Hotspot để xa thì chỉ còn tâm sáng
-		Angle = 60, -- Roblox, độ
+		Range = 40, -- Roblox, stud: ngắn hơn Hotspot để xa thì chỉ còn tâm sáng
+		Angle = 80, -- Roblox, độ
 	},
 	-- Quầng sáng sát người (PointLight). 0 = không tạo (mặc định tắt để bớt nguồn sáng)
 	Glow = { Brightness = 0, Range = 6 },
 
 	-- Logic: vị trí nguồn sáng so với camera (client) hoặc tâm đầu (server). X phải, Y lên, Z âm là phía trước
-	Offset = Vector3.new(0.5, -0.5, -1.1), -- đủ xa phía trước để không nằm trong đầu, tóc, mũ
+	Offset = Vector3.new(0.3, -0.3, -0.3), -- đủ xa phía trước để không nằm trong đầu, tóc, mũ
 	-- Logic: trên máy mình, nhân vật của mình không đổ bóng (nếu không, đầu và tóc che mất tâm sáng)
 	HideOwnShadow = true,
 	-- Logic: tốc độ bám hướng camera; càng lớn càng sát. 0 = không làm mượt (bám tức thì)
@@ -36,11 +36,11 @@ return deepFreeze({
 	-- Logic: nguồn sáng lùi cách tường ít nhất bấy nhiêu stud (chống xuyên tường khi đứng sát)
 	WallMargin = 0.35,
 	-- Logic: chiếu sát vật cản thì giảm sáng để không cháy sáng
-	NearDimDistance = 8, -- stud: bắt đầu giảm khi vật cản gần hơn
-	NearDimMin = 0.3, -- còn lại tối thiểu 30% độ sáng khi dí sát
+	NearDimDistance = 4, -- stud: bắt đầu giảm khi vật cản gần hơn
+	NearDimMin = 0.6, -- còn lại tối thiểu 30% độ sáng khi dí sát
 
 	-- Logic: mức chất lượng cho đèn của chính mình (client). Chọn ở Quality bên dưới.
-	--   HotspotShadows: bật bóng đổ cho Hotspot (cần Lighting.Technology = Future hoặc ShadowMap)
+	--   HotspotShadows: bật bóng đổ cho Hotspot
 	--   Spill: có tạo Spill không
 	Tiers = {
 		High = { HotspotShadows = true, Spill = true },
