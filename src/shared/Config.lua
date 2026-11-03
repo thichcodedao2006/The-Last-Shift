@@ -86,6 +86,39 @@ Config.Monster = {
 	SearchSeconds = 6,            -- lục gầm giường, buồng vệ sinh
 	Night1Sensitivity = 2,        -- tạm: Đêm 1 nhạy hơn khoảng 2 lần
 	DetectionCap = 2,             -- tạm: trần của Detection.Multiplier
+
+	-- Hệ số phát hiện (Roadmap 4.2): tạm cộng dồn, chờ Design chốt câu hỏi 1
+	LockedPerMinuteBonus = 0.2,   -- +20% mỗi phút bị khóa ở 5h
+	DarkZoneBonus = 0.5,          -- +50% khi người chơi ở khu bị cúp điện tới sáng
+	GroupBonus = 0,               -- chờ câu hỏi 1: cộng thêm cho mỗi đồng đội đứng gần
+	GroupRadius = 10,             -- tạm: đồng đội trong bán kính này tính là "đi cùng"
+	LateNightBonus = 0,           -- chờ câu hỏi 1: cộng thêm khi về khuya
+	LateNightFromMinute = 240,    -- tạm: từ 4h là "về khuya"
+
+	-- Tìm đường (PathfindingService). Kích thước theo quái tạm Guard thu còn ~6,3 stud để lọt cửa
+	AgentRadius = 1.5,
+	AgentHeight = 6.5,
+	WaypointSpacing = 4,
+	LookAheadDistance = 3,        -- nhắm điểm trên đường cách bấy nhiêu stud phía trước (lớn = rẽ mượt hơn nhưng cắt góc nhiều hơn)
+	ArriveDistance = 1,           -- cách đích bấy nhiêu stud là tới nơi
+	TurnSpeed = 540,              -- độ/giây: tốc độ xoay hướng đi tối đa
+	StuckSeconds = 1.5,           -- không nhích được 0,5 stud trong bấy nhiêu giây là kẹt
+	MaxDropHeight = 5,            -- đường có nhảy: không nhảy xuống chỗ thấp hơn bấy nhiêu stud (ban công)
+	StuckRetries = 2,             -- kẹt bấy nhiêu lần (mỗi lần tính lại đường) thì dịch chuyển qua chỗ kẹt
+
+	-- Mắt và tai (tạm, GDD chưa ghi số)
+	SightRange = 60,              -- stud, nhân với Detection.Multiplier
+	SightAngle = 110,             -- độ, cả nón nhìn
+	SenseSeconds = 0.2,           -- nhịp kiểm tra nhìn
+}
+
+Config.World = {
+	SafeCheckSeconds = 0.5,      -- tạm: nhịp WorldService kiểm tra ai đang đứng trong khu an toàn
+}
+
+Config.Lighting = {
+	FlickerStepSeconds = 0.08,    -- nhịp đổi sáng/tắt khi đèn chập chờn
+	FlickerOnChance = 0.6,        -- xác suất đèn sáng ở mỗi nhịp chập chờn
 }
 
 -- Chế độ Studio: không có teleport data thì dùng các số này

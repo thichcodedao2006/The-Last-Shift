@@ -27,13 +27,14 @@ local function determineZones()
 	table.clear(zones)
 	table.clear(safes)
 
-	for _,zone in CollectionService.GetTagged("Zone") do
-		local id = zone.GetAttribute("ZoneId")
+	for _,zone in CollectionService:GetTagged("Zone") do
+		local id = zone:GetAttribute("ZoneId")
 		if zone:IsA("BasePart") and typeof(id) == "number" then
 			table.insert(zones, { cframe = zone.CFrame, half = zone.Size / 2, part = zone, id = id })
 		else
 			warn(`[WorldService] Zone sai: {zone:GetFullName()} (cần Part và ZoneId là số)`)
 		end
+	end
 
 	for _, safezone in CollectionService:GetTagged("SafeZone") do
 		local id = safezone:GetAttribute("SafeZoneId")
@@ -46,7 +47,7 @@ local function determineZones()
 			warn(`[WorldService] SafeZone sai: {safezone:GetFullName()} (cần Part + SafeZoneId chuỗi)`)
 		end
 	end
-	end
+end
 
 -- Cập nhật attribute cho player đứng trong safe zone
 local function updateSafeAttribute()
@@ -105,8 +106,6 @@ function WorldService.Start()
 			task.wait(Config.World.SafeCheckSeconds)
 		end
 	end)
-end
-
 end
 
 return WorldService
