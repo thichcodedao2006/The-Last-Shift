@@ -104,11 +104,13 @@ function Camera.Start()
 	-- Chạy ngay SAU camera của Roblox (camera vừa ẩn cả người), rồi hiện lại những gì được phép
 	RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value + 1, function()
 		local cameraPosition = workspace.CurrentCamera.CFrame.Position
+		-- Đang trốn (tủ, buồng, gầm giường): ẩn cả người, vì trong chỗ hẹp xoay camera là thấy thân che kín màn hình
+		local hiding = player:GetAttribute("State") == "Hiding"
 		for _, part in bodyParts do
-			part.LocalTransparencyModifier = 0
+			part.LocalTransparencyModifier = if hiding then 1 else 0
 		end
 		for _, part in accessoryParts do
-			part.LocalTransparencyModifier = if nearCamera(part, cameraPosition) then 1 else 0
+			part.LocalTransparencyModifier = if hiding or nearCamera(part, cameraPosition) then 1 else 0
 		end
 	end)
 end

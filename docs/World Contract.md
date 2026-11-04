@@ -55,7 +55,7 @@ Cột "Attribute" là thứ Builder đặt; *in nghiêng* là không bắt buộ
 | Tag | Gắn lên | Attribute | Đọc bởi | Ghi chú |
 | --- | --- | --- | --- | --- |
 | `TaskNode` | Part hoặc Model chỗ làm bước task | `NodeId`: duy nhất, ví dụ `"16_PhongTruc_Chia"` · `Building` · *`Group`* | `TaskService` | `Defs.Tasks` trỏ tới `NodeId` thay vì tên Part. Bước "lặp ở N điểm" (đóng 6 cửa sổ) dùng chung `Group`, ví dụ `"02_CuaSo"` |
-| `HidingSpot` | Model (tủ, giường, buồng vệ sinh), `PrimaryPart` là chỗ người chơi nấp | `Kind`: `"Locker"`, `"Bed"`, `"Toilet"` | `HidingService` (`SpotKind`), quái (lục 6 giây trừ tủ) | Khoảng 15–20 m một chỗ; mỗi tòa có task ít nhất 2 chỗ (4.9, 5.1) |
+| `HidingSpot` | Model của **cả chỗ trốn** (cả tủ, cả buồng vệ sinh, giường), không gắn lên đồ vật bên trong. `PrimaryPart` là Part vô hình `HidePoint` ở chỗ người chơi nấp | `Kind`: `"Locker"`, `"Bed"`, `"Toilet"` | `HidingService` (`SpotKind`), quái (lục 6 giây trừ tủ) | Khoảng 15–20 m một chỗ; mỗi tòa có task ít nhất 2 chỗ (4.9, 5.1). Cách dựng: mục "Dựng chỗ trốn" |
 | `Door` | Model cánh cửa, `PrimaryPart` là cánh | `Locked`: true/false · `Building` | `DoorService`, quái (mở 2 giây, Intruder phá 6 giây) | Cửa khóa chỉ có ở tòa có sự kiện dí (4.9). Trạng thái lúc chơi do `DoorService` quản |
 | `Window` | Part kính cửa sổ **tầng 1** | `Building` | `DoorService`, `IntruderAI` | Intruder phá trong 3 giây, kính vỡ nghe 60 stud; người chơi không chui qua |
 | `CoffeeMachine` | Model máy cà phê | — | `SanityService` (+10, mỗi máy mỗi người 1 lần/đêm) | Khoảng 8 máy: nhà ăn, căn tin, văn phòng, các chòi (4.11) |
@@ -84,6 +84,24 @@ Không gắn tag:
 - **Đèn hiên ấm ở khu an toàn 41, 42, 33**: GDD ghi "không bao giờ chớp", nên không gắn `PowerGrid` (còn chờ chốt có tắt khi mất điện không).
 - Đèn trang trí muốn luôn sáng (biển hiệu, đèn bàn thờ).
 - Đèn pin, pháo sáng: code tự tạo lúc chơi.
+
+## Dựng chỗ trốn
+
+Code đặt nhân vật vào đúng vị trí và hướng của `PrimaryPart`, và tự mở/đóng cửa nếu chỗ trốn có cửa. Làm cho từng chỗ trốn:
+
+1. **Gom thành một Model**: chọn mọi phần của chỗ trốn (tủ và cánh tủ; bồn cầu và cửa buồng; giường) → Ctrl+G. Tag gắn lên Model này, **không** gắn lên đồ vật bên trong.
+2. **Thêm `HidePoint` (khuyến nghị)**: Part 1×1×1 đặt ở chỗ người chơi đứng/nằm, cao ngang hông nhân vật, **mặt trước quay về phía cửa hoặc khe nhìn**. `Anchored` bật, `Transparency = 1`, tắt `CanCollide`, `CanTouch`, `CanQuery`. Đặt làm `PrimaryPart` của Model. Code đặt nhân vật theo cả vị trí lẫn hướng của `PrimaryPart`. Nếu `PrimaryPart` hiện có đã nằm đúng chỗ người chơi đứng và quay đúng hướng (thử trong game thấy không bị lọt vào đồ vật, như các tủ đã dựng) thì không cần thay.
+3. **Cửa (tủ, buồng vệ sinh)**: đổi tên cánh cửa thành `Door1` (hai cánh thì thêm `Door2`). Cánh cửa là Part hoặc Model đều được, là con trực tiếp của Model chỗ trốn. **Luôn dựng cửa ở thế đóng** (code lấy thế này làm mốc; cửa buồng vệ sinh sẽ được game tự mở sẵn lúc chơi).
+4. **Bản lề**: chọn từng cánh → tab Model → **Edit Pivot** → dời pivot ra **mép cửa có bản lề**. Không cần chọn chiều mở: code tự mở ra phía xa `HidePoint`.
+5. **Cánh cửa không mang tag `Door`**: cửa chỗ trốn do `HidingService` điều khiển, không phải `DoorService`.
+6. **Gắn tag và Attribute**: tag `HidingSpot`, `Kind` đúng loại, `Building` nếu có. Gỡ tag cũ trên đồ vật bên trong nếu đã lỡ gắn.
+7. **Kiểm tra**: chạy `require(game.ServerScriptService.Tools.WorldCheck)()` trong Command Bar và sửa hết lỗi của `HidingSpot`.
+
+| Loại | Có cửa | Ghi chú |
+| --- | --- | --- |
+| `Locker` | Bắt buộc `Door1` (và `Door2` nếu tủ hai cánh) | Ở tối đa 60 giây; khuất khi cửa đóng xong |
+| `Toilet` | Bắt buộc `Door1` (cửa buồng) | Dựng cửa ở thế **đóng**; lúc chơi game tự mở sẵn, chỉ đóng khi có người trốn. Khuất khi cửa đóng xong |
+| `Bed` | Không | `HidePoint` **nằm ngang** sát sàn dưới gầm giường (xoay 90° để nhân vật nằm sấp), **đầu nhân vật hướng ra mép giường** để nhìn ra ngoài; để `HidePoint` đứng thẳng thì nhân vật đứng xuyên qua mặt giường. Thử trong game rồi chỉnh góc xoay. Khuất ngay |
 
 ## Gắn ở đâu theo GDD
 

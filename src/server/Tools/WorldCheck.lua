@@ -54,10 +54,10 @@ local BUILDINGS_BY_ZONE: { [number]: { string } } = {
 	[2] = { "11", "12", "16", "17", "18", "21", "22" },
 	[3] = { "23", "24", "25", "27", "28", "29", "30", "31", "32" },
 }
-local MIN_PER_TASK_BUILDING = { HidingSpot = 2, Door = 2 } -- tòa có task
+local MIN_PER_TASK_BUILDING: { [string]: number } = { HidingSpot = 2, Door = 2 } -- tòa có task
 local COFFEE_EXPECTED = 8
 local LORE_EXPECTED = 4
-local EVENT_ROLES = { PowerFix = { "Breaker", "Fuse" }, Siren = { "HoldDoor", "HoldDoor" }, RollCall = { "Slot" } }
+local EVENT_ROLES: { [string]: { string } } = { PowerFix = { "Breaker", "Fuse" }, Siren = { "HoldDoor", "HoldDoor" }, RollCall = { "Slot" } }
 
 type Report = { [string]: { errors: { string }, warnings: { string } } }
 
@@ -113,7 +113,7 @@ return function(options: { select: boolean? }?)
 	end
 
 	-- Tòa (Building volume) để biết vật nằm trong tòa nào khi vật không ghi Attribute Building
-	local volumes: { [string]: BasePart } = {}
+	local volumes: { [string]: BasePart? } = {}
 	for _, part in CollectionService:GetTagged("Building") do
 		local id = part:GetAttribute("BuildingId")
 		if part:IsA("BasePart") and typeof(id) == "string" then
@@ -229,6 +229,51 @@ return function(options: { select: boolean? }?)
 		end
 	end
 
+	-- 3b. Chỗ trốn (mục "Dựng chỗ trốn"): HidePoint vô hình, cửa Door1/Door2 có bản lề, không lồng tag
+	for _, spot in CollectionService:GetTagged("HidingSpot") do
+		if not spot:IsA("Model") or not spot:IsDescendantOf(workspace) then
+			continue
+		end
+		local key = keyOf(spot)
+		local where = `HidingSpot {short(spot)}`
+		local kind = spot:GetAttribute("Kind")
+
+		local point = spot.PrimaryPart
+		if point and (point.Transparency < 1 or point.CanCollide) then
+			warning(key, `{where}: PrimaryPart "{point.Name}" nên là HidePoint vô hình (Transparency = 1, tắt CanCollide), `
+				.. `nếu không nhân vật có thể bị đặt lọt vào đồ vật. Đã thử trong game thấy đúng thì bỏ qua`, point)
+		end
+
+		local doors = 0
+		for _, name in { "Door1", "Door2" } do
+			local found = spot:FindFirstChild(name)
+			if found and (found:IsA("BasePart") or found:IsA("Model")) then
+				local door = found :: PVInstance
+				doors += 1
+				if CollectionService:HasTag(door, "Door") then
+					err(key, `{where}: {name} đang mang tag Door; cửa chỗ trốn phải gỡ tag này`, door)
+				end
+				local centre = if found:IsA("Model")
+					then (found :: Model):GetBoundingBox().Position
+					else (found :: BasePart).Position
+				if (door:GetPivot().Position - centre).Magnitude < 0.3 then
+					warning(key, `{where}: pivot của {name} đang ở giữa cánh cửa, chưa dời ra bản lề (Edit Pivot)`, door)
+				end
+			end
+		end
+		if kind == "Locker" and doors == 0 then
+			err(key, `{where}: tủ chưa có cánh Door1`, spot)
+		elseif kind == "Toilet" and doors == 0 then
+			err(key, `{where}: buồng vệ sinh chưa có cửa Door1 (gom cửa buồng vào Model chỗ trốn)`, spot)
+		end
+
+		for _, inner in spot:GetDescendants() do
+			if CollectionService:HasTag(inner, "HidingSpot") then
+				err(key, `{where}: bên trong còn {short(inner)} mang tag HidingSpot (tag cũ chưa gỡ)`, inner)
+			end
+		end
+	end
+
 	-- 4. Theo tòa: có khối Building, đủ chỗ trốn và lối ra ở tòa có task
 	local taskBuildings: { [string]: boolean } = {}
 	for _, node in CollectionService:GetTagged("TaskNode") do
@@ -237,13 +282,14 @@ return function(options: { select: boolean? }?)
 			taskBuildings[id] = true
 		end
 	end
-	local counts: { [string]: { [string]: number } } = {}
+	local counts: { [string]: { [string]: number? }? } = {}
 	for tag in MIN_PER_TASK_BUILDING do
 		for _, instance in CollectionService:GetTagged(tag) do
 			local id = buildingOf(instance)
 			if id then
-				counts[id] = counts[id] or {}
-				counts[id][tag] = (counts[id][tag] or 0) + 1
+				local byTag = counts[id] or {}
+				counts[id] = byTag
+				byTag[tag] = (byTag[tag] or 0) + 1
 			end
 		end
 	end
@@ -267,7 +313,8 @@ return function(options: { select: boolean? }?)
 		-- Luật 2 chỗ trốn, 2 lối ra chỉ áp cho tòa vào được (có khối Building), trừ khu an toàn
 		if taskBuildings[id] and volume and not table.find({ "41", "42", "33" }, id) then
 			for tag, minimum in MIN_PER_TASK_BUILDING do
-				local have = (counts[id] and counts[id][tag]) or 0
+				local byTag = counts[id]
+				local have = (byTag and byTag[tag]) or 0
 				if have < minimum then
 					err(key, `Tòa có task nhưng chỉ có {have}/{minimum} {tag}`)
 				end
@@ -276,7 +323,7 @@ return function(options: { select: boolean? }?)
 	end
 
 	-- 5. Số lượng toàn map
-	local safeIds: { [string]: Instance } = {}
+	local safeIds: { [string]: Instance? } = {}
 	for _, part in CollectionService:GetTagged("SafeZone") do
 		local id = part:GetAttribute("SafeZoneId")
 		if typeof(id) == "string" then
