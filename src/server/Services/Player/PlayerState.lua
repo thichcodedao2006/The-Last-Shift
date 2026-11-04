@@ -20,9 +20,10 @@ PlayerState.Changed = Signal.new() :: Signal.Signal<Player, State, State>
 
 -- Bảng chuyển hợp lệ: đang là [khóa ngoài] thì được chuyển sang [khóa trong].
 -- Alive → Dead và Hiding → Dead (sanity về 0 ngoài lúc nằm bò)
+-- Hiding → Downed: quái bắt được người ở chỗ trốn chưa khuất (cửa tủ còn hở, bị thấy lúc chui vào)
 local ALLOWED: { [State]: { [State]: boolean } } = {
 	Alive = { Hiding = true, Downed = true, Dead = true },
-	Hiding = { Alive = true, Dead = true },
+	Hiding = { Alive = true, Downed = true, Dead = true },
 	Downed = { Alive = true, Dead = true },
 	Dead = {},
 }
