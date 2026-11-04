@@ -137,6 +137,17 @@ Config.Interaction = {
 	DefaultRange = 8, -- tạm: khoảng cách giữ E nếu spec không ghi MaxDistance
 }
 
+Config.World = {
+	SafeCheckSeconds = 0.25, -- tạm: chu kỳ ghi InSafeZone
+}
+
+Config.Door = {
+	HoldSeconds = 0.5,        -- giữ E để đóng/mở
+	SwingDegrees = 90,        -- góc mở cửa bản lề
+	AnimSeconds = 0.4,        -- thời gian chạy animation đóng/mở
+	BreachAnimSeconds = 0.15, -- quái phá xong thì cửa bật mở nhanh
+}
+
 -- Không cho phép service ghi vào config (chỉ đọc)
 local function deepFreeze<T>(t: T): T
 	for _, v in t :: any do
