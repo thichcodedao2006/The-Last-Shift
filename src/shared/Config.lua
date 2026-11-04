@@ -64,9 +64,13 @@ Config.Noise = {
 	GroupRadius = 10			   -- Bán kính tính đồng đội xung quanh
 }
 
+Config.World = {
+	SafeCheckSeconds = 0.25		   -- Cứ 0.25s thì check xem player có ở safe zone 1 lần hay không
+}
 
 Config.Hiding = {
 	LockerMaxSeconds = 60,        -- ở tủ quá 60 giây thì bị đẩy ra
+	HoldSeconds = 0.5			  -- thời gian giữ E để tương tác với hiding spot
 }
 
 Config.Knockdown = {
