@@ -24,7 +24,7 @@ local function toLevel(radius: number): number
 	return level
 end
 
--- Điều chỉnh NoiseLevel theo bán kính Noise
+-- Thiết lập NoiseLevel
 local function setLevel(p: Player, level: number)
 	local current = (p:GetAttribute("NoiseLevel") :: number?) or 0
 	if level < current and os.clock() < (levelUntil[p] or 0) then
