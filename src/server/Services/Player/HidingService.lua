@@ -1,11 +1,16 @@
 --!strict
 -- Luật đi trốn: giữ E để vào/ra chỗ trốn có tag HidingSpot (Kind: Locker, Bed, Toilet).
 --   - Vào chỗ trốn: State = Hiding ngay (chặn task, đồ, chạy).
---   - Locker: chỉ tính là trốn (IsHidden = true, Changed true) khi cửa tủ đã ĐÓNG hẳn.
---     Cửa mở lúc vào, tự đóng sau LockerCloseDelay; lúc cửa còn hở quái thấy như thường.
---   - Bed, Toilet: không có cửa, tính là trốn ngay khi vào.
---   - Tủ cho ở tối đa LockerMaxSeconds, hết giờ thì Eject.
+--   - Chỗ trốn có cửa (con tên Door1/Door2: tủ, buồng vệ sinh): chỉ tính là trốn
+--     (IsHidden = true, Changed true) khi cửa đã ĐÓNG hẳn. Cửa mở lúc vào, tự đóng sau
+--     LockerCloseDelay; lúc cửa còn hở quái thấy như thường.
+--   - Không có cửa (giường): tính là trốn ngay khi vào.
+--   - Cửa tủ: đóng khi không có ai. Cửa buồng vệ sinh (Toilet): MỞ khi không có ai,
+--     đóng khi có người trốn, mở lại khi ra (map dựng cửa ở thế đóng; game tự mở lúc chạy).
+--   - Riêng Locker cho ở tối đa LockerMaxSeconds, hết giờ thì Eject.
+--   - Cách Builder dựng chỗ trốn: docs/World Contract.md, mục "Dựng chỗ trốn".
 -- Lệnh debug: /debug hide · /debug hide eject · /debug hide max <giây>
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -15,6 +20,9 @@ local Config = require(ReplicatedStorage.Shared.Config)
 
 export type SpotKind = "Locker" | "Bed" | "Toilet"
 
+-- Loại chỗ trốn để cửa MỞ khi không có ai (các loại khác có cửa thì để đóng)
+local DOOR_REST_OPEN: { [string]: boolean } = { Toilet = true }
+
 type Hide = {
 	spot: Model,
 	kind: SpotKind,
@@ -23,7 +31,7 @@ type Hide = {
 	concealed: boolean,   -- đã thật sự khuất (Locker: cửa đã đóng)
 }
 
-type Leaf = { part: BasePart, hinge: CFrame, sign: number }
+type Leaf = { part: PVInstance, hinge: CFrame, sign: number } -- cánh cửa là Part hoặc Model
 type Locker = { leaves: { Leaf }, alpha: NumberValue, tween: Tween? }
 
 local HidingService = {}
@@ -34,12 +42,28 @@ HidingService.Changed = Signal.new() :: Signal.Signal<Player, boolean, Model?>
 local services: { [string]: any } = {}
 local hiding: { [Player]: Hide? } = {}   -- ai đang ở chỗ trốn nào
 local occupant: { [Model]: Player? } = {} -- chỗ nào đang có người
-local lockers: { [Model]: Locker } = {}   -- trạng thái cửa tủ, tạo khi dùng lần đầu
+local lockers: { [Model]: Locker } = {}   -- trạng thái cửa của chỗ trốn, tạo khi dùng lần đầu
 local nextToken = 0
+local lockerMaxSeconds = Config.Hiding.LockerMaxSeconds -- Config chỉ đọc; /debug hide max đổi biến này
 
 local function rootOf(p: Player): BasePart?
 	local char = p.Character
 	return char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Giữ nhân vật đứng yên trong chỗ trốn: anchor gốc, và tắt bộ giữ thăng bằng của Humanoid
+-- (nằm ngang dưới giường thì Humanoid cứ cố đứng dậy, làm nhân vật và camera giật liên tục)
+local function freeze(p: Player, on: boolean)
+	local root = rootOf(p)
+	if root then
+		root.Anchored = on
+	end
+	local char = p.Character
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.PlatformStand = on
+		humanoid.AutoRotate = not on
+	end
 end
 
 local function kindOf(spot: Instance): SpotKind?
@@ -51,7 +75,7 @@ local function kindOf(spot: Instance): SpotKind?
 	return nil
 end
 
--- Cửa tủ
+-- Cửa chỗ trốn (tủ, buồng vệ sinh)
 
 local function lockerOf(spot: Model): Locker
 	local existing = lockers[spot]
@@ -62,15 +86,20 @@ local function lockerOf(spot: Model): Locker
 	local bodyPos = (spot.PrimaryPart :: BasePart).Position
 	local leaves: { Leaf } = {}
 	for _, name in { "Door1", "Door2" } do
-		local part = spot:FindFirstChild(name)
-		if part and part:IsA("BasePart") then
-			local hinge = part:GetPivot() -- bản lề = pivot Builder đặt ở mép cửa
+		local found = spot:FindFirstChild(name)
+		if found and (found:IsA("BasePart") or found:IsA("Model")) then
+			local door = found :: PVInstance
+			local hinge = door:GetPivot() -- bản lề = pivot Builder đặt ở mép cửa
+			local centre = if found:IsA("Model")
+				then (found :: Model):GetBoundingBox().Position
+				else (found :: BasePart).Position
+			local offset = hinge:PointToObjectSpace(centre) -- tâm cửa nhìn từ bản lề
 			local function centreAt(sign: number): Vector3
-				return (hinge * CFrame.Angles(0, sign * angle, 0) * part.PivotOffset:Inverse()).Position
+				return (hinge * CFrame.Angles(0, sign * angle, 0)):PointToWorldSpace(offset)
 			end
-			-- chiều mở ra ngoài: tâm cánh cửa đi xa thân tủ hơn
+			-- chiều mở ra ngoài: tâm cánh cửa đi xa chỗ nấp (PrimaryPart) hơn
 			local sign = if (centreAt(1) - bodyPos).Magnitude >= (centreAt(-1) - bodyPos).Magnitude then 1 else -1
-			table.insert(leaves, { part = part, hinge = hinge, sign = sign })
+			table.insert(leaves, { part = door, hinge = hinge, sign = sign })
 		end
 	end
 	local alpha = Instance.new("NumberValue") -- 0 = đóng, 1 = mở
@@ -82,6 +111,11 @@ local function lockerOf(spot: Model): Locker
 	local locker: Locker = { leaves = leaves, alpha = alpha, tween = nil }
 	lockers[spot] = locker
 	return locker
+end
+
+-- Chỗ trốn có cánh Door1/Door2 không (tủ, buồng vệ sinh)
+local function hasDoors(spot: Model): boolean
+	return #lockerOf(spot).leaves > 0
 end
 
 -- Mở/đóng cửa tủ; `done` chạy khi tới nơi (không chạy nếu bị lệnh khác cắt ngang)
@@ -133,24 +167,39 @@ local function release(p: Player)
 	hiding[p] = nil
 	occupant[hide.spot] = nil
 
+	freeze(p, false)
 	local root = rootOf(p)
 	if root then
-		root.Anchored = false
 		root.CFrame = hide.returnCFrame
 	end
 	if hide.concealed then
 		HidingService.Changed:Fire(p, false, hide.spot)
 	end
 
-	if hide.kind == "Locker" then
+	if hasDoors(hide.spot) then
 		local spot = hide.spot
-		animate(spot, true, function()
-			task.delay(Config.Hiding.LockerCloseDelay, function()
-				if occupant[spot] == nil then -- có người khác vào thì để luồng của họ lo cửa
-					animate(spot, false)
-				end
+		if DOOR_REST_OPEN[hide.kind] then
+			animate(spot, true) -- buồng vệ sinh: mở cho người chơi ra rồi để mở luôn
+		else
+			animate(spot, true, function()
+				task.delay(Config.Hiding.LockerCloseDelay, function()
+					if occupant[spot] == nil then -- có người khác vào thì để luồng của họ lo cửa
+						animate(spot, false)
+					end
+				end)
 			end)
-		end)
+		end
+	end
+end
+
+-- Lúc server chạy: mở sẵn cửa của các chỗ trốn để mở khi không có ai (map dựng cửa ở thế đóng)
+local function openAtRest(spot: Instance)
+	if not spot:IsA("Model") or spot.PrimaryPart == nil or occupant[spot] ~= nil then
+		return
+	end
+	local kind = spot:GetAttribute("Kind")
+	if typeof(kind) == "string" and DOOR_REST_OPEN[kind] and hasDoors(spot) then
+		lockerOf(spot).alpha.Value = 1 -- mở ngay, không cần hoạt ảnh
 	end
 end
 
@@ -179,9 +228,9 @@ local function enter(p: Player, spot: Model)
 	occupant[spot] = p
 
 	root.CFrame = primary.CFrame
-	root.Anchored = true
+	freeze(p, true)
 
-	if kind == "Locker" then
+	if hasDoors(spot) then
 		-- mở cửa → chờ một chút → tự đóng → lúc đó mới tính là trốn
 		animate(spot, true, function()
 			task.delay(Config.Hiding.LockerCloseDelay, function()
@@ -193,14 +242,17 @@ local function enter(p: Player, spot: Model)
 				end
 			end)
 		end)
-		task.delay(Config.Hiding.LockerMaxSeconds, function()
+	else
+		conceal(p, token) -- không có cửa (giường): khuất ngay
+	end
+
+	if kind == "Locker" then
+		task.delay(lockerMaxSeconds, function() -- B7.2: chỉ tủ bị giới hạn thời gian
 			local hide = hiding[p]
 			if hide and hide.token == token then
 				leave(p, "locker_timeout")
 			end
 		end)
-	else
-		conceal(p, token) -- Bed, Toilet: không có cửa
 	end
 end
 
@@ -238,10 +290,10 @@ local function hideCommand(p: Player, arg: string?, value: string?)
 	if arg == "eject" then
 		HidingService.Eject(p)
 	elseif arg == "max" and tonumber(value) then
-		Config.Hiding.LockerMaxSeconds = tonumber(value) :: number -- áp dụng cho lần vào tủ sau
+		lockerMaxSeconds = tonumber(value) :: number -- áp dụng cho lần vào tủ sau
 	end
 	local hide = hiding[p]
-	print(`[Debug] Trốn: {if hide then hide.kind else "không"} · khuất: {HidingService.IsHidden(p)} · tối đa tủ: {Config.Hiding.LockerMaxSeconds}s`)
+	print(`[Debug] Trốn: {if hide then hide.kind else "không"} · khuất: {HidingService.IsHidden(p)} · tối đa tủ: {lockerMaxSeconds}s`)
 end
 
 function HidingService.Init(s: { [string]: any })
@@ -282,6 +334,11 @@ function HidingService.Start()
 	Players.PlayerAdded:Connect(watchCharacter)
 
 	services.DebugService.Register("hide", hideCommand)
+
+	for _, spot in CollectionService:GetTagged("HidingSpot") do
+		openAtRest(spot)
+	end
+	CollectionService:GetInstanceAddedSignal("HidingSpot"):Connect(openAtRest)
 end
 
 return HidingService
