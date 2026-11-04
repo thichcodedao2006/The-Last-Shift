@@ -50,7 +50,7 @@ local function rebuild()
 	table.clear(zones)
 	table.clear(safes)
 
-	for _, zone in CollectionService:GetTagged("Zone") do
+	for _,zone in CollectionService:GetTagged("Zone") do
 		local id = zone:GetAttribute("ZoneId")
 		if zone:IsA("BasePart") and typeof(id) == "number" then
 			table.insert(zones, { cframe = zone.CFrame, half = zone.Size / 2, part = zone, id = id })

@@ -10,7 +10,8 @@
       "$className": "ServerScriptService",
       "Main": { "$path": "src/server/Main.server.lua" },
       "Services": { "$path": "src/server/Services" },
-      "Util": {"$path": "src/server/Util"}
+      "Util": {"$path": "src/server/Util"},
+      "Tools": { "$path": "src/server/Tools" }
     },
     "StarterPlayer": {
       "$className": "StarterPlayer",
