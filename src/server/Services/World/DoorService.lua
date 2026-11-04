@@ -1,21 +1,493 @@
 --!strict
--- Hiện là stub. Chỉ sử dụng để các Service khác gọi mà không báo lỗi, chưa có thân hàm
--- Service giữ luật của các cánh cửa.
+-- Giữ luật của cửa. Mỗi cánh là một cửa riêng: có trạng thái riêng, giữ E riêng, luôn mở về một phía cố định.
+-- Model mang tag Door chỉ là nhóm các cánh, dùng cho khóa, quái phá cửa và hợp đồng với cụm khác.
+--
+-- Quy ước dữ liệu (World Contract), Builder đặt trong Studio:
+--   Model tag Door, Kieu = "Mo" (bản lề) hoặc "Keo" (cửa kéo); cánh là con cháu tên "Canh..."
+--   Mo:  mỗi cánh để ĐÓNG trong Studio, có Attachment "BanLe" ở mép bản lề.
+--        HuongMo: chiều xoay khi MỞ, nhìn từ trên xuống. 1 = cùng chiều kim đồng hồ, -1 = ngược chiều.
+--                 Đóng thì xoay ngược lại về đúng tư thế trong Studio.
+--        GocMo:   góc mở hẳn (độ), mặc định Config.Door.SwingDegrees.
+--        Hai Attribute trên đặt trên cánh; cánh thiếu thì lấy của Model cửa, rồi mới tới mặc định.
+--        DaMo = true thì cánh mở sẵn lúc vào game.
+--   Keo: HuongKeo (Vector3), DoDaiKeo (stud), TrangThai = "Mo" | "Dong" là vị trí hiện tại trong Studio
+--   Locked = cửa đang khóa, người chơi không mở được; mở bằng chìa (DoorService.Unlock)
+--
+-- Lệnh debug (đứng gần cánh cửa):
+--   /debug door            -- in trạng thái cửa và từng cánh gần nhất
+--   /debug doortoggle      -- đóng/mở cánh gần nhất, bỏ qua khóa
+--   /debug breach [giây]   -- giả quái phá cửa gần nhất, in thời gian thật
+--   /debug unlock          -- mở khóa cửa gần nhất
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
-local Type = require(ReplicatedStorage.Shared.Types)
+local Types = require(ReplicatedStorage.Shared.Types)
+
+type DoorData = {
+	model: Model,
+	leaves: { Leaf },
+	busy: boolean, -- đang bị quái phá
+}
+type Leaf = {
+	node: PVInstance, -- Model "Canh..." hoặc Part cánh
+	door: DoorData,
+	closed: CFrame, -- pivot của cánh lúc đóng
+	hinge: Vector3?, -- cửa bản lề: điểm trên trục xoay
+	angle: number, -- cửa bản lề: góc mở hẳn (radian, theo quy ước CFrame.Angles), đã có dấu
+	slide: Vector3?, -- cửa kéo: độ dời khi mở hẳn
+	center: Vector3, -- tâm cánh lúc đóng
+	open: boolean,
+	alpha: NumberValue, -- tiến độ animation: 0 = đóng hẳn, 1 = mở hẳn
+}
 
 local DoorService = {}
 
-DoorService.Changed = Signal.new() :: Signal.Signal<Instance, Type.DoorState> -- door, state
+DoorService.Changed = Signal.new() :: Signal.Signal<Instance, Types.DoorState> -- door, state
 
-function DoorService.Close(door: Instance) end
+local LEAF_TAG = "DoorLeaf" -- server gắn cho từng cánh, InteractionService đăng ký theo tag này
+local PASS_THROUGH_NAME = "DoorPassThrough"
+local DEBUG_RANGE = 15
 
-function DoorService.IsClosed(door: Instance): boolean
+local services: { [string]: any } = {}
+local doors: { [Instance]: DoorData } = {} -- Model tag Door → dữ liệu cửa
+local leaves: { [Instance]: Leaf } = {} -- cánh → dữ liệu cánh
+
+-- Hình học
+
+local function centerOf(node: PVInstance): Vector3
+	if node:IsA("BasePart") then
+		return node.Position
+	elseif node:IsA("Model") then
+		local cf = node:GetBoundingBox()
+		return cf.Position
+	end
+	return node:GetPivot().Position
+end
+
+-- Xoay cf quanh trục đứng đi qua điểm `pivot`. Góc dương = ngược chiều kim đồng hồ khi nhìn từ trên xuống.
+local function rotateAbout(cf: CFrame, pivot: Vector3, angle: number): CFrame
+	return CFrame.new(pivot) * CFrame.Angles(0, angle, 0) * CFrame.new(-pivot) * cf
+end
+
+local function isLeafName(name: string): boolean
+	return string.match(name, "^Canh") ~= nil
+end
+
+-- Cánh = con cháu tên "Canh..." (Model hoặc Part) không nằm trong một cánh khác
+local function findLeaves(model: Model): { PVInstance }
+	local list: { PVInstance } = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("PVInstance") and (d:IsA("Model") or d:IsA("BasePart")) and isLeafName(d.Name) then
+			local parent = d.Parent
+			local nested = false
+			while parent and parent ~= model do
+				if isLeafName(parent.Name) then
+					nested = true
+					break
+				end
+				parent = parent.Parent
+			end
+			if not nested then
+				table.insert(list, d)
+			end
+		end
+	end
+	return list
+end
+
+local function rootPosition(p: Player): Vector3?
+	local char = p.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root.Position
+	end
+	return nil
+end
+
+-- Attribute của cánh, cánh không có thì lấy của Model cửa
+local function leafAttribute(node: Instance, model: Instance, name: string): any
+	local value = node:GetAttribute(name)
+	if value == nil then
+		value = model:GetAttribute(name)
+	end
+	return value
+end
+
+-- Trạng thái
+
+local function isLocked(model: Instance): boolean
+	return model:GetAttribute("Locked") == true
+end
+
+local function anyOpen(door: DoorData): boolean
+	for _, leaf in door.leaves do
+		if leaf.open then
+			return true
+		end
+	end
 	return false
 end
 
-function DoorService.Breach(door: Instance, sec: number) end
-function DoorService.Unlock(door: Instance) end
+local function stateOf(door: DoorData): Types.DoorState
+	if anyOpen(door) then
+		return "Open"
+	elseif isLocked(door.model) then
+		return "Locked"
+	end
+	return "Closed"
+end
+
+-- Tư thế của cánh ở tiến độ alpha (0 = đóng hẳn, 1 = mở hẳn)
+local function poseOf(leaf: Leaf, alpha: number): CFrame
+	local slide = leaf.slide
+	if slide then
+		return CFrame.new(slide * alpha) * leaf.closed
+	end
+	local hinge = leaf.hinge
+	if hinge == nil then
+		return leaf.closed
+	end
+	return rotateAbout(leaf.closed, hinge, leaf.angle * alpha)
+end
+
+local function refreshDoor(door: DoorData)
+	door.model:SetAttribute("Open", anyOpen(door))
+	DoorService.Changed:Fire(door.model, stateOf(door))
+end
+
+-- Đóng hoặc mở một cánh
+local function setLeafOpen(leaf: Leaf, open: boolean, seconds: number?)
+	if leaf.open == open then
+		return
+	end
+	leaf.open = open
+	leaf.node:SetAttribute("Open", open)
+	local info = TweenInfo.new(seconds or Config.Door.AnimSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(leaf.alpha, info, { Value = if open then 1 else 0 }):Play()
+	refreshDoor(leaf.door)
+end
+
+-- Cửa thường: quái tính đường xuyên qua cánh đóng (C6.3). Cửa khóa: cánh là vật cản, quái đi vòng.
+local function setPassThrough(door: DoorData, on: boolean)
+	for _, leaf in door.leaves do
+		local parts: { Instance } = leaf.node:GetDescendants()
+		table.insert(parts, leaf.node)
+		for _, part in parts do
+			if part:IsA("BasePart") then
+				local existing = part:FindFirstChild(PASS_THROUGH_NAME)
+				if on and existing == nil then
+					local modifier = Instance.new("PathfindingModifier")
+					modifier.Name = PASS_THROUGH_NAME
+					modifier.Label = "Door"
+					modifier.PassThrough = true
+					modifier.Parent = part
+				elseif not on and existing then
+					existing:Destroy()
+				end
+			end
+		end
+	end
+end
+
+-- Dựng dữ liệu
+
+local function makeLeaf(door: DoorData, node: PVInstance, kind: string): Leaf?
+	local model = door.model
+	local leaf: Leaf = {
+		node = node,
+		door = door,
+		closed = node:GetPivot(),
+		hinge = nil,
+		angle = 0,
+		slide = nil,
+		center = centerOf(node),
+		open = false,
+		alpha = Instance.new("NumberValue"),
+	}
+
+	if kind == "Mo" then
+		local hinge = node:FindFirstChild("BanLe", true)
+		if hinge == nil or not hinge:IsA("Attachment") then
+			warn(`[DoorService] {node:GetFullName()} thiếu Attachment BanLe, bỏ qua cánh này`)
+			return nil
+		end
+		leaf.hinge = hinge.WorldPosition
+
+		local huong = leafAttribute(node, model, "HuongMo")
+		if huong ~= 1 and huong ~= -1 then
+			warn(`[DoorService] {node:GetFullName()} HuongMo phải là 1 hoặc -1, tạm dùng 1`)
+			huong = 1
+		end
+		local degrees = leafAttribute(node, model, "GocMo")
+		if typeof(degrees) ~= "number" or degrees <= 0 or degrees > 180 then
+			if degrees ~= nil then
+				warn(`[DoorService] {node:GetFullName()} GocMo phải từ 1 tới 180 độ, tạm dùng mặc định`)
+			end
+			degrees = Config.Door.SwingDegrees
+		end
+		-- HuongMo = 1 là cùng chiều kim đồng hồ, tức góc âm theo quy ước CFrame.Angles
+		leaf.angle = -huong * math.rad(degrees)
+	else
+		local dir = model:GetAttribute("HuongKeo")
+		local length = model:GetAttribute("DoDaiKeo")
+		if typeof(dir) ~= "Vector3" or typeof(length) ~= "number" or dir.Magnitude < 0.01 then
+			warn(`[DoorService] {model:GetFullName()} là cửa kéo nhưng thiếu HuongKeo hoặc DoDaiKeo`)
+			return nil
+		end
+		local offset = dir.Unit * length
+		leaf.slide = offset
+		if model:GetAttribute("TrangThai") == "Mo" then
+			-- Trong Studio cánh đang ở vị trí mở: lùi lại để ra tư thế đóng
+			leaf.closed = CFrame.new(-offset) * leaf.closed
+			leaf.center -= offset
+			leaf.open = true
+			leaf.alpha.Value = 1
+		end
+	end
+
+	leaf.alpha.Changed:Connect(function(value: number)
+		node:PivotTo(poseOf(leaf, value))
+	end)
+	node:SetAttribute("Open", leaf.open)
+	return leaf
+end
+
+local function setup(instance: Instance)
+	if doors[instance] then
+		return
+	end
+	if not instance:IsA("Model") then
+		warn(`[DoorService] Door phải là Model: {instance:GetFullName()}`)
+		return
+	end
+	local kind = instance:GetAttribute("Kieu")
+	if kind ~= "Mo" and kind ~= "Keo" then
+		warn(`[DoorService] {instance:GetFullName()} có Kieu "{kind}" không hỗ trợ (cần "Mo" hoặc "Keo")`)
+		return
+	end
+
+	local door: DoorData = { model = instance, leaves = {}, busy = false }
+	for _, node in findLeaves(instance) do
+		local leaf = makeLeaf(door, node, kind)
+		if leaf then
+			table.insert(door.leaves, leaf)
+		end
+	end
+	if #door.leaves == 0 then
+		warn(`[DoorService] {instance:GetFullName()} không có cánh nào dùng được`)
+		return
+	end
+
+	doors[instance] = door
+	for _, leaf in door.leaves do
+		leaves[leaf.node] = leaf
+		CollectionService:AddTag(leaf.node, LEAF_TAG)
+	end
+	setPassThrough(door, not isLocked(instance))
+
+	-- Cửa bản lề DaMo: Builder để cánh đóng trong Studio, game mở sẵn theo HuongMo của từng cánh
+	if kind == "Mo" and instance:GetAttribute("DaMo") == true then
+		for _, leaf in door.leaves do
+			leaf.open = true
+			leaf.node:SetAttribute("Open", true)
+			leaf.alpha.Value = 1
+		end
+	end
+	instance:SetAttribute("Open", anyOpen(door))
+end
+
+local function teardown(instance: Instance)
+	local door = doors[instance]
+	if door == nil then
+		return
+	end
+	doors[instance] = nil
+	for _, leaf in door.leaves do
+		leaves[leaf.node] = nil
+		CollectionService:RemoveTag(leaf.node, LEAF_TAG)
+	end
+end
+
+-- Nhận cả Model cửa lẫn một cánh
+local function doorData(instance: Instance): DoorData?
+	local door = doors[instance]
+	if door then
+		return door
+	end
+	local leaf = leaves[instance]
+	return if leaf then leaf.door else nil
+end
+
+-- Lệnh debug
+
+local function nearestLeaf(p: Player): Leaf
+	local pos = rootPosition(p)
+	if pos == nil then
+		error("Chưa có nhân vật")
+	end
+	local best: Leaf? = nil
+	local bestDistance = DEBUG_RANGE
+	for _, leaf in leaves do
+		local distance = (leaf.center - pos).Magnitude
+		if distance < bestDistance then
+			best, bestDistance = leaf, distance
+		end
+	end
+	if best == nil then
+		error(`Không có cánh cửa nào trong {DEBUG_RANGE} stud`)
+	end
+	return best
+end
+
+local function registerDebug()
+	local DebugService = services.DebugService
+	DebugService.Register("door", function(p: Player)
+		local door = nearestLeaf(p).door
+		local m = door.model
+		local states: { string } = {}
+		for i, leaf in door.leaves do
+			local detail = if leaf.hinge then `, mở {string.format("%.0f", math.deg(math.abs(leaf.angle)))}° {if leaf.angle < 0 then "cùng" else "ngược"} chiều kim đồng hồ` else ""
+			table.insert(states, `cánh {i} {if leaf.open then "mở" else "đóng"}{detail}`)
+		end
+		print(`[DoorService] {m:GetFullName()}: {stateOf(door)} ({table.concat(states, "; ")}), Kieu={m:GetAttribute("Kieu")}, Locked={isLocked(m)}`)
+	end)
+	DebugService.Register("doortoggle", function(p: Player)
+		local leaf = nearestLeaf(p)
+		setLeafOpen(leaf, not leaf.open)
+	end)
+	DebugService.Register("breach", function(p: Player, secondsText: string?)
+		local door = nearestLeaf(p).door
+		local started = os.clock()
+		task.spawn(function()
+			local ok = DoorService.Breach(door.model, tonumber(secondsText))
+			print(`[DoorService] Breach {door.model.Name}: {ok} sau {string.format("%.2f", os.clock() - started)} giây`)
+		end)
+	end)
+	DebugService.Register("unlock", function(p: Player)
+		local door = nearestLeaf(p).door
+		print(`[DoorService] Unlock {door.model.Name}: {DoorService.Unlock(door.model)}`)
+	end)
+end
+
+function DoorService.Init(s: { [string]: any })
+	services = s
+end
+
+function DoorService.Start()
+	for _, instance in CollectionService:GetTagged("Door") do
+		setup(instance)
+	end
+	CollectionService:GetInstanceAddedSignal("Door"):Connect(setup)
+	CollectionService:GetInstanceRemovedSignal("Door"):Connect(teardown)
+
+	services.InteractionService.Register(LEAF_TAG, {
+		HoldSeconds = Config.Door.HoldSeconds,
+		Text = "Đóng / mở cửa",
+		CanUse = function(_p: Player, target: Instance): boolean
+			local leaf = leaves[target]
+			return leaf ~= nil and not leaf.door.busy and not isLocked(leaf.door.model)
+		end,
+		OnComplete = function(p: Player, target: Instance)
+			local leaf = leaves[target]
+			if leaf == nil or leaf.door.busy or isLocked(leaf.door.model) then
+				return
+			end
+			local opening = not leaf.open
+			setLeafOpen(leaf, opening)
+			if opening then
+				services.NoiseService.Emit(leaf.center, Config.Noise.Door, "door", p)
+			end
+		end,
+	})
+
+	registerDebug()
+
+	local doorCount, leafCount = 0, 0
+	for _ in doors do
+		doorCount += 1
+	end
+	for _ in leaves do
+		leafCount += 1
+	end
+	print(`[DoorService] Đã nạp {doorCount}/{#CollectionService:GetTagged("Door")} cửa, {leafCount} cánh`)
+end
+
+-- API công khai (docs/contracts.md). `door` nhận Model tag Door hoặc một cánh của nó.
+
+-- Model cửa chứa `instance` (ví dụ part quái raycast trúng), nil nếu không thuộc cửa nào
+function DoorService.DoorOf(instance: Instance): Instance?
+	local current: Instance? = instance
+	while current do
+		local door = doorData(current)
+		if door then
+			return door.model
+		end
+		current = current.Parent
+	end
+	return nil
+end
+
+function DoorService.Close(door: Instance)
+	local d = doorData(door)
+	if d then
+		for _, leaf in d.leaves do
+			setLeafOpen(leaf, false)
+		end
+	end
+end
+
+-- true khi mọi cánh đều đóng
+function DoorService.IsClosed(door: Instance): boolean
+	local d = doorData(door)
+	return d == nil or not anyOpen(d)
+end
+
+-- Quái phá cửa: chờ `sec` giây (mặc định Config.Monster.BreachSeconds) rồi mở mọi cánh.
+-- Hàm yield. Trả true nếu đi qua được (cửa đã có cánh mở, hoặc phá xong); false nếu cửa khóa.
+function DoorService.Breach(door: Instance, sec: number?): boolean
+	local d = doorData(door)
+	if d == nil then
+		return false
+	end
+	if anyOpen(d) then
+		return true
+	end
+	if isLocked(d.model) then
+		return false
+	end
+	if d.busy then -- con khác đang phá: chờ cùng
+		while d.busy do
+			task.wait()
+		end
+		return anyOpen(d)
+	end
+	d.busy = true
+	task.wait(sec or Config.Monster.BreachSeconds)
+	d.busy = false
+	if d.model.Parent == nil then
+		return false
+	end
+	for _, leaf in d.leaves do
+		setLeafOpen(leaf, true, Config.Door.BreachAnimSeconds)
+	end
+	return true
+end
+
+-- Mở khóa bằng chìa. Trả false nếu không phải cửa đã đăng ký.
+function DoorService.Unlock(door: Instance): boolean
+	local d = doorData(door)
+	if d == nil then
+		return false
+	end
+	if isLocked(d.model) then
+		d.model:SetAttribute("Locked", false)
+		setPassThrough(d, true)
+		DoorService.Changed:Fire(d.model, stateOf(d))
+	end
+	return true
+end
 
 return DoorService
