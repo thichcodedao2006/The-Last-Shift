@@ -2,6 +2,7 @@
 -- Services/World/LightingService (cụm K2 Thế giới)
 -- Ánh sáng chung cho mọi người chơi (Roadmap C5, World Contract mục Ánh sáng):
 --   - IsLit(pos): vùng sáng logic từ tag LightZone, tách khỏi đèn hiển thị; khu bị cắt điện thì tính là tối.
+--     Khu an toàn (tag SafeZone) luôn tính là sáng, kể cả khi mất điện (đèn ấm cố định, GDD 6.2).
 --   - SetPower(zone, on): bật/tắt điện một khu (1–3) hoặc cả map (0). Tắt mọi Light bên trong đèn tag
 --     PowerGrid và làm tối phần Neon; phát PowerChanged(zone, on); ghi NightState.PowerOut, DarkZone.
 --   - Flicker(pos, radius, sec): đèn có tag trong bán kính chập chờn `sec` giây.
@@ -163,8 +164,11 @@ end
 
 -- API
 
--- Điểm này có sáng không (đường chính có điện). Ngõ, trong tòa và khu mất điện là tối.
+-- Điểm này có sáng không: khu an toàn luôn sáng; đường chính sáng khi có điện. Ngõ, trong tòa là tối.
 function LightingService.IsLit(pos: Vector3): boolean
+	if services.WorldService.IsSafe(pos) then
+		return true
+	end
 	for _, box in lightZones do
 		if inside(box, pos) and zoneOn(box.zone) then
 			return true
@@ -239,7 +243,7 @@ local function litCommand(p: Player)
 	end
 	local pos = root.Position
 	local zone = services.WorldService.ZoneOf(pos)
-	print(`[Debug] IsLit = {LightingService.IsLit(pos)} · khu {zone} · có điện: {zoneOn(zone)} · {#lightZones} LightZone`)
+	print(`[Debug] IsLit = {LightingService.IsLit(pos)} · khu an toàn: {services.WorldService.IsSafe(pos)} · khu {zone} · có điện: {zoneOn(zone)} · {#lightZones} LightZone`)
 	for _, box in lightZones do
 		if (box.cframe.Position - pos).Magnitude <= 80 then
 			services.DebugDraw.Box("lightzone", box.cframe, box.half * 2,
