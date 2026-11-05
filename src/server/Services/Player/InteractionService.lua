@@ -22,7 +22,7 @@ export type Spec = {
 	HoldSeconds: number | (p: Player, target: Instance) -> number,
 	MaxDistance: number?,                          -- mặc định Config.Interaction.DefaultRange
 	States: { Types.PlayerStateName }?,            -- mặc định chỉ Alive
-	Text: string?,                                 -- chữ hiện trên màn hình, ví dụ "Đóng cửa"
+	Text: (string | ((target: Instance) -> string))?, -- chữ hiện trên màn hình, ví dụ "Đóng cửa"; hàm thì đọc lúc vật được thêm
 	CanUse: ((p: Player, target: Instance) -> boolean)?,             -- điều kiện thêm
 	OnComplete: (p: Player, target: Instance) -> (),                 -- giữ đủ thời gian
 	OnCancel: ((p: Player, target: Instance, reason: string) -> ())?, -- "released", "moved", "state", "gone"
@@ -140,7 +140,8 @@ local function addTarget(tag: string, instance: Instance)
 	local spec = specs[tag]
 	targets[id] = { instance = instance, tag = tag }
 	instance:SetAttribute("InteractId", id)
-	instance:SetAttribute("InteractText", spec.Text or "")
+	local text = spec.Text
+	instance:SetAttribute("InteractText", if type(text) == "function" then text(instance) else text or "")
 	instance:SetAttribute("InteractRange", rangeOf(spec))
 	CollectionService:AddTag(instance, INTERACTABLE_TAG)
 end
