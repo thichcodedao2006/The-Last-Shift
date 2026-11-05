@@ -6,6 +6,7 @@
 --     dịch chuyển qua chỗ kẹt (D1.1).
 --   - Mắt: nón nhìn (tầm, góc trong Config) + raycast không bị che; tầm nhân Detection.Multiplier.
 --     Tai: nghe NoiseService.Heard trong bán kính tiếng ồn, đang đứng yên thì quay về phía tiếng (D1.3).
+-- 		Quái di chuyển theo PatrolZone, khi nghe Emit tiếng ồn thì lại vị trí đó, nhìn quanh rồi quay lại điểm tuyến
 -- Chưa có: tuần tra, dí, bắt, chế độ Alarm/Siren (các bước sau của D1).
 -- Lệnh debug: /debug monster spawn [kind] | goto [tên người chơi] | noise [bán kính] | stop | list | clear
 -- Vẽ debug: /debug draw path on (đường đi), /debug draw vision on (nón nhìn: xanh = chưa thấy, đỏ = thấy),
@@ -27,6 +28,8 @@ MonsterAI.ChaseEnded = Signal.new() :: Signal.Signal<Model>
 MonsterAI.Caught = Signal.new() :: Signal.Signal<Model, Player>
 
 local TEMPLATE_FOLDER = "Monsters" -- ServerStorage/Monsters/<kind>
+local PATROL_TAG = "PatrolZone"
+local SPAWN_LIFT = 4 -- đặt quái cao hơn điểm tuần tra bấy nhiêu stud rồi để rơi xuống sàn
 local PROGRESS_DISTANCE = 0.5 -- nhích ít hơn bấy nhiêu stud thì tính là đứng yên
 local GROUND_PROBE = 12 -- tìm sàn bên dưới đích trong bấy nhiêu stud
 local GOAL_RETRIES = 8 -- số điểm thử quanh đích khi không tới thẳng được
@@ -37,6 +40,14 @@ local VISION_COLOR = Color3.fromRGB(80, 220, 120)
 local SEEN_COLOR = Color3.fromRGB(255, 60, 60)
 local PATH_COLOR = Color3.fromRGB(80, 160, 255)
 local HEAR_COLOR = Color3.fromRGB(255, 170, 0)
+local ROUTE_COLOR = Color3.fromRGB(200, 120, 255)
+local LOOK_AROUND_ANGLE = 75 -- độ: lúc tìm, quay sang mỗi bên bấy nhiêu
+local LOOK_AROUND_PERIOD = 3 -- giây cho một lượt quay trái → phải → về giữa
+local NOISE_STOP_DISTANCE = 4 -- stud: cách chỗ ồn bấy nhiêu là đủ, dừng lại nhìn quanh
+local DIRECT_MAX_STEP = 2 -- stud: dí thẳng chỉ khi sàn dọc đường không cao/thấp hơn bấy nhiêu
+local DIRECT_SAMPLE = 3 -- stud: khoảng cách giữa các điểm dò sàn khi dí thẳng
+local ROUTE_DRAW_SECONDS = 1 -- /debug draw route on: vẽ lại tuyến mỗi bấy nhiêu giây
+local LEAVE_STEP_AWAY = 8 -- stud: bắt xong thì lùi thẳng ra xa người bị bắt bấy nhiêu rồi mới tìm đường
 
 type Monster = {
 	model: Model,
@@ -58,11 +69,26 @@ type Monster = {
 	approachBest: number,
 	approachTime: number,
 	seen: Player?,
+	state: Types.MonsterState,
+	stateSince: number, -- os.clock() lúc vào trạng thái hiện tại
+	route: { Vector3 }, -- các điểm tuần tra, đã sắp theo Order
+	routeIndex: number,
+	target: Player?, -- người đang bị dí
+	lastSeenPos: Vector3?,
+	lastSeenAt: number,
+	noisePos: Vector3?, -- tiếng ồn mới nghe, think() sẽ xử lý
+	quietUntil: number, -- trước mốc này quái bỏ qua mắt và tai
+	searchUntil: number, -- Suspicious: os.clock() lúc hết nhìn quanh; 0 = chưa bắt đầu nhìn quanh
+	searchYaw: number, -- hướng (radian quanh trục đứng) lúc bắt đầu nhìn quanh
+	rejoin: boolean, -- lần Patrol tới đi về điểm tuyến gần nhất thay vì điểm kế
+	chaseGoal: Vector3?, -- Chase: chỗ đã gửi MoveTo lần gần nhất
+	repathAt: number, -- Chase: trước mốc này không tính lại đường
 }
 
 local services: { [string]: any } = {}
 local monsters: { [Model]: Monster } = {}
 local mode: Types.MonsterMode = "Normal"
+local chaseDirect: (Monster, Vector3) -> boolean -- khai báo trước cho chase(), gán ở phần Di chuyển
 
 local function rootOf(p: Player): BasePart?
 	local character = p.Character
@@ -91,6 +117,356 @@ local function stop(monster: Monster)
 	monster.computing += 1
 	monster.moveDir = nil
 	monster.humanoid:Move(Vector3.zero)
+end
+
+local function setState(monster: Monster, state: Types.MonsterState)
+	if monster.state == state then
+		return
+	end
+	print(`[MonsterAI] {monster.model.Name}: {monster.state} → {state}`)
+	monster.state = state
+	monster.stateSince = os.clock()
+	monster.model:SetAttribute("AIState", state)
+end
+
+-- Tuyến tuần tra
+
+local function currentNight(): number
+	local nightState = ReplicatedStorage:FindFirstChild("NightState")
+	local night = nightState and nightState:GetAttribute("Night")
+	return if typeof(night) == "number" then night else Config.Dev.Night
+end
+
+-- Dem dạng "1,2,3". Điểm không có Dem thì coi như chạy mọi đêm.
+local function runsOnNight(point: Instance, night: number): boolean
+	local dem = point:GetAttribute("Dem")
+	if dem == nil then
+		return true
+	end
+	for token in string.gmatch(tostring(dem), "[^,%s]+") do
+		if tonumber(token) == night then
+			return true
+		end
+	end
+	return false
+end
+
+-- Các điểm của tuyến chạy đêm `night` trong khu `zone`, sắp theo Order.
+-- Khu có nhiều tuyến hợp đêm thì lấy tuyến đầu theo tên; không tuyến nào hợp thì dùng tạm tuyến bất kỳ.
+local function routeOf(zone: number, night: number): ({ Vector3 }, string?)
+	local matching: { [string]: { BasePart } } = {}
+	local others: { [string]: { BasePart } } = {}
+	for _, point in services.WorldService.Tagged(PATROL_TAG) do
+		if point:IsA("BasePart") and point:GetAttribute("Zone") == zone
+			and typeof(point:GetAttribute("Order")) == "number" then
+			local route = point:GetAttribute("Route")
+			local name = if typeof(route) == "string" then route else `Khu{zone}`
+			local bucket = if runsOnNight(point, night) then matching else others
+			bucket[name] = bucket[name] or {}
+			table.insert(bucket[name], point :: BasePart)
+		end
+	end
+	local pool = matching
+	if next(matching) == nil then
+		if next(others) == nil then
+			return {}, nil
+		end
+		warn(`[MonsterAI] Khu {zone} không có tuyến cho đêm {night}, dùng tạm tuyến khác`)
+		pool = others
+	end
+	local names = {}
+	for name in pool do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	local points = pool[names[1]]
+	table.sort(points, function(a, b)
+		return (a:GetAttribute("Order") :: number) < (b:GetAttribute("Order") :: number)
+	end)
+	local route = {}
+	for _, point in points do
+		table.insert(route, point.Position)
+	end
+	return route, names[1]
+end
+
+-- Khu của điểm tuần tra gần nhất (dùng khi spawn bằng lệnh debug, không biết khu)
+local function zoneNear(pos: Vector3): number?
+	local best: number? = nil
+	local bestDistance = math.huge
+	for _, point in services.WorldService.Tagged(PATROL_TAG) do
+		local zone = point:GetAttribute("Zone")
+		if point:IsA("BasePart") and typeof(zone) == "number" then
+			local distance = (point.Position - pos).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = zone, distance
+			end
+		end
+	end
+	return best
+end
+
+-- Chỉ số điểm tuyến gần quái nhất (0 nếu chưa có tuyến). Phần 3 và 5 dùng lại để về tuyến.
+local function nearestRouteIndex(monster: Monster): number
+	local best = 0
+	local bestDistance = math.huge
+	for i, point in monster.route do
+		local distance = (point - monster.root.Position).Magnitude
+		if distance < bestDistance then
+			best, bestDistance = i, distance
+		end
+	end
+	return best
+end
+
+-- Điểm tuyến cho Leave (0 nếu chưa có tuyến): xa chỗ bắt nhất, ưu tiên điểm nằm phía sau lưng quái
+-- (ngược hướng người vừa bị bắt) để đường đi không vòng qua người đó. Không có thì lấy điểm xa nhất.
+local function leaveRouteIndex(monster: Monster, catchPos: Vector3): number
+	local here = monster.root.Position
+	local away = Vector3.new(here.X - catchPos.X, 0, here.Z - catchPos.Z)
+	away = if away.Magnitude > 0.01 then away.Unit else -monster.root.CFrame.LookVector
+	local best, bestDistance = 0, -1
+	local farthest, farthestDistance = 0, -1
+	for i, point in monster.route do
+		local distance = (point - catchPos).Magnitude
+		if distance > farthestDistance then
+			farthest, farthestDistance = i, distance
+		end
+		local dir = Vector3.new(point.X - here.X, 0, point.Z - here.Z)
+		if distance > bestDistance and dir.Magnitude > 0.01 and dir.Unit:Dot(away) > 0 then
+			best, bestDistance = i, distance
+		end
+	end
+	return if best > 0 then best else farthest
+end
+
+local function assignRoute(monster: Monster, zone: number)
+	local route, name = routeOf(zone, currentNight())
+	monster.route = route
+	-- routeIndex là điểm vừa tới; đặt ngay trước điểm gần nhất để bước Patrol đầu tiên đi tới điểm đó
+	monster.routeIndex = math.max(nearestRouteIndex(monster) - 1, 0)
+	monster.model:SetAttribute("Route", name)
+	print(`[MonsterAI] {monster.model.Name} tuần tra tuyến {name or "(không có)"} · {#route} điểm`)
+end
+
+
+-- Trạng thái
+
+local function patrol(monster: Monster)
+	local route = monster.route
+	if #route == 0 or monster.goal ~= nil then
+		return -- chưa có tuyến, hoặc đang đi
+	end
+		if monster.rejoin then
+		-- vừa rời tuyến (đi xem tiếng ồn, lệnh goto): về điểm gần nhất, không quay lại điểm kế cũ
+		monster.rejoin = false
+		monster.routeIndex = math.max(nearestRouteIndex(monster) - 1, 0)
+	end
+	monster.routeIndex = monster.routeIndex % #route + 1 -- quay vòng về điểm 1 sau điểm cuối
+	MonsterAI.MoveTo(monster.model, route[monster.routeIndex])
+end
+
+-- Nghe ồn: tới chỗ ồn. Đang tới hoặc đang nhìn quanh mà có tiếng mới thì đổi đích.
+local function investigate(monster: Monster)
+	local noise = monster.noisePos :: Vector3
+	monster.noisePos = nil
+	monster.searchUntil = 0
+	setState(monster, "Suspicious")
+	MonsterAI.MoveTo(monster.model, noise)
+end
+
+local function suspicious(monster: Monster)
+	if monster.noisePos then
+		investigate(monster)
+	elseif monster.goal ~= nil then
+		-- Đang tới chỗ ồn. Gần đủ thì dừng: chỗ ồn thường là chỗ người chơi đứng,
+		-- cố đi tới đúng điểm thì quái ủi vào người (leo lên người, kẹt mấy giây).
+		local offset = monster.goal - monster.root.Position
+		if Vector3.new(offset.X, 0, offset.Z).Magnitude <= NOISE_STOP_DISTANCE then
+			stop(monster)
+		end
+	elseif monster.searchUntil == 0 then
+		-- tới nơi (hoặc không tìm được đường tới đó): nhìn quanh, bắt đầu từ hướng đang nhìn
+		local look = monster.root.CFrame.LookVector
+		monster.searchYaw = math.atan2(-look.X, -look.Z)
+		monster.searchUntil = os.clock() + Config.Monster.SearchSeconds
+	elseif os.clock() >= monster.searchUntil then
+		monster.searchUntil = 0
+		monster.rejoin = true
+		setState(monster, "Patrol")
+		patrol(monster)
+	end
+end
+
+-- Dí
+
+local function startChase(monster: Monster, p: Player)
+	local previous = monster.target
+	if previous == p then
+		return
+	end
+	if previous then
+		MonsterAI.ChaseEnded:Fire(monster.model) -- đổi người: kết thúc lượt dí cũ trước
+	end
+	monster.target = p
+	monster.chaseGoal = nil
+	monster.repathAt = 0
+	monster.searchUntil = 0
+	monster.noisePos = nil
+	setState(monster, "Chase")
+	monster.model:SetAttribute("ChaseTarget", p.Name)
+	print(`[MonsterAI] {monster.model.Name} dí {p.Name}`)
+	MonsterAI.ChaseStarted:Fire(monster.model, p)
+end
+
+local function endChase(monster: Monster)
+	if monster.target == nil then
+		return
+	end
+	monster.target = nil
+	monster.chaseGoal = nil
+	monster.model:SetAttribute("ChaseTarget", nil)
+	MonsterAI.ChaseEnded:Fire(monster.model)
+end
+
+-- Bắt và rời đi
+
+-- Rời chỗ vừa bắt: đi tới điểm tuyến xa nhất, bỏ qua mắt và tai trong CooldownSeconds.
+-- Tới nơi trước khi hết giờ thì đi tiếp tuyến (vẫn yên); hết giờ thì về Patrol.
+local function startLeave(monster: Monster, catchPos: Vector3)
+	monster.quietUntil = os.clock() + Config.Monster.CooldownSeconds
+	monster.noisePos = nil
+	monster.searchUntil = 0
+	monster.rejoin = false
+	setState(monster, "Leave")
+	local far = leaveRouteIndex(monster, catchPos)
+	if far > 0 then
+		monster.routeIndex = far - 1 -- patrol() tăng thêm 1 nên đi tới đúng điểm far
+	end
+	-- Lùi thẳng ra xa người bị bắt trước: đường Pathfinding tính ngay tại chỗ hay đi tới mép ô lưới
+	-- phía người đó rồi mới rẽ, quái ủi vào người. Lùi không được (tường, hố) thì tìm đường luôn.
+	local here = monster.root.Position
+	local away = Vector3.new(here.X - catchPos.X, 0, here.Z - catchPos.Z)
+	if away.Magnitude > 0.01 then
+		chaseDirect(monster, here + away.Unit * LEAVE_STEP_AWAY)
+	end
+	patrol(monster) -- đang lùi thì patrol() không làm gì; lùi xong leave() sẽ gọi lại
+end
+
+local function leave(monster: Monster)
+	if os.clock() >= monster.quietUntil then
+		print(`[MonsterAI] {monster.model.Name} hết thời gian yên`)
+		setState(monster, "Patrol")
+	end
+	patrol(monster) -- đang đi thì patrol() không làm gì
+end
+
+local function catch(monster: Monster, p: Player)
+	local root = rootOf(p)
+	local catchPos = if root then root.Position else monster.root.Position
+	stop(monster)
+	setState(monster, "Catch")
+	print(`[MonsterAI] {monster.model.Name} bắt được {p.Name}`)
+	MonsterAI.Caught:Fire(monster.model, p) -- phát khi target còn đặt, trước ChaseEnded
+	endChase(monster)
+	startLeave(monster, catchPos)
+end
+
+-- Mỗi frame khi đang dí: đủ gần thì bắt ngay, không chờ nhịp think (tránh ủi vào người).
+-- Dùng kết quả look() gần nhất (cũ tối đa SenseSeconds): người khuất sau tường thì không bắt.
+local function checkCatch(monster: Monster)
+	local target = monster.target
+	if monster.state ~= "Chase" or target == nil or monster.seen ~= target then
+		return
+	end
+	local targetRoot = rootOf(target)
+	if targetRoot and (targetRoot.Position - monster.root.Position).Magnitude <= Config.Monster.CatchRange then
+		catch(monster, target)
+	end
+end
+
+
+local function chase(monster: Monster)
+	local m = Config.Monster
+	local now = os.clock()
+	local seen = monster.seen
+	if seen and seen ~= monster.target then
+		startChase(monster, seen) -- người cũ khuất mà thấy người khác thì đổi sang người đó
+	end
+	local target = monster.target :: Player
+	local targetRoot = rootOf(target)
+	local visible = seen == target and targetRoot ~= nil
+	if visible then
+		monster.lastSeenPos = (targetRoot :: BasePart).Position
+		monster.lastSeenAt = now
+	end
+
+	if visible and ((targetRoot :: BasePart).Position - monster.root.Position).Magnitude <= m.CatchRange then
+		catch(monster, target) -- thường checkCatch đã bắt trước ở Heartbeat
+		return
+	end
+
+	local lastSeenPos = monster.lastSeenPos
+	if lastSeenPos == nil or now - monster.lastSeenAt >= m.LoseTrackSeconds then
+		print(`[MonsterAI] {monster.model.Name} mất dấu {target.Name}`)
+		endChase(monster)
+		if lastSeenPos then
+			monster.noisePos = lastSeenPos -- tới chỗ thấy lần cuối, nhìn quanh như nghe ồn
+			investigate(monster)
+		else
+			monster.rejoin = true
+			setState(monster, "Patrol")
+		end
+		return
+	end
+
+	-- Thấy thì nhắm người, khuất thì tới chỗ thấy lần cuối rồi đứng chờ (hết LoseTrackSeconds sẽ đi tìm).
+	-- Chỉ tính lại đường khi đã qua ChaseRepathSeconds và đích dịch quá RepathMinMove.
+	local goalPos = if visible then (targetRoot :: BasePart).Position else lastSeenPos
+	if visible and chaseDirect(monster, goalPos) then
+		monster.chaseGoal = goalPos -- đi thẳng được thì cập nhật mỗi nhịp, không cần chờ repath
+		return
+	end
+	local chaseGoal = monster.chaseGoal
+	local moved = chaseGoal == nil or (goalPos - chaseGoal).Magnitude >= m.RepathMinMove
+	if now >= monster.repathAt and (moved or (visible and monster.goal == nil)) then
+		monster.chaseGoal = goalPos
+		monster.repathAt = now + m.ChaseRepathSeconds
+		MonsterAI.MoveTo(monster.model, goalPos)
+	end
+end
+
+-- Quyết định trạng thái, chạy mỗi SenseSeconds sau look(). Phần 5 sẽ làm Catch và Leave.
+local function think(monster: Monster)
+	local state = monster.state
+	if monster.seen and (state == "Patrol" or state == "Suspicious") and os.clock() >= monster.quietUntil then
+		startChase(monster, monster.seen)
+		state = monster.state
+	end
+	if state == "Patrol" then
+		if monster.noisePos then
+			investigate(monster)
+		else
+			patrol(monster)
+		end
+	elseif state == "Suspicious" then
+		suspicious(monster)
+	elseif state == "Chase" then
+		chase(monster)
+	elseif state == "Leave" then
+		leave(monster)
+	end
+end
+
+-- Suspicious, đã tới chỗ ồn: quay trái phải quanh hướng ban đầu. Chạy mỗi frame cho mượt,
+-- và để look() quét được cả hai bên.
+local function stepLookAround(monster: Monster)
+	if monster.state ~= "Suspicious" or monster.searchUntil == 0 or monster.goal ~= nil then
+		return
+	end
+	local elapsed = Config.Monster.SearchSeconds - (monster.searchUntil - os.clock())
+	local swing = math.rad(LOOK_AROUND_ANGLE) * math.sin(2 * math.pi * elapsed / LOOK_AROUND_PERIOD)
+	monster.root.CFrame = CFrame.new(monster.root.Position) * CFrame.Angles(0, monster.searchYaw + swing, 0)
 end
 
 local function drawPath(monster: Monster)
@@ -230,6 +606,36 @@ local function clearTo(monster: Monster, point: Vector3): boolean
 	return workspace:Spherecast(from, Config.Monster.AgentRadius * CLEARANCE_FACTOR, direction, params) == nil
 end
 
+-- Dí thẳng: người chơi cùng tầng, giữa hai bên không có tường và sàn liền (không hố, không bậc cao)
+-- thì đi thẳng tới, không qua PathfindingService. Navmesh hay trả đường gấp khúc theo mép ô lưới
+-- dù đường thẳng trống, quái đi thẳng thêm mấy stud rồi mới rẽ, nhìn như khựng.
+chaseDirect = function(monster: Monster, goal: Vector3): boolean
+	local floor = groundBelow(monster.root.Position)
+	local target = groundBelow(goal)
+	if math.abs(target.Y - floor.Y) > DIRECT_MAX_STEP or not clearTo(monster, target) then
+		return false
+	end
+	local flat = Vector3.new(target.X - floor.X, 0, target.Z - floor.Z)
+	local steps = math.floor(flat.Magnitude / DIRECT_SAMPLE)
+	local lastY = floor.Y
+	for i = 1, steps do
+		local probe = Vector3.new(floor.X, lastY + DIRECT_MAX_STEP + 1, floor.Z) + flat * (i / (steps + 1))
+		local ground = groundBelow(probe)
+		if ground == probe or math.abs(ground.Y - lastY) > DIRECT_MAX_STEP then
+			return false -- hố, mép tầng hoặc bậc cao: để Pathfinding lo
+		end
+		lastY = ground.Y
+	end
+	monster.computing += 1 -- bỏ kết quả computePath còn đang chờ
+	monster.goal = target
+	monster.waypoints = {
+		PathWaypoint.new(floor, Enum.PathWaypointAction.Walk),
+		PathWaypoint.new(target, Enum.PathWaypointAction.Walk),
+	}
+	monster.index = 2
+	return true
+end
+
 local function flatDistance(a: Vector3, b: Vector3): number
 	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
 end
@@ -245,14 +651,19 @@ local function stepMovement(monster: Monster, dt: number)
 	local waypoints = monster.waypoints
 	local last = #waypoints
 
-	-- Bỏ qua các waypoint đã ở trong tầm nhìn trước (cùng tầng)
+	-- Bỏ qua các waypoint đã ở trong tầm nhìn trước (cùng tầng).
+	-- Đã đứng trên waypoint thì luôn đi tiếp: clearTo chỉ để quyết định có cắt góc sớm hay không,
+	-- nếu chờ clearTo ở khúc rẽ sát tường thì quái lắc tới lui quanh waypoint.
 	while monster.index < last do
 		local waypoint = waypoints[monster.index]
+		local distance = flatDistance(waypoint.Position, pos)
 		if waypoint.Action == Enum.PathWaypointAction.Jump
-			or flatDistance(waypoint.Position, pos) > m.LookAheadDistance
-			or math.abs(waypoint.Position.Y - pos.Y) > m.AgentHeight
-			or not clearTo(monster, waypoints[monster.index + 1].Position) then
-			break -- chưa tới gần, hoặc nhắm tắt sang điểm sau sẽ cạ góc tường
+			or distance > m.LookAheadDistance
+			or math.abs(waypoint.Position.Y - pos.Y) > m.AgentHeight then
+			break -- chưa tới gần, khác tầng, hoặc chỗ cần nhảy (xử lý bên dưới)
+		end
+		if distance > m.ArriveDistance and not clearTo(monster, waypoints[monster.index + 1].Position) then
+			break -- chưa tới waypoint, nhắm tắt sang điểm sau sẽ cạ góc tường
 		end
 		monster.index += 1
 	end
@@ -306,10 +717,12 @@ local function stepMovement(monster: Monster, dt: number)
 		monster.approachIndex = monster.index
 		monster.approachBest = toTarget
 		monster.approachTime = 0
-		monster.stuckCount = 0
+		-- không xóa stuckCount ở đây: computePath đặt approachIndex = 0 sau mỗi lần tính lại,
+		-- xóa ở đây thì kẹt bao nhiêu lần cũng không tới bước dịch chuyển
 	elseif toTarget < monster.approachBest - PROGRESS_DISTANCE then
 		monster.approachBest = toTarget
 		monster.approachTime = 0
+		monster.stuckCount = 0 -- lại gần được thật thì mới coi là hết kẹt
 	else
 		monster.approachTime += dt
 		if monster.approachTime >= m.StuckSeconds * 2 then
@@ -372,21 +785,19 @@ local function look(monster: Monster): Player?
 	return best
 end
 
+-- Tai chỉ ghi chỗ ồn, think() quyết định có đi xem không.
+-- Đang dí hoặc đang trong thời gian yên (sau khi bắt) thì bỏ qua.
 local function onHeard(pos: Vector3, radius: number, source: string)
 	for _, monster in monsters do
 		local root = monster.root
-		if (pos - root.Position).Magnitude <= radius then
-			services.DebugDraw.Line("hearing", root.Position, pos, HEAR_COLOR, 2)
-			if monster.goal == nil then
-				-- Đang đứng yên: quay mặt về phía tiếng (giữ nguyên độ cao)
-				local flat = Vector3.new(pos.X, root.Position.Y, pos.Z)
-				if (flat - root.Position).Magnitude > 0.1 then
-					monster.model:PivotTo(CFrame.lookAt(root.Position, flat))
-				end
-			end
-			if services.DebugDraw.IsOn("hearing") then
-				print(`[MonsterAI] {monster.model.Name} nghe "{source}" cách {math.floor((pos - root.Position).Magnitude)} stud`)
-			end
+		local distance = (pos - root.Position).Magnitude
+		if distance > radius or monster.state == "Chase" or os.clock() < monster.quietUntil then
+			continue
+		end
+		monster.noisePos = pos
+		services.DebugDraw.Line("hearing", root.Position, pos, HEAR_COLOR, 2)
+		if services.DebugDraw.IsOn("hearing") then
+			print(`[MonsterAI] {monster.model.Name} nghe "{source}" cách {math.floor(distance)} stud`)
 		end
 	end
 end
@@ -437,6 +848,20 @@ local function register(model: Model, kind: string): Monster?
 		approachBest = math.huge,
 		approachTime = 0,
 		seen = nil,
+		state = "Patrol",
+		stateSince = os.clock(),
+		route = {},
+		routeIndex = 0,
+		target = nil,
+		lastSeenPos = nil,
+		lastSeenAt = 0,
+		noisePos = nil,
+		quietUntil = 0,
+		searchUntil = 0,
+		searchYaw = 0,
+		rejoin = false,
+		chaseGoal = nil,
+		repathAt = 0,
 	}
 	for _, path in { monster.path, monster.jumpPath } do
 		path.Blocked:Connect(function(blockedIndex: number)
@@ -447,6 +872,7 @@ local function register(model: Model, kind: string): Monster?
 	end
 	humanoid.WalkSpeed = m.PatrolSpeed
 	model:SetAttribute("Kind", kind)
+	model:SetAttribute("AIState", "Patrol")
 	monsters[model] = monster
 	model.Destroying:Connect(function()
 		monsters[model] = nil
@@ -454,7 +880,7 @@ local function register(model: Model, kind: string): Monster?
 	return monster
 end
 
-local function spawnAt(kind: string, cframe: CFrame): Model?
+local function spawnAt(kind: string, cframe: CFrame, zone: number?): Model?
 	local folder = ServerStorage:FindFirstChild(TEMPLATE_FOLDER)
 	local template = folder and folder:FindFirstChild(kind)
 	if template == nil or not template:IsA("Model") then
@@ -470,25 +896,21 @@ local function spawnAt(kind: string, cframe: CFrame): Model?
 		return nil
 	end
 	monster.root:SetNetworkOwner(nil) -- server lo vật lý, quái không giật trên máy người chơi
+	local z = zone or zoneNear(monster.root.Position)
+	if z then
+		assignRoute(monster, z)
+	end
 	return model
 end
 
--- Tạo quái ở điểm tuần tra đầu tiên (Order nhỏ nhất) của khu `zone`
+-- Tạo quái ở điểm đầu của tuyến chạy đêm nay trong khu `zone`
 function MonsterAI.Spawn(kind: string, zone: number): Model?
-	local first: BasePart? = nil
-	local firstOrder = math.huge
-	for _, point in services.WorldService.Tagged("PatrolZone") do
-		local order = point:GetAttribute("Order")
-		if point:IsA("BasePart") and point:GetAttribute("Zone") == zone
-			and typeof(order) == "number" and order < firstOrder then
-			first, firstOrder = point, order
-		end
-	end
-	if first == nil then
+	local route, name = routeOf(zone, currentNight())
+	if #route == 0 then
 		warn(`[MonsterAI] Khu {zone} không có PatrolZone để đặt {kind}`)
 		return nil
 	end
-	return spawnAt(kind, CFrame.new(first.Position + Vector3.new(0, 4, 0)))
+	return spawnAt(kind, CFrame.new(route[1] + Vector3.new(0, SPAWN_LIFT, 0)), zone)
 end
 
 function MonsterAI.All(): { Model }
@@ -529,6 +951,7 @@ local function monsterCommand(p: Player, action: string?, arg: string?)
 		local monster = targetRoot and nearestMonster(targetRoot.Position)
 		if targetRoot and monster then
 			MonsterAI.MoveTo(monster.model, targetRoot.Position)
+			monster.rejoin = true -- xong goto thì về điểm tuyến gần nhất
 			print(`[Debug] {monster.model.Name} đi tới chỗ {target.Name} đang đứng`)
 		else
 			print("[Debug] Chưa có quái (dùng /debug monster spawn)")
@@ -541,6 +964,32 @@ local function monsterCommand(p: Player, action: string?, arg: string?)
 		for _, monster in monsters do
 			stop(monster)
 		end
+	elseif action == "state" then
+		local now = os.clock()
+		if next(monsters) == nil then
+			print("[Debug] Chưa có quái")
+		end
+		for _, monster in monsters do
+			local parts = { `{monster.model.Name}: {monster.state} được {string.format("%.1f", now - monster.stateSince)}s` }
+			if monster.target then
+				table.insert(parts, `dí {monster.target.Name}`)
+			end
+			if monster.lastSeenPos then
+				table.insert(parts, `thấy lần cuối {string.format("%.1f", now - monster.lastSeenAt)}s trước`)
+			end
+			if monster.searchUntil > 0 then
+				table.insert(parts, `nhìn quanh còn {string.format("%.1f", monster.searchUntil - now)}s`)
+			end
+			if now < monster.quietUntil then
+				table.insert(parts, `yên còn {string.format("%.1f", monster.quietUntil - now)}s`)
+			end
+			if monster.noisePos then
+				table.insert(parts, `ồn chờ xử lý ở {monster.noisePos}`)
+			end
+			table.insert(parts, `tuyến điểm {monster.routeIndex}/{#monster.route}`)
+			table.insert(parts, if monster.goal then `đi tới {monster.goal}` else "đứng yên")
+			print(`[Debug]   {table.concat(parts, " · ")}`)
+	end
 	elseif action == "clear" then
 		for model in monsters do
 			model:Destroy()
@@ -552,8 +1001,27 @@ local function monsterCommand(p: Player, action: string?, arg: string?)
 				`[Debug]   {monster.model.Name} ({monster.kind}) ở {monster.root.Position} · `
 					.. `{if monster.goal then `đang đi, waypoint {monster.index}/{#monster.waypoints}` else "đứng yên"} · `
 					.. `thấy: {if monster.seen then monster.seen.Name else "không"}`
+					.. ` · {monster.state} · tuyến {monster.model:GetAttribute("Route")} điểm {monster.routeIndex}/{#monster.route}`
+					.. ` · {monster.state}`
+					.. `{if monster.searchUntil > 0 then ` (nhìn quanh còn {math.ceil(monster.searchUntil - os.clock())}s)` else ""}`
+					.. ` · tuyến`
+					.. `{if monster.target then ` · dí {monster.target.Name}` else ""}`
 			)
 		end
+	end
+end
+
+-- /debug draw route on: tuyến tuần tra (tím), nối điểm cuối về điểm đầu; điểm đang nhắm vẽ to hơn
+local function drawRoute(monster: Monster)
+	local DebugDraw = services.DebugDraw
+	if not DebugDraw.IsOn("route") then
+		return
+	end
+	local route = monster.route
+	local seconds = ROUTE_DRAW_SECONDS + 0.05
+	for i, point in route do
+		DebugDraw.Line("route", point, route[i % #route + 1], ROUTE_COLOR, seconds)
+		DebugDraw.Sphere("route", point, if i == monster.routeIndex then 1.2 else 0.6, ROUTE_COLOR, seconds)
 	end
 end
 
@@ -566,15 +1034,26 @@ function MonsterAI.Start()
 	services.DebugService.Register("monster", monsterCommand)
 
 	local senseTimer = 0
+	local routeTimer = 0
 	RunService.Heartbeat:Connect(function(dt: number)
 		senseTimer += dt
+		routeTimer += dt
 		for _, monster in monsters do
+			checkCatch(monster)
 			stepMovement(monster, dt)
+			stepLookAround(monster)
 		end
 		if senseTimer >= Config.Monster.SenseSeconds then
 			senseTimer = 0
 			for _, monster in monsters do
 				monster.seen = look(monster)
+				think(monster)
+			end
+		end
+		if routeTimer >= ROUTE_DRAW_SECONDS then
+			routeTimer = 0
+			for _, monster in monsters do
+				drawRoute(monster)
 			end
 		end
 	end)
