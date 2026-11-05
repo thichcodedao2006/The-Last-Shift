@@ -5,6 +5,9 @@ export type PlayerStateName = "Alive" | "Hiding" | "Downed" | "Dead"
 
 export type MonsterMode = "Normal" | "Alarm" | "Siren" | "Suppressed"
 
+export type MonsterState = "Patrol" | "Suspicious" | "Chase" | "Catch" | "Leave"
+
+
 export type DoorState = "Open" | "Closed" | "Locked"
 
 export type NightResult = {

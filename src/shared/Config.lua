@@ -131,6 +131,10 @@ Config.Monster = {
 	SightRange = 60,              -- stud, nhân với Detection.Multiplier
 	SightAngle = 110,             -- độ, cả nón nhìn
 	SenseSeconds = 0.2,           -- nhịp kiểm tra nhìn
+
+	CatchRange = 3.5,          -- stud: cách người chơi bấy nhiêu thì tính là bắt
+	ChaseRepathSeconds = 0.4,  -- lúc dí, tính lại đường tối đa mỗi bấy nhiêu giây
+	RepathMinMove = 2,         -- người chơi dịch ít hơn bấy nhiêu stud thì không tính lại đường
 }
 
 Config.World = {

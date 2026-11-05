@@ -231,6 +231,17 @@ function MovementService.Start()
 			state.exhausted = state.stamina == 0
 		end
 	end)
+
+	DebugService.Register("fast", function(p, value)
+		if value == "off" then
+			MovementService.AddSpeed(p, "debug_fast", 1, 0) -- hết hạn ngay
+			print(`[Movement] {p.Name}: tắt tăng tốc`)
+			return
+		end
+		local mult = tonumber(value) or 3
+		MovementService.AddSpeed(p, "debug_fast", mult, math.huge)
+		print(`[Movement] {p.Name}: tốc độ ×{mult}`)
+	end)
 end
 
 return MovementService
