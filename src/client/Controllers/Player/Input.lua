@@ -8,7 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 
-export type Action = "Sprint" | "Crouch" | "Interact" | "Flashlight" | "Ping" | "Item1" | "Item2" | "Drop"
+export type Action = "Sprint" | "Crouch" | "Interact" | "Flashlight" | "Ping" | "Item1" | "Item2" | "Drop" | "TaskList"
 
 -- Binding phím bấm, hiện chỉ tập trung vào phần điều khiển trên pc
 local BINDINGS: { [Action]: { Enum.KeyCode } } = {
@@ -16,10 +16,11 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	Crouch = { Enum.KeyCode.C },
 	Interact = { Enum.KeyCode.E },
 	Flashlight = { Enum.KeyCode.F },
-	Ping = { Enum.KeyCode.Q },
+	Ping = { Enum.KeyCode.Z }, -- Q để dành cho thoát task / mini game
 	Item1 = { Enum.KeyCode.One },
 	Item2 = { Enum.KeyCode.Two },
 	Drop = { Enum.KeyCode.G },
+	TaskList = {Enum.KeyCode.J}
 }
 
 local Input = {}

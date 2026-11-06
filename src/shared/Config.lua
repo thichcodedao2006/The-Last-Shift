@@ -19,7 +19,7 @@ Config.Clock = {
 
 Config.Task = {
 	MinutesPerTask = 18,          -- mỗi task xong cộng 18 phút game
-	MinByPlayers = { [1] = 2, [2] = 2, [3] = 3, [4] = 3 },  -- số task tối thiểu dựa theo số người
+	MinByPlayers = { [1] = 4, [2] = 5, [3] = 5, [4] = 5 },  -- số task tối thiểu theo số người: một mình 4/7, nhóm 5/7 (Kế hoạch random task 03/11)
 }
 
 Config.Sanity = {
