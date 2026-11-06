@@ -1,0 +1,513 @@
+--!strict
+-- Controllers/Presentation/HUD/Hotbar (cụm K7 Trình bày, phía client)
+-- Phần 6 · Ô đèn pin + 2 ô vật phẩm (giữa mép dưới, ngay trên thanh stamina)
+--   [F đèn pin]   [1 đồ] [2 đồ]   [G] bỏ   (ô phím F/1/2 nằm ở góc trên trái mỗi ô)
+--   Ô đèn pin: icon màu có hai ảnh, flash_on (kính vàng sáng) khi đèn sáng và flash_off khi tắt; đèn đang chập (bị dí)
+--   hoặc chớp vì pin yếu thì chuyển sang flash_off và giật nhẹ theo đúng nhịp đèn thật
+--   (đọc Hotspot.Enabled của đèn server trên đầu nhân vật, giống Controllers/Player/Flashlight).
+--   Icon đèn nằm giữa ô. Pin là 5 vạch LED nằm ngay dưới ô đèn, dài bằng ô, trên một dải nền tối: xanh lá khi đầy, chuyển dần sang cam rồi đỏ; dưới Config.Flashlight.LowThreshold thì nhấp nháy.
+--   Vạch cuối mờ dần theo phần pin còn lại trong vạch đó, để thấy pin đang tụt (mỗi vạch = 1/5 pin, khoảng 48 giây).
+--   Ô vật phẩm: trống thì nền nhạt; nhặt đồ thì ô nảy một nhịp và hiện tên đồ phía trên vài giây; dùng/bỏ đồ thì icon thu nhỏ biến mất.
+--   Có đồ thì hiện gợi ý "[G] bỏ" bên phải.
+--   Đọc Attribute của người chơi: Battery, FlashlightOn, Item1, Item2 (docs/contracts.md).
+--   Nền ô (slot_bg) và icon đèn pin là ảnh từ Figma; icon đồ chưa có nên hiện chữ tắt (điền LOOK.ItemIcons khi có).
+--   ItemService (K3) còn là stub nên LOOK.DemoItems = true cho 2 ô đồ chạy dữ liệu giả; đèn pin luôn đọc dữ liệu thật.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Util = require(script.Parent.Util)
+
+local corner = Util.corner
+local plainFrame = Util.plainFrame
+local tween = Util.tween
+local approach = Util.approach
+
+local player = Players.LocalPlayer
+
+local Hotbar = {}
+
+-- Thông số hình ảnh (px trên khung thiết kế 1920×1080 trong Figma), không phải số cân bằng game
+local LOOK = {
+	-- Ghim giữa mép dưới của hàng ô vào giữa mép dưới màn hình, nhấc lên khỏi thanh stamina
+	AnchorPoint = Vector2.new(0.5, 1),
+	ScreenPoint = Vector2.new(0.5, 1),
+	Offset = Vector2.new(0, -40),
+	MinScale = 0.5,
+	SlotSize = 56,
+	SlotGap = 10, -- giữa 2 ô đồ
+	FlashlightGap = 22, -- ô đèn pin đứng tách ra bên trái
+	-- Ảnh từ Figma (trắng, nền trong suốt); để "" thì vẽ tạm bằng code
+	SlotImage = "rbxassetid://96269395117245", -- slot_bg 112×112; để "" thì vẽ tạm bằng code
+	FlashlightOffImage = "rbxassetid://93241786042300", -- flash_off 96×96: kính tối
+	FlashlightOnImage = "rbxassetid://129290642373507", -- flash_on 96×96: kính vàng sáng, chồng khít flash_off
+	BeamImage = "", -- flashlight_beam 96×96 (tuỳ chọn), chỉ hiện khi đèn sáng
+	ItemIcons = {} :: { [string]: string }, -- mã đồ → ảnh 96×96; chưa có thì hiện chữ tắt
+	ItemNames = { -- mã đồ → tên hiện khi nhặt; chưa có thì dùng mã (tạm cho dữ liệu giả, chốt khi có ItemDefs)
+		PhaoChuot = "Pháo chuột",
+		Chai = "Chai",
+		Pin = "Pin",
+	} :: { [string]: string },
+	-- Nền ô vẽ tạm
+	SlotColor = Color3.fromRGB(0, 0, 0),
+	SlotTransparency = 0.45,
+	EmptyTransparency = 0.7, -- ô đồ trống nhạt hơn (nền vẽ tạm)
+	EmptyImageTransparency = 0.45, -- ô đồ trống nhạt hơn (nền ảnh slot_bg)
+	SlotCorner = 10,
+	SlotStrokeTransparency = 0.8,
+	IconSize = 36,
+	IconOffTransparency = 0.55, -- icon tạm (emoji) khi đèn tắt hoặc đang chập
+	OnStrokeColor = Color3.fromRGB(255, 220, 140), -- viền ô đèn pin ấm lên khi đèn sáng
+	-- Vạch pin
+	Battery = {
+		Segments = 5,
+		H = 6, -- độ dày vạch; độ rộng tự chia sao cho cả dải dài bằng ô
+		Gap = 2,
+		BelowGap = 6, -- khoảng cách từ mép dưới ô đèn tới dải vạch
+		BackPad = 2, -- dải nền tối sau vạch, rộng thêm mỗi bên
+		BackTransparency = 0.25,
+		OffTransparency = 0.8, -- vạch đã hết pin vẫn thấy mờ
+		-- Màu theo lượng pin; ở giữa hai mốc thì pha dần
+		Colors = {
+			{ at = 1.0, color = Color3.fromRGB(63, 207, 90) }, -- xanh lá (cùng màu sanity cao)
+			{ at = 0.6, color = Color3.fromRGB(150, 220, 70) },
+			{ at = 0.4, color = Color3.fromRGB(255, 150, 40) }, -- cam
+			{ at = 0.15, color = Color3.fromRGB(255, 60, 45) }, -- đỏ
+		},
+		LowBlinkPerSecond = 3,
+	},
+	-- Ô phím nhỏ ở góc trên trái mỗi ô (tâm ô phím đặt tại điểm Offset tính từ góc ô)
+	Key = { W = 22, H = 18, TextSize = 13, Corner = 4, Transparency = 0.25, Offset = Vector2.new(4, 4) },
+	Font = Enum.Font.GothamBold,
+	NameFont = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold),
+	TextColor = Color3.fromRGB(255, 255, 255),
+	TextStrokeTransparency = 0.3,
+	PlaceholderTextSize = 16, -- chữ tắt thay icon đồ
+	PickupBump = 1.15,
+	PickupNameSeconds = 2.5,
+	PickupNameSize = 14,
+	UseSeconds = 0.25, -- icon thu nhỏ khi dùng/bỏ đồ
+	DropHint = "bỏ", -- "[G] bỏ"
+	DropKey = "G",
+	DemoItems = true, -- true: 2 ô đồ chạy dữ liệu giả (ItemService còn stub); false: đọc Item1/Item2 thật
+}
+
+type ItemSlot = {
+	key: string, -- Attribute đọc: Item1 / Item2
+	frame: Frame,
+	bg: GuiObject,
+	stroke: UIStroke?,
+	icon: ImageLabel,
+	label: TextLabel, -- chữ tắt khi chưa có ảnh
+	iconScale: UIScale,
+	bump: UIScale,
+	nameTag: TextLabel,
+	current: string,
+	nameUntil: number,
+}
+
+local root: Frame
+local lightBg: GuiObject
+local lightStroke: UIStroke?
+local lightIcon: GuiObject -- flash_off (ImageLabel) khi có ảnh, emoji (TextLabel) khi vẽ tạm
+local lightOnIcon: ImageLabel? = nil -- flash_on, chồng khít lên flash_off
+local lightBeam: ImageLabel?
+local segments: { Frame } = {}
+local itemSlots: { ItemSlot } = {}
+local dropHint: Frame
+local demoItems: { [string]: string } = { Item1 = "", Item2 = "" }
+local jitter = Random.new()
+
+-- Nền ô: ảnh nếu có, không thì khung bo góc tối có viền mảnh
+local function slotBackground(parent: Frame): (GuiObject, UIStroke?)
+	local look = LOOK
+	if look.SlotImage ~= "" then
+		local img = Instance.new("ImageLabel")
+		img.Name = "Bg"
+		img.Image = look.SlotImage
+		img.BackgroundTransparency = 1
+		img.Size = UDim2.fromScale(1, 1)
+		img.Parent = parent
+		return img, nil
+	end
+	local f = plainFrame("Bg", Vector2.new(look.SlotSize, look.SlotSize), Vector2.zero, parent)
+	f.BackgroundColor3 = look.SlotColor
+	f.BackgroundTransparency = look.SlotTransparency
+	corner(f, look.SlotCorner)
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = look.TextColor
+	stroke.Transparency = look.SlotStrokeTransparency
+	stroke.Thickness = 1
+	stroke.Parent = f
+	return f, stroke
+end
+
+-- Ô phím nhỏ (F / 1 / 2 / G) kiểu ô phím J của bảng task
+local function keyChip(text: string, parent: Instance, position: UDim2, anchor: Vector2): Frame
+	local k = LOOK.Key
+	local chip = Instance.new("Frame")
+	chip.Name = "Key"
+	chip.AnchorPoint = anchor
+	chip.Position = position
+	chip.Size = UDim2.fromOffset(k.W, k.H)
+	chip.BackgroundColor3 = Color3.new(0, 0, 0)
+	chip.BackgroundTransparency = k.Transparency
+	chip.ZIndex = 4
+	chip.Parent = parent
+	corner(chip, k.Corner)
+	local border = Instance.new("UIStroke")
+	border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	border.Color = LOOK.TextColor
+	border.Transparency = 0.5
+	border.Parent = chip
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = LOOK.Font
+	label.TextSize = k.TextSize
+	label.TextColor3 = LOOK.TextColor
+	label.Text = text
+	label.ZIndex = 5
+	label.Parent = chip
+	return chip
+end
+
+-- Vị trí icon: chính giữa ô
+local function centered(size: number): UDim2
+	return UDim2.new(0.5, -size / 2, 0.5, -size / 2)
+end
+
+local function buildFlashlight(x: number)
+	local look = LOOK
+	local slot = plainFrame("Flashlight", Vector2.new(look.SlotSize, look.SlotSize), Vector2.new(x, 0), root)
+	lightBg, lightStroke = slotBackground(slot)
+
+	if look.BeamImage ~= "" then
+		local beam = Instance.new("ImageLabel")
+		beam.Name = "Beam"
+		beam.Image = look.BeamImage
+		beam.BackgroundTransparency = 1
+		beam.Size = UDim2.fromOffset(look.IconSize, look.IconSize)
+		beam.Position = centered(look.IconSize)
+		beam.ZIndex = 2
+		beam.Visible = false
+		beam.Parent = slot
+		lightBeam = beam
+	end
+
+	if look.FlashlightOffImage ~= "" then
+		-- Hai ảnh chồng khít, bật/tắt bằng Visible để đổi trạng thái không bị nháy lúc tải ảnh
+		local function icon(name: string, image: string): ImageLabel
+			local img = Instance.new("ImageLabel")
+			img.Name = name
+			img.Image = image
+			img.BackgroundTransparency = 1
+			img.Size = UDim2.fromOffset(look.IconSize, look.IconSize)
+			img.Position = centered(look.IconSize)
+			img.ZIndex = 3
+			img.Parent = slot
+			return img
+		end
+		lightIcon = icon("IconOff", look.FlashlightOffImage)
+		if look.FlashlightOnImage ~= "" then
+			local onIcon = icon("IconOn", look.FlashlightOnImage)
+			onIcon.Visible = false
+			lightOnIcon = onIcon
+		end
+	else
+		local icon = Instance.new("TextLabel") -- tạm: emoji đèn pin
+		icon.Name = "Icon"
+		icon.Text = "🔦"
+		icon.TextSize = 26
+		icon.BackgroundTransparency = 1
+		icon.Size = UDim2.fromOffset(look.IconSize, look.IconSize)
+		icon.Position = centered(look.IconSize)
+		icon.ZIndex = 3
+		icon.Parent = slot
+		lightIcon = icon
+	end
+
+	-- 5 vạch pin dưới ô, cả dải dài bằng ô
+	local b = look.Battery
+	local total = look.SlotSize - 2 * b.BackPad
+	local w = (total - (b.Segments - 1) * b.Gap) / b.Segments
+	local left = b.BackPad
+	local y = look.SlotSize + b.BelowGap + b.BackPad
+	local back = plainFrame("BatteryBack", Vector2.new(look.SlotSize, b.H + 2 * b.BackPad), Vector2.new(0, y - b.BackPad), slot)
+	back.BackgroundColor3 = Color3.new(0, 0, 0)
+	back.BackgroundTransparency = b.BackTransparency
+	back.ZIndex = 2
+	corner(back, 2)
+	for i = 1, b.Segments do
+		local seg = plainFrame("Battery" .. i, Vector2.new(w, b.H), Vector2.new(left + (i - 1) * (w + b.Gap), y), slot)
+		seg.BackgroundTransparency = 0
+		seg.BackgroundColor3 = b.Colors[1].color
+		seg.ZIndex = 3
+		corner(seg, 1)
+		segments[i] = seg
+	end
+
+	keyChip("F", slot, UDim2.fromOffset(look.Key.Offset.X, look.Key.Offset.Y), Vector2.new(0.5, 0.5))
+end
+
+local function buildItemSlot(key: string, keyText: string, x: number): ItemSlot
+	local look = LOOK
+	local frame = plainFrame(key, Vector2.new(look.SlotSize, look.SlotSize), Vector2.new(x, 0), root)
+	local bump = Instance.new("UIScale")
+	bump.Parent = frame
+	local bg, stroke = slotBackground(frame)
+
+	local icon = Instance.new("ImageLabel")
+	icon.Name = "Icon"
+	icon.BackgroundTransparency = 1
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.fromScale(0.5, 0.5)
+	icon.Size = UDim2.fromOffset(look.IconSize + 6, look.IconSize + 6)
+	icon.ZIndex = 3
+	icon.Visible = false
+	icon.Parent = frame
+	local iconScale = Instance.new("UIScale")
+	iconScale.Parent = icon
+
+	-- Chữ tắt thay icon khi chưa có ảnh (nằm trong icon để thu nhỏ cùng)
+	local label = Instance.new("TextLabel")
+	label.Name = "Placeholder"
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.FontFace = look.NameFont
+	label.TextSize = look.PlaceholderTextSize
+	label.TextColor3 = look.TextColor
+	label.TextStrokeTransparency = look.TextStrokeTransparency
+	label.ZIndex = 4
+	label.Parent = icon
+
+	-- Tên đồ hiện phía trên ô vài giây lúc vừa nhặt
+	local nameTag = Instance.new("TextLabel")
+	nameTag.Name = "PickupName"
+	nameTag.BackgroundTransparency = 1
+	nameTag.AnchorPoint = Vector2.new(0.5, 1)
+	nameTag.Position = UDim2.new(0.5, 0, 0, -10) -- cao hơn ô phím ở góc trên
+	nameTag.Size = UDim2.fromOffset(160, 18)
+	nameTag.FontFace = look.NameFont
+	nameTag.TextSize = look.PickupNameSize
+	nameTag.TextColor3 = look.TextColor
+	nameTag.TextStrokeTransparency = look.TextStrokeTransparency
+	nameTag.TextTransparency = 1
+	nameTag.ZIndex = 4
+	nameTag.Parent = frame
+
+	keyChip(keyText, frame, UDim2.fromOffset(look.Key.Offset.X, look.Key.Offset.Y), Vector2.new(0.5, 0.5))
+
+	return {
+		key = key,
+		frame = frame,
+		bg = bg,
+		stroke = stroke,
+		icon = icon,
+		label = label,
+		iconScale = iconScale,
+		bump = bump,
+		nameTag = nameTag,
+		current = "",
+		nameUntil = 0,
+	}
+end
+
+local function shortCode(id: string): string
+	return string.upper(string.sub(id, 1, 3))
+end
+
+-- Đèn thật đang sáng không (đèn server trên đầu nhân vật); chập hay chớp pin yếu thì tắt
+local function lightLit(): boolean?
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	local attachment = head and head:FindFirstChild("FlashlightAttachment")
+	local hotspot = attachment and attachment:FindFirstChild("Hotspot")
+	if hotspot and hotspot:IsA("Light") then
+		return hotspot.Enabled
+	end
+	return nil
+end
+
+local function renderFlashlight(now: number)
+	local look = LOOK
+	local rawBattery = player:GetAttribute("Battery")
+	local battery = if type(rawBattery) == "number" then math.clamp(rawBattery, 0, 1) else 1
+	local on = player:GetAttribute("FlashlightOn") == true
+	local lit = lightLit()
+	local shining = on and (lit == nil or lit)
+
+	-- Icon: đèn sáng thì hiện flash_on; tắt, chập hay chớp thì flash_off. Đang bật mà đèn tắt (chập, chớp) thì giật nhẹ
+	local onIcon = lightOnIcon
+	if onIcon then
+		onIcon.Visible = shining
+		lightIcon.Visible = not shining
+	elseif lightIcon:IsA("ImageLabel") then
+		lightIcon.ImageTransparency = 0
+	elseif lightIcon:IsA("TextLabel") then
+		lightIcon.TextTransparency = if shining then 0 else look.IconOffTransparency
+	end
+	local shake = if on and not shining then Vector2.new(jitter:NextNumber(-1.5, 1.5), jitter:NextNumber(-1.5, 1.5)) else Vector2.zero
+	local position = UDim2.new(0.5, -look.IconSize / 2 + shake.X, 0.5, -look.IconSize / 2 + shake.Y)
+	lightIcon.Position = position
+	if onIcon then
+		onIcon.Position = position
+	end
+	local beam = lightBeam
+	if beam then
+		beam.Visible = shining
+	end
+	if lightStroke then
+		lightStroke.Color = if shining then look.OnStrokeColor else look.TextColor
+		lightStroke.Transparency = if shining then 0.4 else look.SlotStrokeTransparency
+	end
+
+	-- Vạch pin
+	local b = look.Battery
+	local low = battery < Config.Flashlight.LowThreshold
+	local stops = b.Colors
+	local color = stops[#stops].color
+	if battery >= stops[1].at then
+		color = stops[1].color
+	else
+		for i = 1, #stops - 1 do
+			local hi, lo = stops[i], stops[i + 1]
+			if battery >= lo.at then
+				color = lo.color:Lerp(hi.color, (battery - lo.at) / (hi.at - lo.at))
+				break
+			end
+		end
+	end
+	local blinkOff = low and math.floor(now * b.LowBlinkPerSecond * 2) % 2 == 1
+	-- Mỗi vạch sáng theo phần pin của nó: vạch đầy thì rõ hẳn, vạch đang tụt thì mờ dần
+	local exact = battery * b.Segments
+	for i, seg in segments do
+		local fill = if blinkOff then 0 else math.clamp(exact - (i - 1), 0, 1)
+		seg.BackgroundColor3 = color
+		seg.BackgroundTransparency = b.OffTransparency * (1 - fill)
+	end
+end
+
+local function itemValue(key: string): string
+	if LOOK.DemoItems then
+		return demoItems[key] or ""
+	end
+	local value = player:GetAttribute(key)
+	return if type(value) == "string" then value else ""
+end
+
+local function renderItem(slot: ItemSlot, now: number, dt: number)
+	local look = LOOK
+	local value = itemValue(slot.key)
+	if value ~= slot.current then
+		local previous = slot.current
+		slot.current = value
+		if value ~= "" then
+			-- Nhặt đồ: hiện icon, ô nảy, tên đồ hiện phía trên
+			local image = look.ItemIcons[value] or ""
+			slot.icon.Image = image
+			slot.label.Text = if image == "" then shortCode(value) else ""
+			slot.icon.Visible = true
+			slot.iconScale.Scale = 1
+			slot.bump.Scale = look.PickupBump
+			tween(slot.bump, 0.3, { Scale = 1 }, 0, Enum.EasingStyle.Back)
+			slot.nameTag.Text = look.ItemNames[value] or value
+			slot.nameUntil = now + look.PickupNameSeconds
+		elseif previous ~= "" then
+			-- Dùng hoặc bỏ đồ: icon thu nhỏ rồi ẩn
+			tween(slot.iconScale, look.UseSeconds, { Scale = 0 }).Completed:Connect(function()
+				if slot.current == "" then
+					slot.icon.Visible = false
+				end
+			end)
+		end
+	end
+
+	local empty = slot.current == ""
+	local bg = slot.bg
+	if bg:IsA("Frame") then
+		bg.BackgroundTransparency = approach(bg.BackgroundTransparency, if empty then look.EmptyTransparency else look.SlotTransparency, 10, dt)
+	elseif bg:IsA("ImageLabel") then
+		bg.ImageTransparency = approach(bg.ImageTransparency, if empty then look.EmptyImageTransparency else 0, 10, dt)
+	end
+	local showName = now < slot.nameUntil
+	slot.nameTag.TextTransparency = approach(slot.nameTag.TextTransparency, if showName then 0 else 1, 8, dt)
+	slot.nameTag.TextStrokeTransparency = 1 - (1 - look.TextStrokeTransparency) * (1 - slot.nameTag.TextTransparency)
+end
+
+-- Đồ giả: nhặt, dùng, nhặt thêm, bỏ… lặp lại
+-- Hàm Demo xóa khi có hệ thống Item
+local function runDemoItems()
+	task.spawn(function()
+		while true do
+			demoItems.Item1 = ""
+			demoItems.Item2 = ""
+			task.wait(3)
+			demoItems.Item1 = "PhaoChuot"
+			task.wait(3)
+			demoItems.Item2 = "Chai"
+			task.wait(4)
+			demoItems.Item1 = "" -- dùng pháo
+			task.wait(3)
+			demoItems.Item1 = "Pin"
+			task.wait(3)
+			demoItems.Item2 = "" -- bỏ chai
+			task.wait(4)
+		end
+	end)
+end
+
+function Hotbar.Build(ctx: Util.Context)
+	local look = LOOK
+	local width = look.SlotSize * 3 + look.SlotGap + look.FlashlightGap
+	local batteryHeight = look.Battery.BelowGap + look.Battery.H + 2 * look.Battery.BackPad
+	root = plainFrame("Hotbar", Vector2.new(width, look.SlotSize + batteryHeight), Vector2.zero, ctx.gui)
+	root.AnchorPoint = look.AnchorPoint
+	root.Position = UDim2.new(look.ScreenPoint.X, look.Offset.X, look.ScreenPoint.Y, look.Offset.Y)
+	local scale = Instance.new("UIScale")
+	scale.Parent = root
+	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale })
+
+	buildFlashlight(0)
+	local itemX = look.SlotSize + look.FlashlightGap
+	table.insert(itemSlots, buildItemSlot("Item1", "1", itemX))
+	table.insert(itemSlots, buildItemSlot("Item2", "2", itemX + look.SlotSize + look.SlotGap))
+
+	-- Gợi ý "[G] bỏ" bên phải hàng ô, chỉ hiện khi đang có đồ
+	dropHint = plainFrame("DropHint", Vector2.new(60, look.Key.H), Vector2.new(width + 10, (look.SlotSize - look.Key.H) / 2), root)
+	keyChip(look.DropKey, dropHint, UDim2.fromOffset(0, 0), Vector2.zero)
+	local hint = Instance.new("TextLabel")
+	hint.BackgroundTransparency = 1
+	hint.Position = UDim2.fromOffset(look.Key.W + 6, 0)
+	hint.Size = UDim2.fromOffset(40, look.Key.H)
+	hint.FontFace = look.NameFont
+	hint.TextSize = 13
+	hint.TextXAlignment = Enum.TextXAlignment.Left
+	hint.TextColor3 = look.TextColor
+	hint.TextTransparency = 0.3
+	hint.TextStrokeTransparency = look.TextStrokeTransparency
+	hint.Text = look.DropHint
+	hint.Parent = dropHint
+	dropHint.Visible = false
+end
+
+function Hotbar.Start(_ctx: Util.Context)
+	if LOOK.DemoItems then
+		runDemoItems()
+	end
+end
+
+function Hotbar.Render(dt: number, now: number)
+	renderFlashlight(now)
+	local any = false
+	for _, slot in itemSlots do
+		renderItem(slot, now, dt)
+		if slot.current ~= "" then
+			any = true
+		end
+	end
+	dropHint.Visible = any
+end
+
+return Hotbar
