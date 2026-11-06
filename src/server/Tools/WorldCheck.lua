@@ -6,6 +6,7 @@
 -- Kết quả in ra Output theo từng tòa: [LỖI] là sai chắc chắn, [NGHI VẤN] là cần người xem lại.
 -- Sửa luật ở bảng RULES và các bảng bên dưới khi World Contract đổi.
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Selection = game:GetService("Selection")
 
 type AttrRule = { name: string, kind: string, optional: boolean?, values: { any }? }
@@ -29,7 +30,18 @@ local RULES: { [string]: TagRule } = {
 	LightZone = { classes = PART, attrs = { attr("Zone", "number", { 1, 2, 3 }) } },
 	PatrolZone = { classes = PART, attrs = { attr("Zone", "number", { 1, 2, 3 }), attr("Route", "string"), attr("Order", "number") } },
 	DarkNode = { classes = PART, attrs = { attr("Zone", "number", { 1, 2, 3 }), optional("Building", "string") } },
-	TaskNode = { classes = PART_OR_MODEL, attrs = { attr("NodeId", "string"), attr("Building", "string"), optional("Group", "string") } },
+	TaskNode = {
+		classes = PART_OR_MODEL,
+		attrs = {
+			attr("MauTask", "string"),
+			attr("Nhom", "string"),
+			attr("Step", "number"),
+			attr("Dem", "string"),
+			attr("Building", "string"),
+			attr("Zone", "number", { 1, 2, 3 }),
+			optional("NodeId", "string"),
+		},
+	},
 	HidingSpot = { classes = { "Model" }, primaryPart = true, attrs = { attr("Kind", "string", { "Locker", "Bed", "Toilet" }) } },
 	Door = { classes = { "Model" }, primaryPart = true, attrs = { attr("Locked", "boolean"), attr("Building", "string") } },
 	Window = { classes = PART, attrs = { attr("Building", "string") } },
@@ -42,7 +54,7 @@ local RULES: { [string]: TagRule } = {
 }
 
 -- Tag do code tự gắn, Builder không gắn tay
-local CODE_TAGS = { Interactable = true }
+local CODE_TAGS = { Interactable = true, TaskStep = true }
 -- Mỗi vật tối đa một tag tương tác giữ E
 local INTERACT_TAGS = { "TaskNode", "HidingSpot", "Door", "CoffeeMachine", "ItemSpawn", "LoreSpawn", "EventStation" }
 -- Attribute phải duy nhất trên toàn map
@@ -211,6 +223,41 @@ return function(options: { select: boolean? }?)
 				outdoorWarned[building] = true
 				warning(key, `Có vật ghi Building = "{building}" nhưng không có khối Building mang BuildingId này `
 					.. `(chòi, ngoài trời thì bỏ qua; tòa vào được thì thêm khối Building). Ví dụ: {where}`, instance)
+			end
+		end
+	end
+
+	-- 2b. Nhóm ứng viên đủ bước theo mẫu (Kế hoạch random task, Bước 4); bước chung ở 41 có Nhom = "*"
+	local okDefs, Defs = pcall(require, ReplicatedStorage.Shared.Defs)
+	if not okDefs then
+		err("Toàn map", `Không đọc được Shared.Defs: {tostring(Defs)}`)
+	else
+		local groups: { [string]: { template: string, building: string, steps: { [number]: boolean } } } = {}
+		local shared: { [string]: { [number]: boolean } } = {}
+		for _, node in CollectionService:GetTagged("TaskNode") do
+			local template, group, step = node:GetAttribute("MauTask"), node:GetAttribute("Nhom"), node:GetAttribute("Step")
+			if not node:IsDescendantOf(workspace) or typeof(template) ~= "string" or typeof(group) ~= "string" or typeof(step) ~= "number" then
+				continue
+			end
+			if Defs.Tasks[template] == nil then
+				err(keyOf(node), `TaskNode {short(node)}: MauTask "{template}" không có trong Defs.Tasks`, node)
+			elseif group == "*" then
+				shared[template] = shared[template] or {}
+				shared[template][step] = true
+			else
+				groups[group] = groups[group] or { template = template, building = tostring(node:GetAttribute("Building")), steps = {} }
+				groups[group].steps[step] = true
+			end
+		end
+		for id, group in groups do
+			local missing = {}
+			for step = 1, #Defs.Tasks[group.template].Steps do
+				if not group.steps[step] and not (shared[group.template] and shared[group.template][step]) then
+					table.insert(missing, tostring(step))
+				end
+			end
+			if #missing > 0 then
+				err("Tòa " .. group.building, `Nhóm task {id} (mẫu {group.template}) thiếu bước {table.concat(missing, ", ")}`)
 			end
 		end
 	end

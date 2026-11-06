@@ -10,7 +10,7 @@ Mỗi cụm công bố 3 thứ: hàm API, signal phát ra và Attribute mình gh
 |---|---|---|
 | K1 Nền tảng | `Config`, `Defs` (chỉ đọc) · `Net.OnServer(name, fn)`, `Net.FireClient(name, p, ...)`, `Net.FireAll(name, ...)` · `DebugService.Register(name, fn)` · `DebugDraw.Sphere(group, pos, radius, color?, sec?)`, `Line(group, from, to, color?, sec?)`, `Box(group, cframe, size, color?, sec?)`, `Cone(group, origin, dir, angle, range, color?, sec?)`, `IsOn(group)` · `TelemetryService.Log(event, data)`,`Net.Fire(name, ...)`, `Net.OnClient(name, fn)` (phía client) | — |
 | K2 Thế giới | `WorldService.ZoneOf(pos)`, `Tagged(tag)`, `IsSafe(pos)` · `LightingService.IsLit(pos)`, `SetPower(zone, on)`, `Flicker(pos, radius, sec)`, `AddLight(pos, radius, sec)`, `SetRedLights(building, on)` · `DoorService.Close(door)`, `IsClosed(door)`, `Breach(door, sec)`, `Unlock(door)` · `NoiseService.Emit(pos, radius, source)` | `NoiseService.Heard(pos, radius, source)` · `DoorService.Changed(door, state)` · `LightingService.PowerChanged(zone, on)` |
-| K3 Người chơi | `InteractionService.Register(tag, spec)` · `MovementService.SetCrawl(p, on)`, `AddSpeed(p, id, mult, sec)` · `FlashlightService.IsOn(p)`, `Look(p)`, `Flick(p)`, `Recharge(p)` · `HidingService.IsHidden(p)`, `SpotKind(p)`, `Eject(p)` · `ItemService.Give(p, id)`, `Has(p, id)`, `Consume(p, id)` · `RoleService.Stat(p, name)` | `HidingService.Changed(p, hidden)` · `ItemService.Used(p, id, pos)` · `PingService.Pinged(p, kind, pos)` |
+| K3 Người chơi | `InteractionService.Register(tag, spec)` · `MovementService.SetCrawl(p, on)`, `AddSpeed(p, id, mult, sec)`, `SetNoSprint(p, reason, on)` · `FlashlightService.IsOn(p)`, `Look(p)`, `Flick(p)`, `Recharge(p)` · `HidingService.IsHidden(p)`, `SpotKind(p)`, `Eject(p)` · `ItemService.Give(p, id)`, `Has(p, id)`, `Consume(p, id)` · `RoleService.Stat(p, name)` | `HidingService.Changed(p, hidden)` · `ItemService.Used(p, id, pos)` · `PingService.Pinged(p, kind, pos)` |
 | K4 Luật của đêm | `PlayerState.Get(p)`, `Request(p, state, reason)` · `NightClock.Now()`, `Advance(min)`, `Hold(reason)`, `Release(reason)`, `LockedMinutes()` · `TaskService.Progress()` · `SanityService.Change(p, delta, reason)`, `Get(p)` · `KnockdownService.Revive(p, by, how)`, `IsImmune(p)` · `NightDirector.Night()`, `Players()` | `NightClock.HourChanged`, `MarkReached`, `Locked`, `Alarm`, `Dawn` · `TaskService.StepDone`, `TaskDone(taskId, finisher, helpers)` · `EventDirector.Started`, `Ended(id, ok)` (chưa có stub, C4 tuần 11) · `SanityService.Died` · `KnockdownService.Downed`, `Revived` · `PlayerState.Changed(p, old, new)` · `NightDirector.Ended(result)` |
 | K5 Quái vật | `MonsterAI.Spawn(kind, zone)`, `SetMode(mode)`, `Stun(monster, sec)` · `Detection.Multiplier(monster, p)` · `ShadeAI.GazeOf(p)` (chưa có stub, D3 tuần 10) | `MonsterAI.ChaseStarted(monster, p)`, `ChaseEnded(monster)`, `Caught(monster, p)` |
 | K6 Meta & dữ liệu | `DataService.Get(p)`, `AddSalary(p, n, why)`, `AddXP(p, n)`, `Unlock(p, kind, id)`, `MarkNightWon(p, night)` · `PartyService.JoinData(p)`, `ReturnToLobby(players, summary)` · `PayrollService.Compute(result)` | `DataService.Loaded(p)` |
@@ -34,7 +34,8 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K2 | `WorldService.IsSafe(pos)`, `LightingService.IsLit(pos)`, `DoorService.IsClosed(door)` | trả về `boolean` |
 | K2 | `DoorService.Changed` | `(door: Instance, state)`; `state` là `"Open"`, `"Closed"` hoặc `"Locked"` |
 | K2 | `LightingService.PowerChanged` | `(zone: number, on: boolean)` |
-| K3 | `InteractionService.Register(tag, spec)` | `spec` gồm `HoldSeconds`, `MaxDistance` (tùy chọn), `CanUse(p, target)` (tùy chọn), `OnComplete(p, target)` |
+| K3 | `InteractionService.Register(tag, spec)` | `spec` gồm `HoldSeconds`, `MaxDistance` (tùy chọn), `CanUse(p, target)` (tùy chọn), `OnComplete(p, target)`; `Text` là chuỗi hoặc hàm `(target) -> string`, đọc lúc vật được thêm (TaskService dùng để mỗi node hiện chữ của bước) |
+| K3 | `MovementService.SetNoSprint(p, reason, on)` | Cấm chạy theo lý do; còn lý do nào thì vẫn cấm. `TaskService` gọi với `"Task:<vật>"` khi người chơi mang vật của bước Deliver có cờ `NoSprint` |
 | K3 | `FlashlightService.Look(p)` | trả về `Vector3`, hướng đèn đang chiếu |
 | K3 | `HidingService.Changed` | `(p: Player, hidden: boolean)` |
 | K3 | `HidingService.SpotKind(p)` | trả về `"Locker"`, `"Bed"`, `"Toilet"`, hoặc nil khi không trốn |
@@ -49,7 +50,10 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K4 | `NightClock.Now()`, `LockedMinutes()` | trả về `number`, tính bằng phút game |
 | K4 | `TaskService.StepDone` | `(taskId: string, step: number, p: Player)` |
 | K4 | `TaskService.TaskDone` | `(taskId: string, finisher: Player, helpers: danh sách Player)` |
-| K4 | `TaskService.Progress()` | trả về 3 số: đã xong, tối thiểu, tổng |
+| K4 | `TaskService.Progress()` | trả về 3 số: đã xong, tối thiểu, tổng. Tổng là số task bốc theo `Config.Task.QuotaByNight`; tối thiểu theo `Config.Task.MinByNight[đêm][số người]`. `Config.Dev.TaskCount`, `TasksMinOverride`, `TaskSeed` để ép khi test |
+| K4 | `TaskService.StepDone`, `TaskDone` | `taskId` là mã trong ván (`"N1-01"`…), không cố định theo toà; nhóm được bốc in trong Output cùng seed |
+| K4 | Attribute `TaskId`, `Active` trên `TaskNode` | `TaskService` ghi lúc chạy cho node được bốc; Builder không đặt |
+| K4 | Tag `TaskStep` | `TaskService` gắn lúc chạy cho `TaskNode` của bước đang mở và đăng ký tag này với `InteractionService`; Builder không gắn tay |
 | K4 | `SanityService.Get(p)` | trả về `number` |
 | K4 | `SanityService.Died` | `(p: Player)` |
 | K4 | `KnockdownService.IsImmune(p)` | trả về `boolean` |

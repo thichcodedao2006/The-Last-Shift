@@ -19,7 +19,21 @@ Config.Clock = {
 
 Config.Task = {
 	MinutesPerTask = 18,          -- mỗi task xong cộng 18 phút game
-	MinByPlayers = { [1] = 4, [2] = 5, [3] = 5, [4] = 5 },  -- số task tối thiểu theo số người: một mình 4/7, nhóm 5/7 (Kế hoạch random task 03/11)
+	-- Task tối thiểu theo đêm rồi theo số người 1–4 (Kế hoạch random task: một mình 4, nhóm 5)
+	MinByNight = {
+		[1] = { 4, 5, 5, 5 },
+		[2] = { 4, 5, 5, 5 },
+		[3] = { 4, 5, 5, 5 },
+	},
+	-- Số task bốc mỗi đêm theo khu 1–3: { chính, phụ }. Đêm 1 theo GDD (7 task), Đêm 2–3 là đề xuất (8 task)
+	QuotaByNight = {
+		[1] = { { 3, 1 }, { 1, 1 }, { 1, 0 } },
+		[2] = { { 2, 1 }, { 2, 1 }, { 2, 0 } },
+		[3] = { { 1, 1 }, { 2, 1 }, { 3, 0 } },
+	},
+	TasksPerBuilding = { ["01"] = 2, ["12"] = 2 } :: { [string]: number }, -- toà khác tối đa 1 task mỗi đêm
+	MinigamePlaceholderSeconds = 3, -- tạm: bước mini game (Kieu MG1…MG7) chưa có thì giữ E bấy nhiêu giây
+	DefaultHoldSeconds = 1,         -- node không ghi HoldGiay, NenGiay
 }
 
 Config.Sanity = {
@@ -117,6 +131,10 @@ Config.Monster = {
 	SightRange = 60,              -- stud, nhân với Detection.Multiplier
 	SightAngle = 110,             -- độ, cả nón nhìn
 	SenseSeconds = 0.2,           -- nhịp kiểm tra nhìn
+
+	CatchRange = 3.5,          -- stud: cách người chơi bấy nhiêu thì tính là bắt
+	ChaseRepathSeconds = 0.4,  -- lúc dí, tính lại đường tối đa mỗi bấy nhiêu giây
+	RepathMinMove = 2,         -- người chơi dịch ít hơn bấy nhiêu stud thì không tính lại đường
 }
 
 Config.World = {
@@ -132,7 +150,9 @@ Config.Lighting = {
 Config.Dev = {
 	Night = 1,
 	Players = 2,
-	TasksMinOverride = 2,         -- Đêm 1 rút gọn chỉ có 3 task
+	TasksMinOverride = nil :: number?, -- ép số task tối thiểu khi test; nil thì theo Config.Task.MinByNight
+	TaskCount = nil :: number?,        -- ép số task bốc khi test (lấy N task đầu); nil thì đủ quota
+	TaskSeed = nil :: number?,         -- ép seed bốc task để chạy lại đúng một ván (seed in trong Output)
 	Admins = {} :: { number },    -- UserId được dùng lệnh debug ngoài Studio
 }
 

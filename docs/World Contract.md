@@ -27,7 +27,7 @@ World Contract là **danh sách tag và Attribute mà Builder gắn lên map** �
    - Điểm (điểm tuần tra, chỗ rới đồ): một **Part nhỏ vô hình** (1×1×1) cùng các cờ trên.
 5. **Vùng và điểm vô hình để riêng** trong `Workspace/CaTrucCuoi/Gameplay/<Loại>` (ví dụ `Gameplay/Zone`, `Gameplay/PatrolZone`), tách khỏi phần hình ảnh của map. Code không đọc theo thư mục, chỉ để Builder dễ quản lý.
 6. **Một vật chỉ có tối đa một tag tương tác giữ E** (`TaskNode`, `HidingSpot`, `Door`, `CoffeeMachine`, `ItemSpawn`…). `InteractionService` hiện bỏ qua tag thứ hai và in cảnh báo.
-7. **Tag `Interactable` và Attribute `InteractId`, `InteractText`, `InteractRange` do code tự gắn.** Builder không gắn tay.
+7. **Tag `Interactable`, `TaskStep` và Attribute `InteractId`, `InteractText`, `InteractRange` do code tự gắn.** Builder không gắn tay. `TaskStep` là `TaskNode` của bước task đang mở.
 8. **Attribute Builder đặt là giá trị ban đầu.** Trạng thái lúc chơi (cửa đang mở, đèn đang tắt) do service của cụm K2 ghi, không ghi đè lên Attribute của Builder.
 
 ## Bảng tag
@@ -54,7 +54,7 @@ Cột "Attribute" là thứ Builder đặt; *in nghiêng* là không bắt buộ
 
 | Tag | Gắn lên | Attribute | Đọc bởi | Ghi chú |
 | --- | --- | --- | --- | --- |
-| `TaskNode` | Part hoặc Model chỗ làm bước task | `NodeId`: duy nhất, ví dụ `"16_PhongTruc_Chia"` · `Building` · *`Group`* | `TaskService` | `Defs.Tasks` trỏ tới `NodeId` thay vì tên Part. Bước "lặp ở N điểm" (đóng 6 cửa sổ) dùng chung `Group`, ví dụ `"02_CuaSo"` |
+| `TaskNode` | Part ẩn trên vật làm bước task, ObjectValue `Vat` trỏ vật thật | `MauTask` (mẫu trong `Defs.Tasks`) · `Nhom` (nhóm ứng viên, ví dụ `"KhoaVoi_37"`; `"*"` là bước chung ở 41) · `Dem` (`"1,2,3"`) · `Step` · `ItemIndex` · `Kieu` · `Building` · `Zone` · *`HoldGiay`*, *`NenGiay`*, *`ChonNgauNhien`*, *`KeyId`*, *`On`*, *`NoiseRadius`*, *`ActionText`*, *`MoDauDem`* | `TaskPicker`, `TaskService` | Theo Kế hoạch random task (03/11): đầu đêm server bốc nhóm theo seed; node được bốc mang `TaskId`, `Active` (server ghi lúc chạy). Tên node `<MauTask>_<toà>_B<bước>_<thứ tự>` |
 | `HidingSpot` | Model của **cả chỗ trốn** (cả tủ, cả buồng vệ sinh, giường), không gắn lên đồ vật bên trong. `PrimaryPart` là Part vô hình `HidePoint` ở chỗ người chơi nấp | `Kind`: `"Locker"`, `"Bed"`, `"Toilet"` | `HidingService` (`SpotKind`), quái (lục 6 giây trừ tủ) | Khoảng 15–20 m một chỗ; mỗi tòa có task ít nhất 2 chỗ (4.9, 5.1). Cách dựng: mục "Dựng chỗ trốn" |
 | `Door` | Model cánh cửa, `PrimaryPart` là cánh | `Locked`: true/false · `Building` | `DoorService`, quái (mở 2 giây, Intruder phá 6 giây) | Cửa khóa chỉ có ở tòa có sự kiện dí (4.9). Trạng thái lúc chơi do `DoorService` quản |
 | `Window` | Part kính cửa sổ **tầng 1** | `Building` | `DoorService`, `IntruderAI` | Intruder phá trong 3 giây, kính vỡ nghe 60 stud; người chơi không chui qua |

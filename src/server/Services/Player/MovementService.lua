@@ -25,6 +25,7 @@ type MoveState = {
 	exhausted: boolean,  -- đã cạn sạch: khóa chạy tới khi hồi đầy
 	noiseTimer: number,
 	boosts: { [string]: Boost },
+	noSprint: { [string]: boolean }, -- lý do đang cấm chạy (ví dụ đang mang hồ sơ của task)
 }
 
 local MovementService = {}
@@ -40,6 +41,7 @@ local function setup(p: Player)
 		exhausted = false,
 		noiseTimer = 0,
 		boosts = {},
+		noSprint = {},
 	}
 	p:SetAttribute("Stamina", 1)
     p:SetAttribute("MoveMode", "Walk")
@@ -84,6 +86,7 @@ local function update(p: Player, state: MoveState, dt: number, now: number)
 		and not state.crouching
 		and not state.crawling
 		and not state.exhausted
+		and next(state.noSprint) == nil
 
 	-- Stamina: chạy thì trừ, không chạy thì hồi
 	if sprinting then
@@ -162,6 +165,14 @@ function MovementService.AddSpeed(p: Player, id: string, mult: number, sec: numb
 	local state = states[p]
 	if state then
 		state.boosts[id] = { mult = mult, untilTime = os.clock() + sec }
+	end
+end
+
+-- Cấm chạy theo lý do (TaskService: đang mang vật có cờ NoSprint). Còn lý do nào thì vẫn cấm
+function MovementService.SetNoSprint(p: Player, reason: string, on: boolean)
+	local state = states[p]
+	if state then
+		state.noSprint[reason] = if on then true else nil
 	end
 end
 
