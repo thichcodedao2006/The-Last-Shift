@@ -15,4 +15,17 @@ function KnockdownService.IsImmune(p: Player): boolean
 	return false
 end
 
+-- Tạm (D1.9): nghe MonsterAI.Caught để kiểm tra quái bắt đúng người. Thân hàm Knockdown làm sau.
+local services: { [string]: any } = {}
+
+function KnockdownService.Init(s: { [string]: any })
+	services = s
+end
+
+function KnockdownService.Start()
+	services.MonsterAI.Caught:Connect(function(monster: Model, p: Player)
+		print(`[Knockdown] nhận Caught: {monster.Name} bắt {p.Name}`)
+	end)
+end
+
 return KnockdownService

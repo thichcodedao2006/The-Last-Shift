@@ -7,8 +7,18 @@
 --   - Mắt: nón nhìn (tầm, góc trong Config) + raycast không bị che; tầm nhân Detection.Multiplier.
 --     Tai: nghe NoiseService.Heard trong bán kính tiếng ồn, đang đứng yên thì quay về phía tiếng (D1.3).
 -- 		Quái di chuyển theo PatrolZone, khi nghe Emit tiếng ồn thì lại vị trí đó, nhìn quanh rồi quay lại điểm tuyến
--- Chưa có: tuần tra, dí, bắt, chế độ Alarm/Siren (các bước sau của D1).
--- Lệnh debug: /debug monster spawn [kind] | goto [tên người chơi] | noise [bán kính] | stop | list | clear
+--   - Dí (D1.7): tăng tốc PatrolSpeed → ChaseSpeed trong ChaseRampSeconds; ghi ChasedBy (mã quái) lên người
+--     bị dí, chập đèn pin người đó lúc bắt đầu dí; mất dấu sau LoseTrackSeconds.
+--   - Yên CooldownSeconds sau mỗi lần bắt hoặc mất dấu: bỏ qua mắt và tai (D1.5).
+--   - Chỗ trốn (D1.6): tủ đã đóng thì không thấy; thấy người chui vào gầm giường/buồng vệ sinh thì tới lục
+--     SearchSeconds rồi bỏ đi. Chỗ trốn chưa khuất (cửa còn hở) thì thấy như thường.
+--   - Cửa (D1.8): gặp cửa đóng trên đường thì DoorService.Breach (BreachSeconds) rồi đi tiếp; cửa khóa thì
+--     Pathfinding đi vòng. Không vào khu an toàn (WorldService.IsSafe), người trốn vào đó thì bỏ dí.
+--   - Bắt (D1.9): không bắt người nằm bò hoặc đang miễn nhiễm (KnockdownService.IsImmune).
+--   - SetMode: Normal; Alarm/Siren = mọi quái biết chỗ người gần nhất (ngoài khu an toàn) và dí luôn;
+--     Suppressed = cất quái vào ServerStorage, đổi chế độ khác thì đưa lại chỗ cũ. Stun(monster, sec): đứng im.
+-- Lệnh debug: /debug monster spawn [kind] | goto [tên người chơi] | noise [bán kính] | stop | list | state | clear
+--             | freeze [giây] | off | on | mode <Normal|Alarm|Siren|Suppressed> | perf
 -- Vẽ debug: /debug draw path on (đường đi), /debug draw vision on (nón nhìn: xanh = chưa thấy, đỏ = thấy),
 --           /debug draw hearing on (tiếng ồn quái nghe được)
 local PathfindingService = game:GetService("PathfindingService")
@@ -48,6 +58,10 @@ local DIRECT_MAX_STEP = 2 -- stud: dí thẳng chỉ khi sàn dọc đường kh
 local DIRECT_SAMPLE = 3 -- stud: khoảng cách giữa các điểm dò sàn khi dí thẳng
 local ROUTE_DRAW_SECONDS = 1 -- /debug draw route on: vẽ lại tuyến mỗi bấy nhiêu giây
 local LEAVE_STEP_AWAY = 8 -- stud: bắt xong thì lùi thẳng ra xa người bị bắt bấy nhiêu rồi mới tìm đường
+local DOOR_PROBE_DISTANCE = 3 -- stud: dò cửa đóng phía trước trong khoảng này
+local SAW_HIDE_SECONDS = 1 -- thấy người trong bấy nhiêu giây trước lúc họ khuất vào chỗ trốn thì tính là thấy chui vào
+local SUPPRESSED_FOLDER = "MonstersSuppressed" -- ServerStorage: chỗ cất quái lúc Suppressed
+local PERF_WINDOW = 5 -- giây: /debug monster perf tính trung bình trong khoảng này
 
 type Monster = {
 	model: Model,
@@ -83,11 +97,18 @@ type Monster = {
 	rejoin: boolean, -- lần Patrol tới đi về điểm tuyến gần nhất thay vì điểm kế
 	chaseGoal: Vector3?, -- Chase: chỗ đã gửi MoveTo lần gần nhất
 	repathAt: number, -- Chase: trước mốc này không tính lại đường
+	chaseStartedAt: number, -- os.clock() lúc bắt đầu dí, để tăng tốc dần
+	lastSeenPlayer: Player?, -- người thấy gần nhất (kể cả khi không dí)
+	stunnedUntil: number, -- Stun: trước mốc này đứng im
+	breaching: boolean, -- đang phá cửa (DoorService.Breach đang chờ)
+	suppressedAt: CFrame?, -- Suppressed: chỗ đứng lúc bị cất
 }
 
 local services: { [string]: any } = {}
 local monsters: { [Model]: Monster } = {}
 local mode: Types.MonsterMode = "Normal"
+local aiEnabled = true -- /debug monster off: mọi quái đứng im, bỏ qua mắt và tai
+local perf = { frames = 0, frameTime = 0, frameMax = 0, senseTicks = 0, senseTime = 0, since = os.clock() }
 local chaseDirect: (Monster, Vector3) -> boolean -- khai báo trước cho chase(), gán ở phần Di chuyển
 
 local function rootOf(p: Player): BasePart?
@@ -300,6 +321,17 @@ end
 
 -- Dí
 
+-- ChasedBy trên người chơi: mã quái đang dí họ, "" nếu không quái nào dí (docs/contracts.md)
+local function refreshChasedBy(p: Player)
+	for _, monster in monsters do
+		if monster.target == p then
+			p:SetAttribute("ChasedBy", monster.kind)
+			return
+		end
+	end
+	p:SetAttribute("ChasedBy", "")
+end
+
 local function startChase(monster: Monster, p: Player)
 	local previous = monster.target
 	if previous == p then
@@ -313,20 +345,48 @@ local function startChase(monster: Monster, p: Player)
 	monster.repathAt = 0
 	monster.searchUntil = 0
 	monster.noisePos = nil
+	monster.chaseStartedAt = os.clock()
 	setState(monster, "Chase")
 	monster.model:SetAttribute("ChaseTarget", p.Name)
+	refreshChasedBy(p)
+	services.FlashlightService.Flick(p) -- đèn pin chập lúc bắt đầu bị dí (GDD 4.11)
 	print(`[MonsterAI] {monster.model.Name} dí {p.Name}`)
 	MonsterAI.ChaseStarted:Fire(monster.model, p)
 end
 
 local function endChase(monster: Monster)
-	if monster.target == nil then
+	local target = monster.target
+	if target == nil then
 		return
 	end
 	monster.target = nil
 	monster.chaseGoal = nil
+	monster.humanoid.WalkSpeed = Config.Monster.PatrolSpeed
 	monster.model:SetAttribute("ChaseTarget", nil)
+	refreshChasedBy(target)
 	MonsterAI.ChaseEnded:Fire(monster.model)
+end
+
+-- Bắt được người này không: không bắt người nằm bò, đã chết hoặc đang miễn nhiễm (GDD 4.8)
+local function catchable(p: Player): boolean
+	local state = services.PlayerState.Get(p)
+	return (state == "Alive" or state == "Hiding") and not services.KnockdownService.IsImmune(p)
+end
+
+-- Mất dấu: yên CooldownSeconds (bỏ qua mắt, tai), vẫn tới chỗ thấy lần cuối nhìn quanh rồi về tuyến
+local function loseTrack(monster: Monster, reason: string)
+	local target = monster.target
+	local lastSeenPos = monster.lastSeenPos
+	print(`[MonsterAI] {monster.model.Name} mất dấu {if target then target.Name else "?"} ({reason})`)
+	endChase(monster)
+	monster.quietUntil = os.clock() + Config.Monster.CooldownSeconds
+	if lastSeenPos and not services.WorldService.IsSafe(lastSeenPos) then
+		monster.noisePos = lastSeenPos
+		investigate(monster)
+	else
+		monster.rejoin = true
+		setState(monster, "Patrol")
+	end
 end
 
 -- Bắt và rời đi
@@ -380,7 +440,8 @@ local function checkCatch(monster: Monster)
 		return
 	end
 	local targetRoot = rootOf(target)
-	if targetRoot and (targetRoot.Position - monster.root.Position).Magnitude <= Config.Monster.CatchRange then
+	if targetRoot and catchable(target)
+		and (targetRoot.Position - monster.root.Position).Magnitude <= Config.Monster.CatchRange then
 		catch(monster, target)
 	end
 end
@@ -395,28 +456,26 @@ local function chase(monster: Monster)
 	end
 	local target = monster.target :: Player
 	local targetRoot = rootOf(target)
+	if targetRoot and services.WorldService.IsSafe(targetRoot.Position) then
+		loseTrack(monster, "vào khu an toàn")
+		return
+	end
 	local visible = seen == target and targetRoot ~= nil
+	if targetRoot and (mode == "Alarm" or mode == "Siren") and catchable(target) then
+		visible = true -- Báo động / còi: quái luôn biết chỗ người đang bị dí
+	end
 	if visible then
 		monster.lastSeenPos = (targetRoot :: BasePart).Position
 		monster.lastSeenAt = now
 	end
-
-	if visible and ((targetRoot :: BasePart).Position - monster.root.Position).Magnitude <= m.CatchRange then
+	if visible and seen == target and catchable(target)
+		and ((targetRoot :: BasePart).Position - monster.root.Position).Magnitude <= m.CatchRange then
 		catch(monster, target) -- thường checkCatch đã bắt trước ở Heartbeat
 		return
 	end
-
 	local lastSeenPos = monster.lastSeenPos
 	if lastSeenPos == nil or now - monster.lastSeenAt >= m.LoseTrackSeconds then
-		print(`[MonsterAI] {monster.model.Name} mất dấu {target.Name}`)
-		endChase(monster)
-		if lastSeenPos then
-			monster.noisePos = lastSeenPos -- tới chỗ thấy lần cuối, nhìn quanh như nghe ồn
-			investigate(monster)
-		else
-			monster.rejoin = true
-			setState(monster, "Patrol")
-		end
+		loseTrack(monster, `không thấy {m.LoseTrackSeconds} giây`)
 		return
 	end
 
@@ -437,11 +496,35 @@ local function chase(monster: Monster)
 end
 
 -- Quyết định trạng thái, chạy mỗi SenseSeconds sau look(). Phần 5 sẽ làm Catch và Leave.
+-- Người còn bắt được, ngoài khu an toàn, gần quái nhất (Alarm/Siren)
+local function nearestHuntable(monster: Monster): Player?
+	local best: Player? = nil
+	local bestDistance = math.huge
+	for _, p in Players:GetPlayers() do
+		local root = rootOf(p)
+		if root and catchable(p) and not services.WorldService.IsSafe(root.Position) then
+			local distance = (root.Position - monster.root.Position).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = p, distance
+			end
+		end
+	end
+	return best
+end
+
 local function think(monster: Monster)
 	local state = monster.state
-	if monster.seen and (state == "Patrol" or state == "Suspicious") and os.clock() >= monster.quietUntil then
+	local quiet = os.clock() < monster.quietUntil
+	if monster.seen and (state == "Patrol" or state == "Suspicious") and not quiet then
 		startChase(monster, monster.seen)
 		state = monster.state
+	end
+	if (mode == "Alarm" or mode == "Siren") and (state == "Patrol" or state == "Suspicious") and not quiet then
+		local prey = nearestHuntable(monster)
+		if prey then
+			startChase(monster, prey)
+			state = monster.state
+		end
 	end
 	if state == "Patrol" then
 		if monster.noisePos then
@@ -636,6 +719,44 @@ chaseDirect = function(monster: Monster, goal: Vector3): boolean
 	return true
 end
 
+-- Cửa đóng ngay phía trước thì phá (DoorService.Breach chờ BreachSeconds rồi mở), đứng chờ tới khi xong.
+-- Cửa khóa: Breach trả false, Pathfinding sẽ không đi qua cửa khóa nên ít khi gặp; gặp thì tính lại đường.
+local function breachAhead(monster: Monster, direction: Vector3): boolean
+	if monster.breaching then
+		return true
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = {}
+	for model in monsters do
+		table.insert(exclude, model)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = exclude
+	local hit = workspace:Raycast(monster.root.Position, direction * (DOOR_PROBE_DISTANCE + monster.root.Size.Z / 2), params)
+	local door = hit and services.DoorService.DoorOf(hit.Instance)
+	if door == nil or not services.DoorService.IsClosed(door) then
+		return false
+	end
+	monster.breaching = true
+	print(`[MonsterAI] {monster.model.Name} phá cửa {door.Name}`)
+	task.spawn(function()
+		local ok = services.DoorService.Breach(door)
+		monster.breaching = false
+		monster.lastProgressPos = monster.root.Position
+		monster.stuckTime = 0
+		monster.approachTime = 0
+		if not ok and monster.goal then
+			task.spawn(computePath, monster) -- cửa khóa: tìm đường khác
+		end
+	end)
+	return true
+end
+
 local function flatDistance(a: Vector3, b: Vector3): number
 	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
 end
@@ -673,6 +794,11 @@ local function stepMovement(monster: Monster, dt: number)
 		stop(monster) -- tới nơi
 		return
 	end
+	if services.WorldService.IsSafe(target.Position) then
+		warn(`[MonsterAI] {monster.model.Name} dừng ở mép khu an toàn (quái không vào khu an toàn)`)
+		stop(monster)
+		return
+	end
 	local toTarget = flatDistance(target.Position, pos)
 	if target.Action == Enum.PathWaypointAction.Jump and toTarget <= JUMP_TRIGGER_DISTANCE then
 		monster.humanoid.Jump = true -- nhảy sớm một chút để không đâm vào bậc
@@ -699,6 +825,10 @@ local function stepMovement(monster: Monster, dt: number)
 			end
 		end
 		monster.moveDir = wanted
+		if breachAhead(monster, wanted) then
+			monster.humanoid:Move(Vector3.zero)
+			return
+		end
 		monster.humanoid:Move(wanted)
 	end
 
@@ -738,6 +868,10 @@ function MonsterAI.MoveTo(model: Model, goal: Vector3)
 	if monster == nil then
 		return
 	end
+	if services.WorldService.IsSafe(goal) then
+		warn(`[MonsterAI] {model.Name} không đi vào khu an toàn`)
+		return
+	end
 	monster.goal = groundBelow(goal)
 	monster.stuckCount = 0
 	task.spawn(computePath, monster)
@@ -765,7 +899,9 @@ local function look(monster: Monster): Player?
 	for _, p in Players:GetPlayers() do
 		local character = p.Character
 		local root = rootOf(p)
-		if character and root and services.PlayerState.Get(p) == "Alive" then
+		local state = services.PlayerState.Get(p)
+		local exposed = state == "Alive" or (state == "Hiding" and not services.HidingService.IsHidden(p))
+		if character and root and exposed and not services.WorldService.IsSafe(root.Position) then
 			local head = character:FindFirstChild("Head")
 			local target = if head and head:IsA("BasePart") then head.Position else root.Position
 			local toTarget = target - eye
@@ -782,7 +918,35 @@ local function look(monster: Monster): Player?
 
 	services.DebugDraw.Cone("vision", eye, forward, m.SightAngle, m.SightRange,
 		if best then SEEN_COLOR else VISION_COLOR, m.SenseSeconds + 0.05)
+	if best then
+		monster.lastSeenPlayer = best
+		monster.lastSeenAt = os.clock()
+	end
 	return best
+end
+
+-- Người vừa khuất vào chỗ trốn. Quái thấy họ chui vào: tủ thì mất dấu (tủ an toàn);
+-- gầm giường, buồng vệ sinh thì tới lục SearchSeconds rồi bỏ đi (GDD 4.9).
+local function onHidden(p: Player, hidden: boolean, spot: Model?)
+	if not hidden then
+		return
+	end
+	local now = os.clock()
+	for _, monster in monsters do
+		local sawEnter = monster.target == p
+			or (monster.lastSeenPlayer == p and now - monster.lastSeenAt <= SAW_HIDE_SECONDS)
+		if sawEnter and monster.state ~= "Leave" then
+			local kind = services.HidingService.SpotKind(p)
+			if kind == "Bed" or kind == "Toilet" then
+				print(`[MonsterAI] {monster.model.Name} thấy {p.Name} chui vào {kind}, tới lục`)
+				local spotPos = if spot then spot:GetPivot().Position else monster.lastSeenPos
+				monster.lastSeenPos = spotPos
+				loseTrack(monster, `trốn vào {kind}`)
+			elseif monster.target == p then
+				loseTrack(monster, "trốn vào tủ")
+			end
+		end
+	end
 end
 
 -- Tai chỉ ghi chỗ ồn, think() quyết định có đi xem không.
@@ -862,6 +1026,11 @@ local function register(model: Model, kind: string): Monster?
 		rejoin = false,
 		chaseGoal = nil,
 		repathAt = 0,
+		chaseStartedAt = 0,
+		lastSeenPlayer = nil,
+		stunnedUntil = 0,
+		breaching = false,
+		suppressedAt = nil,
 	}
 	for _, path in { monster.path, monster.jumpPath } do
 		path.Blocked:Connect(function(blockedIndex: number)
@@ -921,11 +1090,54 @@ function MonsterAI.All(): { Model }
 	return list
 end
 
-function MonsterAI.SetMode(newMode: Types.MonsterMode)
-	mode = newMode
+-- Suppressed: cất quái vào ServerStorage (không có quái lúc điểm danh); đổi chế độ khác thì đưa lại chỗ cũ
+local function setSuppressed(monster: Monster, on: boolean)
+	if on and monster.suppressedAt == nil then
+		endChase(monster)
+		stop(monster)
+		monster.suppressedAt = monster.model:GetPivot()
+		local folder = ServerStorage:FindFirstChild(SUPPRESSED_FOLDER)
+		if folder == nil then
+			folder = Instance.new("Folder")
+			folder.Name = SUPPRESSED_FOLDER
+			folder.Parent = ServerStorage
+		end
+		monster.model.Parent = folder
+	elseif not on and monster.suppressedAt then
+		monster.model.Parent = workspace
+		monster.model:PivotTo(monster.suppressedAt :: CFrame)
+		monster.suppressedAt = nil
+		monster.root:SetNetworkOwner(nil)
+		monster.rejoin = true
+		setState(monster, "Patrol")
+	end
 end
 
-function MonsterAI.Stun(monster: Model, sec: number) end
+-- Chỉ NightClock và EventDirector gọi (docs/contracts.md)
+function MonsterAI.SetMode(newMode: Types.MonsterMode)
+	if mode == newMode then
+		return
+	end
+	print(`[MonsterAI] chế độ {mode} → {newMode}`)
+	mode = newMode
+	for _, monster in monsters do
+		setSuppressed(monster, newMode == "Suppressed")
+		if newMode == "Normal" and monster.state == "Chase" and monster.seen ~= monster.target then
+			loseTrack(monster, "hết báo động") -- hết Alarm/Siren: không còn biết chỗ người nữa
+		end
+	end
+end
+
+-- Đứng im `sec` giây (pháo chuột), không nhìn, không nghe, không bắt
+function MonsterAI.Stun(model: Model, sec: number)
+	local monster = monsters[model]
+	if monster == nil then
+		return
+	end
+	monster.stunnedUntil = math.max(monster.stunnedUntil, os.clock() + sec)
+	stop(monster)
+	print(`[MonsterAI] {model.Name} bị choáng {sec} giây`)
+end
 
 -- Lệnh debug
 
@@ -994,6 +1206,37 @@ local function monsterCommand(p: Player, action: string?, arg: string?)
 		for model in monsters do
 			model:Destroy()
 		end
+	elseif action == "freeze" then
+		local seconds = tonumber(arg) or 5
+		for model in monsters do
+			MonsterAI.Stun(model, seconds)
+		end
+		print(`[Debug] Đóng băng mọi quái {seconds} giây`)
+	elseif action == "off" or action == "on" then
+		aiEnabled = action == "on"
+		if not aiEnabled then
+			for _, monster in monsters do
+				endChase(monster)
+				stop(monster)
+			end
+		end
+		print(`[Debug] AI quái: {if aiEnabled then "bật" else "tắt (đứng im)"}`)
+	elseif action == "mode" then
+		local valid = { Normal = true, Alarm = true, Siren = true, Suppressed = true }
+		if arg and valid[arg] then
+			MonsterAI.SetMode(arg :: any)
+		end
+		print(`[Debug] Chế độ quái: {mode} (Normal | Alarm | Siren | Suppressed)`)
+	elseif action == "perf" then
+		local elapsed = os.clock() - perf.since
+		local frames = math.max(perf.frames, 1)
+		print(
+			`[Debug] MonsterAI {#MonsterAI.All()} quái, {#Players:GetPlayers()} người, {string.format("%.1f", elapsed)} giây: `
+				.. `trung bình {string.format("%.3f", perf.frameTime / frames * 1000)} ms/frame, `
+				.. `cao nhất {string.format("%.3f", perf.frameMax * 1000)} ms; mắt+quyết định `
+				.. `{string.format("%.3f", perf.senseTime / math.max(perf.senseTicks, 1) * 1000)} ms/lần `
+				.. `(mỗi {Config.Monster.SenseSeconds} giây)`
+		)
 	else
 		print(`[Debug] {#MonsterAI.All()} quái · chế độ {mode}`)
 		for _, monster in monsters do
@@ -1031,6 +1274,7 @@ end
 
 function MonsterAI.Start()
 	services.NoiseService.Heard:Connect(onHeard)
+	services.HidingService.Changed:Connect(onHidden)
 	services.DebugService.Register("monster", monsterCommand)
 
 	local senseTimer = 0
@@ -1038,18 +1282,48 @@ function MonsterAI.Start()
 	RunService.Heartbeat:Connect(function(dt: number)
 		senseTimer += dt
 		routeTimer += dt
+		local started = os.clock()
+		local now = started
+		local m = Config.Monster
 		for _, monster in monsters do
+			if monster.suppressedAt then
+				continue
+			end
+			if not aiEnabled or now < monster.stunnedUntil or monster.breaching then
+				monster.humanoid:Move(Vector3.zero)
+				continue
+			end
+			-- Dí: tăng tốc dần PatrolSpeed → ChaseSpeed trong ChaseRampSeconds (bẻ góc không mất tốc)
+			if monster.state == "Chase" then
+				local t = math.clamp((now - monster.chaseStartedAt) / m.ChaseRampSeconds, 0, 1)
+				monster.humanoid.WalkSpeed = m.PatrolSpeed + (m.ChaseSpeed - m.PatrolSpeed) * t
+			end
 			checkCatch(monster)
 			stepMovement(monster, dt)
 			stepLookAround(monster)
 		end
-		if senseTimer >= Config.Monster.SenseSeconds then
+		if senseTimer >= m.SenseSeconds then
 			senseTimer = 0
+			local senseStarted = os.clock()
 			for _, monster in monsters do
+				if monster.suppressedAt or not aiEnabled or now < monster.stunnedUntil then
+					monster.seen = nil
+					continue
+				end
 				monster.seen = look(monster)
 				think(monster)
 			end
+			perf.senseTicks += 1
+			perf.senseTime += os.clock() - senseStarted
 		end
+		local spent = os.clock() - started
+		if now - perf.since >= PERF_WINDOW then
+			perf.frames, perf.frameTime, perf.frameMax, perf.senseTicks, perf.senseTime = 0, 0, 0, 0, 0
+			perf.since = now
+		end
+		perf.frames += 1
+		perf.frameTime += spent
+		perf.frameMax = math.max(perf.frameMax, spent)
 		if routeTimer >= ROUTE_DRAW_SECONDS then
 			routeTimer = 0
 			for _, monster in monsters do
