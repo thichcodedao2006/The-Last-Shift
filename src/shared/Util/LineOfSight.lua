@@ -1,0 +1,66 @@
+--!strict
+-- Shared/Util/LineOfSight
+-- Từ một điểm có nhìn thấy vật không: tia tới tâm khung bao hoặc tới pivot của vật không bị vật khác chắn.
+-- Thử 2 điểm vì pivot của cửa hay tủ có thể nằm ở bản lề, sát tường.
+-- Part không va chạm và gần như trong suốt (vùng tag, trigger) không tính là chắn.
+-- Client (Interaction) và server (InteractionService) dùng chung để hai bên quyết định giống nhau.
+local LineOfSight = {}
+
+local MAX_PASSES = 4 -- xuyên tối đa bấy nhiêu part trong suốt
+local SEE_THROUGH = 0.9 -- part không va chạm và trong hơn mức này thì tia đi xuyên
+
+-- Tâm khung bao: dùng để đo hướng nhìn tới vật (pivot có thể lệch ra mép)
+function LineOfSight.CenterOf(target: Instance): Vector3?
+	if target:IsA("BasePart") then
+		return target.Position
+	elseif target:IsA("Model") then
+		local cframe = target:GetBoundingBox()
+		return cframe.Position
+	end
+	return nil
+end
+
+local function pointsOf(target: Instance): { Vector3 }
+	if target:IsA("BasePart") then
+		return { target.Position }
+	elseif target:IsA("Model") then
+		local cframe = target:GetBoundingBox()
+		return { cframe.Position, target:GetPivot().Position }
+	end
+	return {}
+end
+
+local function clearTo(from: Vector3, to: Vector3, target: Instance, ignore: { Instance }): boolean
+	local list = table.clone(ignore)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	for _ = 1, MAX_PASSES do
+		params.FilterDescendantsInstances = list
+		local hit = workspace:Raycast(from, to - from, params)
+		if hit == nil then
+			return true -- không chạm gì trên đường tới điểm
+		end
+		local part = hit.Instance
+		if part == target or part:IsDescendantOf(target) then
+			return true -- chạm chính vật đó trước (ví dụ cánh tủ)
+		end
+		if part:IsA("BasePart") and not part.CanCollide and part.Transparency >= SEE_THROUGH then
+			table.insert(list, part) -- vùng vô hình: bắn lại, bỏ qua part này
+		else
+			return false -- tường hoặc vật khác chắn
+		end
+	end
+	return false
+end
+
+-- `ignore`: thường là nhân vật của người nhìn
+function LineOfSight.CanSee(from: Vector3, target: Instance, ignore: { Instance }): boolean
+	for _, point in pointsOf(target) do
+		if clearTo(from, point, target, ignore) then
+			return true
+		end
+	end
+	return false
+end
+
+return LineOfSight

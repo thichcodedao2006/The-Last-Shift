@@ -12,6 +12,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Validate = require(ServerScriptService.Util.Validate)
 local RoleService = require(script.Parent.RoleService)
+local LineOfSight = require(ReplicatedStorage.Shared.Util.LineOfSight)
 
 -- Server gắn tag này cho mọi vật đã đăng ký; client dùng nó để tìm vật trước mặt
 local INTERACTABLE_TAG = "Interactable"
@@ -26,6 +27,8 @@ export type Spec = {
 	CanUse: ((p: Player, target: Instance) -> boolean)?,             -- điều kiện thêm
 	OnComplete: (p: Player, target: Instance) -> (),                 -- giữ đủ thời gian
 	OnCancel: ((p: Player, target: Instance, reason: string) -> ())?, -- "released", "moved", "state", "gone"
+	MaxDistance: number?,                          -- mặc định Config.Interaction.DefaultRange
+	RequireSight: boolean?, 
 }
 
 type Target = { instance: Instance, tag: string }
@@ -50,6 +53,20 @@ local function clearAttributes(p: Player)
 	p:SetAttribute("InteractStart", 0)
 	p:SetAttribute("InteractEnd", 0)
 end
+
+-- Người chơi có thấy vật không. Server không biết camera; góc nhìn thứ nhất nên lấy đầu nhân vật làm mắt
+local function canSee(p: Player, spec: Spec, instance: Instance): boolean
+	if spec.RequireSight == false then
+		return true
+	end
+	local character = p.Character
+	local head = character and character:FindFirstChild("Head")
+	if character == nil or head == nil or not head:IsA("BasePart") then
+		return false
+	end
+	return LineOfSight.CanSee(head.Position, instance, { character })
+end
+
 
 local function cancel(p: Player, reason: string)
 	local hold = holds[p]
@@ -90,11 +107,17 @@ local function begin(p: Player, id: string)
 	end
 	local spec = specs[target.tag]
 	local instance = target.instance
+	if not InteractionService.IsEnabled(instance) then
+		return -- vật đang bị tắt (ví dụ cửa khóa)
+	end
 	if not stateAllowed(p, spec) then
 		return
 	end
 	if not Validate.Near(p, instance, rangeOf(spec)) then
 		return
+	end
+	if not canSee(p, spec, instance) then
+		return -- bị tường chắn: client đã sửa thì không gửi, gửi được nghĩa là client cũ hoặc gian lận
 	end
 	if isBusy(id) then
 		return
@@ -120,6 +143,8 @@ local function update()
 		local instance = hold.target.instance
 		if instance.Parent == nil or targets[hold.id] == nil then
 			cancel(p, "gone")
+		elseif not InteractionService.IsEnabled(instance) then
+			cancel(p, "disabled")
 		elseif not stateAllowed(p, hold.spec) then
 			cancel(p, "state")
 		elseif not Validate.Near(p, instance, rangeOf(hold.spec)) then
@@ -143,6 +168,7 @@ local function addTarget(tag: string, instance: Instance)
 	local text = spec.Text
 	instance:SetAttribute("InteractText", if type(text) == "function" then text(instance) else text or "")
 	instance:SetAttribute("InteractRange", rangeOf(spec))
+	instance:SetAttribute("InteractSight", spec.RequireSight ~= false)
 	CollectionService:AddTag(instance, INTERACTABLE_TAG)
 end
 
@@ -156,11 +182,23 @@ local function removeTarget(instance: Instance)
 		instance:SetAttribute("InteractId", nil)
 		instance:SetAttribute("InteractText", nil)
 		instance:SetAttribute("InteractRange", nil)
+		instance:SetAttribute("InteractSight", nil)
 		CollectionService:RemoveTag(instance, INTERACTABLE_TAG)
 	end
 end
 
 -- API công khai 
+
+-- Tắt hoặc bật lại một vật: vật bị tắt thì client không hiện "E", server từ chối Begin
+-- và hủy người đang giữ. Gọi được cả trước khi vật được đăng ký (ví dụ cửa khóa lúc dựng).
+function InteractionService.SetEnabled(instance: Instance, enabled: boolean)
+	instance:SetAttribute("InteractDisabled", if enabled then nil else true)
+end
+
+function InteractionService.IsEnabled(instance: Instance): boolean
+	return instance:GetAttribute("InteractDisabled") ~= true
+end
+
 
 -- Mọi vật mang `tag` (Part hoặc Model) tương tác được theo `spec`, kể cả vật thêm vào sau
 function InteractionService.Register(tag: string, spec: Spec)
