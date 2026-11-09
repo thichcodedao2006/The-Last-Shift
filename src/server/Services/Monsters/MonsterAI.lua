@@ -60,6 +60,9 @@ local ROUTE_DRAW_SECONDS = 1 -- /debug draw route on: vẽ lại tuyến mỗi b
 local LEAVE_STEP_AWAY = 8 -- stud: bắt xong thì lùi thẳng ra xa người bị bắt bấy nhiêu rồi mới tìm đường
 local DOOR_PROBE_DISTANCE = 3 -- stud: dò cửa đóng phía trước trong khoảng này
 local SAW_HIDE_SECONDS = 1 -- thấy người trong bấy nhiêu giây trước lúc họ khuất vào chỗ trốn thì tính là thấy chui vào
+-- Gặp cửa khóa thì bỏ đích hiện tại (đi tuần: sang điểm kế). Cánh cửa mỏng nên Pathfinding vẫn có thể
+-- vẽ đường xuyên qua cửa khóa; nhớ cửa này một lúc để không lặp lại phá cửa liên tục.
+local LOCKED_DOOR_MEMORY = 10
 local SUPPRESSED_FOLDER = "MonstersSuppressed" -- ServerStorage: chỗ cất quái lúc Suppressed
 local PERF_WINDOW = 5 -- giây: /debug monster perf tính trung bình trong khoảng này
 local SIGHT_MAX_HOPS = 8 -- số vật nhìn xuyên tối đa trên một tia
@@ -104,6 +107,8 @@ type Monster = {
 	lastSeenPlayer: Player?, -- người thấy gần nhất (kể cả khi không dí)
 	stunnedUntil: number, -- Stun: trước mốc này đứng im
 	breaching: boolean, -- đang phá cửa (DoorService.Breach đang chờ)
+	lockedDoor: Instance?, -- cửa khóa vừa gặp (phá không được); nhớ LOCKED_DOOR_MEMORY giây để không phá lại
+	lockedDoorAt: number,
 	suppressedAt: CFrame?, -- Suppressed: chỗ đứng lúc bị cất
 	safeWarnAt: number, -- os.clock() lần cuối in cảnh báo "mép khu an toàn" (tránh in mỗi frame)
 }
@@ -744,7 +749,7 @@ chaseDirect = function(monster: Monster, goal: Vector3): boolean
 end
 
 -- Cửa đóng ngay phía trước thì phá (DoorService.Breach chờ BreachSeconds rồi mở), đứng chờ tới khi xong.
--- Cửa khóa: Breach trả false, Pathfinding sẽ không đi qua cửa khóa nên ít khi gặp; gặp thì tính lại đường.
+-- Cửa khóa: Breach trả false thì bỏ đích (xem LOCKED_DOOR_MEMORY).
 local function breachAhead(monster: Monster, direction: Vector3): boolean
 	if monster.breaching then
 		return true
@@ -766,6 +771,10 @@ local function breachAhead(monster: Monster, direction: Vector3): boolean
 	if door == nil or not services.DoorService.IsClosed(door) then
 		return false
 	end
+	if door == monster.lockedDoor and os.clock() - monster.lockedDoorAt < LOCKED_DOOR_MEMORY then
+		stop(monster) -- vẫn là cửa khóa vừa gặp: bỏ đích luôn, không phá lại
+		return true
+	end
 	monster.breaching = true
 	print(`[MonsterAI] {monster.model.Name} phá cửa {door.Name}`)
 	task.spawn(function()
@@ -774,8 +783,13 @@ local function breachAhead(monster: Monster, direction: Vector3): boolean
 		monster.lastProgressPos = monster.root.Position
 		monster.stuckTime = 0
 		monster.approachTime = 0
-		if not ok and monster.goal then
-			task.spawn(computePath, monster) -- cửa khóa: tìm đường khác
+		if not ok then
+			-- Cửa khóa: tính lại đường thường ra đúng đường cũ (cánh mỏng, Pathfinding không coi là vật cản),
+			-- nên bỏ đích này; đang đi tuần thì patrol tự chuyển sang điểm kế.
+			monster.lockedDoor = door
+			monster.lockedDoorAt = os.clock()
+			warn(`[MonsterAI] {monster.model.Name} gặp cửa khóa {door.Name}, bỏ đích {monster.goal}`)
+			stop(monster)
 		end
 	end)
 	return true
@@ -1078,6 +1092,8 @@ local function register(model: Model, kind: string): Monster?
 		lastSeenPlayer = nil,
 		stunnedUntil = 0,
 		breaching = false,
+		lockedDoor = nil,
+		lockedDoorAt = 0,
 		suppressedAt = nil,
 	}
 	for _, path in { monster.path, monster.jumpPath } do

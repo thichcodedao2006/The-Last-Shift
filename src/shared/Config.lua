@@ -156,7 +156,7 @@ Config.Monster = {
 	LateNightFromMinute = 240,    -- tạm: từ 4h là "về khuya"
 
 	-- Tìm đường (PathfindingService). Kích thước theo quái tạm Guard thu còn ~6,3 stud để lọt cửa
-	AgentRadius = 1.5,
+	AgentRadius = 1, -- model Guard rộng 2 stud; 1.5 thì không lọt lối hẹp (nhà vệ sinh khu 1)
 	AgentHeight = 6.5,
 	WaypointSpacing = 4,
 	LookAheadDistance = 3,        -- nhắm điểm trên đường cách bấy nhiêu stud phía trước (lớn = rẽ mượt hơn nhưng cắt góc nhiều hơn)
