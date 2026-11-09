@@ -295,6 +295,23 @@ function NightClock.Release(reason: string)
 	holds[reason] = nil
 end
 
+
+-- Bắt đầu đêm mới: về 0h, nạp mốc sự kiện của đêm `night`. Chỉ NightDirector gọi, lúc đồng hồ đang Hold
+function NightClock.Reset(night: number)
+	nightState:SetAttribute("Night", night)
+	marks = {}
+	firedMarks = {}
+	for _, mark in CLOCK.MarksByNight[night] or {} do
+		table.insert(marks, mark)
+	end
+	table.sort(marks)
+	setLocked(false)
+	setAlarm(false)
+	dawn = false
+	now = 0
+	writeClock()
+end
+
 -- Số phút thật đã bị khóa ở 5h (0 khi không khóa). Detection dùng: mỗi phút dễ bị phát hiện hơn 20%
 function NightClock.LockedMinutes(): number
 	if not locked then

@@ -1,22 +1,380 @@
 --!strict
--- Hiện là stub. Chỉ sử dụng để các Service khác gọi mà không báo lỗi, chưa có thân hàm
--- Service này dùng để kiểm soát luật chơi của 1 đêm
+-- Nối các cụm thành một đêm. Ghi NightState.Phase:
+--   Waiting : đồng hồ đứng (Hold). Chờ đủ người (teleport data; Studio thì Config.Dev),
+--             hoặc đã có người mà quá Config.Night.WaitPlayersSeconds.
+--   Night   : chốt danh sách người, NightClock.Reset, bốc task, đầy sanity, đưa mọi người về nhà bảo vệ 41
+--             (SpawnLocation). Chờ StartDelaySeconds rồi cho đồng hồ chạy và thả quái ở mỗi khu có task.
+--   Gate    : 6h (NightClock.Dawn) hủy task dở, ghi NightState.GateOpenUntil (giờ server), mở cổng GateOpenSeconds.
+--   Ended   : xét thắng thua, dọn quái, ghi NightState.Result/ResultReason, in tổng kết, phát Ended(result).
+-- Thắng thua (GDD 2.2):
+--   - Mọi người của đêm đều Dead (hết sanity) → thua "AllDead", ở bất kỳ lúc nào.
+--   - Hết giờ mở cổng: ai còn sống và đứng trong SafeZone có Exit (41, 42) là sống sót; có ít nhất 1 người → thắng "Escaped".
+--     Mọi người còn sống đều đã ở cổng thì kết thúc sớm, không chờ hết giờ.
+--   - Không ai ở cổng: Config.Night.NoneAtGateWins (chờ Design câu hỏi 4) → "NoneAtGate".
+--   - Mọi người rời trận → thua "Empty".
+-- Chưa có lobby nên tổng kết chỉ in kết quả.
+--
+-- Lệnh debug: /debug night                → phase, đêm, người chơi, giờ cổng còn lại
+--             /debug night start          → bỏ qua chờ đủ người
+--             /debug night dawn           → mở cổng ngay (bỏ qua đồng hồ)
+--             /debug night end win|lose   → kết thúc đêm ngay
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Types = require(ReplicatedStorage.Shared.Types)
+
+type Phase = "Waiting" | "Night" | "Gate" | "Ended"
 
 local NightDirector = {}
 
 NightDirector.Ended = Signal.new() :: Signal.Signal<Types.NightResult>
 
-function NightDirector.Night(): number
-	return Config.Dev.Night -- hiện chưa có khu Teleport nên lấy dữ liệu mặc định từ Dev.Night trong Config
+local HOLD = "director" -- lý do Hold đồng hồ của NightDirector
+local CHECK_SECONDS = 0.5
+
+local services: { [string]: any } = {}
+local nightState: Instance = nil :: any
+local phase: Phase = "Waiting"
+local night = Config.Dev.Night
+local expected = Config.Dev.Players -- số người chờ trước khi bắt đầu
+local joinDataRead = false
+local roster: { Player } = {} -- người của đêm, chốt lúc bắt đầu; vào muộn không tính
+local forceStart = false
+local gateEndsAt = 0 -- workspace:GetServerTimeNow() lúc đóng cổng
+
+-- Teleport data của người vào đầu tiên: { Night, Players }. Không có thì Config.Dev (C1.2)
+local function readJoinData(p: Player)
+	if joinDataRead then
+		return
+	end
+	joinDataRead = true
+	local data = (p:GetJoinData() :: any).TeleportData
+	if typeof(data) == "table" then
+		local n = data.Night
+		local count = data.Players
+		if typeof(n) == "number" and Config.Task.MinByNight[n] then
+			night = n
+		end
+		if typeof(count) == "number" and count >= 1 then
+			expected = count
+		end
+		print(`[NightDirector] Teleport data: Đêm {night}, chờ {expected} người`)
+	elseif RunService:IsStudio() then
+		print(`[NightDirector] Studio, không có teleport data: Đêm {night}, chờ {expected} người (Config.Dev)`)
+	else
+		warn(`[NightDirector] Không có teleport data, dùng Config.Dev: Đêm {night}, chờ {expected} người`)
+	end
 end
 
+local function setPhase(new: Phase)
+	phase = new
+	nightState:SetAttribute("Phase", new)
+	print(`[NightDirector] Đêm {night}: {new}`)
+end
+
+local function rootOf(p: Player): BasePart?
+	local character = p.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
+end
+
+-- Người của đêm còn trong trận và chưa Dead
+local function alivePlayers(): { Player }
+	local list = {}
+	for _, p in roster do
+		if p.Parent ~= nil and services.PlayerState.Get(p) ~= "Dead" then
+			table.insert(list, p)
+		end
+	end
+	return list
+end
+
+local function atGate(p: Player): boolean
+	local root = rootOf(p)
+	if root == nil then
+		return false
+	end
+	local _, exit = services.WorldService.SafeAt(root.Position)
+	return exit
+end
+
+-- Kết thúc đêm ---------------------------------------------------------------
+
+local function endNight(won: boolean, reason: string, survivors: { Player })
+	if phase == "Ended" then
+		return
+	end
+	setPhase("Ended")
+	services.NightClock.Hold(HOLD)
+
+	local done, minimum = services.TaskService.Progress()
+	local result: Types.NightResult = {
+		Night = night,
+		Won = won,
+		Reason = reason,
+		Survivors = survivors,
+		TasksDone = done,
+		TasksMin = minimum,
+	}
+
+	for _, model in services.MonsterAI.All() do
+		model:Destroy()
+	end
+	nightState:SetAttribute("GateOpenUntil", nil)
+	nightState:SetAttribute("Result", if won then "Won" else "Lost")
+	nightState:SetAttribute("ResultReason", reason)
+
+	-- Tổng kết (chưa có lobby: chỉ in)
+	local names = {}
+	for _, p in survivors do
+		table.insert(names, p.Name)
+	end
+	print(`[NightDirector] ===== TỔNG KẾT ĐÊM {night} =====`)
+	print(`[NightDirector]   Kết quả: {if won then "THẮNG" else "THUA"} ({reason})`)
+	print(
+		`[NightDirector]   Sống sót: {#survivors}/{#roster}`
+			.. (if #names > 0 then ": " .. table.concat(names, ", ") else "")
+	)
+	print(`[NightDirector]   Task: {done} xong / {minimum} tối thiểu`)
+	services.TelemetryService.Log("NightEnded", {
+		night = night,
+		won = won,
+		reason = reason,
+		survivors = #survivors,
+		players = #roster,
+		tasksDone = done,
+		tasksMin = minimum,
+	})
+	NightDirector.Ended:Fire(result)
+end
+
+-- Thua: cả nhóm hết sanity, hoặc mọi người rời trận
+local function checkLose()
+	if phase ~= "Night" and phase ~= "Gate" then
+		return
+	end
+	local present = 0
+	for _, p in roster do
+		if p.Parent ~= nil then
+			present += 1
+		end
+	end
+	if present == 0 then
+		endNight(false, "Empty", {})
+	elseif #alivePlayers() == 0 then
+		endNight(false, "AllDead", {})
+	end
+end
+
+-- Xét cổng. final: hết giờ mở cổng. Chưa hết giờ thì chỉ kết thúc sớm khi mọi người còn sống đều đã ở cổng
+local function checkGate(final: boolean)
+	local alive = alivePlayers()
+	local survivors = {}
+	for _, p in alive do
+		if atGate(p) then
+			table.insert(survivors, p)
+		end
+	end
+	if #alive > 0 and #survivors == #alive then
+		endNight(true, "Escaped", survivors)
+	elseif final then
+		if #survivors > 0 then
+			endNight(true, "Escaped", survivors)
+		else
+			endNight(Config.Night.NoneAtGateWins, "NoneAtGate", {})
+		end
+	end
+end
+
+-- 6h: hủy task dở, mở cổng
+local function openGate()
+	if phase ~= "Night" then
+		return
+	end
+	setPhase("Gate")
+	services.TaskService.CancelUnfinished()
+	gateEndsAt = workspace:GetServerTimeNow() + Config.Clock.GateOpenSeconds
+	nightState:SetAttribute("GateOpenUntil", gateEndsAt)
+end
+
+-- Bắt đầu đêm ---------------------------------------------------------------
+
+local function waitForPlayers()
+	local since = os.clock()
+	local announced = -1
+	local count = 0
+	while phase == "Waiting" do
+		count = #Players:GetPlayers()
+		if count > 0 then
+			if count >= expected or forceStart or os.clock() - since >= Config.Night.WaitPlayersSeconds then
+				break
+			end
+		else
+			since = os.clock() -- chưa ai vào thì chưa đếm giờ chờ
+		end
+		if count ~= announced then
+			announced = count
+			print(`[NightDirector] Chờ người: {count}/{expected}`)
+		end
+		task.wait(CHECK_SECONDS)
+	end
+	if count < expected then
+		warn(`[NightDirector] Bắt đầu với {count}/{expected} người`)
+	end
+end
+
+-- Đưa mọi người về SpawnLocation (nhà bảo vệ 41). Ai chưa có nhân vật thì tự spawn ở đó
+local function gatherAtGuardHouse()
+	local spawn = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+	if spawn == nil then
+		warn("[NightDirector] Không có SpawnLocation để đưa người chơi về nhà bảo vệ")
+		return
+	end
+	local spread = Config.Night.SpawnSpread
+	for i, p in roster do
+		local character = p.Character
+		if character then
+			local offset = Vector3.new(((i - 1) % 4 - 1.5) * spread, 3, 0)
+			character:PivotTo(CFrame.new(spawn.Position + offset))
+		end
+	end
+end
+
+-- Mỗi khu có task một con quái của đêm (C1.4)
+local function spawnMonsters()
+	local kind = Config.Night.MonsterByNight[night]
+	if kind == nil then
+		return
+	end
+	local zones: { [number]: boolean } = {}
+	for _, t in services.TaskService.Active() do
+		if not t.done then
+			zones[t.zone] = true
+		end
+	end
+	local list = {}
+	for zone in zones do
+		local model = services.MonsterAI.Spawn(kind, zone)
+		table.insert(list, `khu {zone}{if model then "" else " (lỗi)"}`)
+	end
+	table.sort(list)
+	print(`[NightDirector] Thả {kind}: {if #list > 0 then table.concat(list, ", ") else "không khu nào có task"}`)
+end
+
+local function beginNight()
+	roster = Players:GetPlayers()
+	setPhase("Night") -- đặt trước BuildNight để Players() trả danh sách đã chốt
+	services.NightClock.Reset(night)
+	services.TaskService.BuildNight()
+	-- Gán role (C2) phải làm ở đây, trước ResetAll, để MaxSanity tính theo role. RoleService còn là stub
+	services.SanityService.ResetAll()
+	gatherAtGuardHouse()
+
+	local delay = Config.Night.StartDelaySeconds
+	if delay > 0 then
+		task.wait(delay)
+	end
+	if phase ~= "Night" then
+		return -- đêm đã kết thúc trong lúc chờ (mọi người rời)
+	end
+	services.NightClock.Release(HOLD)
+	spawnMonsters()
+end
+
+-- Lệnh debug ------------------------------------------------------------------
+
+local function printStatus()
+	local parts = {}
+	for _, p in (if phase == "Waiting" then Players:GetPlayers() else roster) do
+		local where = if p.Parent == nil then "đã rời" elseif atGate(p) then "ở cổng" else ""
+		table.insert(parts, `{p.Name} ({services.PlayerState.Get(p)}{if where ~= "" then ", " .. where else ""})`)
+	end
+	local gate = if phase == "Gate"
+		then ` · cổng còn {math.max(0, math.ceil(gateEndsAt - workspace:GetServerTimeNow()))}s`
+		else ""
+	print(`[NightDirector] Đêm {night} · {phase}{gate} · chờ {expected} người · {table.concat(parts, ", ")}`)
+end
+
+local function nightCommand(_p: Player, action: string?, value: string?)
+	if action == "start" then
+		if phase ~= "Waiting" then
+			error("Đêm đã bắt đầu")
+		end
+		forceStart = true
+	elseif action == "dawn" then
+		if phase ~= "Night" then
+			error("Chỉ dùng được khi đang ở phase Night")
+		end
+		openGate()
+	elseif action == "end" and (value == "win" or value == "lose") then
+		endNight(value == "win", "Debug", if value == "win" then alivePlayers() else {})
+	elseif action ~= nil then
+		error("Dùng: /debug night [start | dawn | end win|lose]")
+	end
+	printStatus()
+end
+
+-- API công khai (docs/contracts.md) -------------------------------------------
+
+function NightDirector.Night(): number
+	return night
+end
+
+-- Người của đêm còn trong trận. Lúc còn chờ thì là mọi người đang trong server
 function NightDirector.Players(): { Player }
-	return Players:GetPlayers()
+	if phase == "Waiting" then
+		return Players:GetPlayers()
+	end
+	local list = {}
+	for _, p in roster do
+		if p.Parent ~= nil then
+			table.insert(list, p)
+		end
+	end
+	return list
+end
+
+function NightDirector.Phase(): Phase
+	return phase
+end
+
+function NightDirector.Init(s: { [string]: any })
+	services = s
+	-- NightClock chạy ngay từ Start: giữ lại từ Init (mọi Init xong mới tới Start), đêm bắt đầu mới cho chạy
+	s.NightClock.Hold(HOLD)
+end
+
+function NightDirector.Start()
+	nightState = ReplicatedStorage:WaitForChild("NightState")
+	nightState:SetAttribute("Phase", phase)
+	services.DebugService.Register("night", nightCommand)
+
+	services.NightClock.Dawn:Connect(openGate)
+	services.PlayerState.Changed:Connect(function(_p: Player, _old: string, new: string)
+		if new == "Dead" then
+			checkLose()
+		end
+	end)
+	Players.PlayerRemoving:Connect(function()
+		task.defer(checkLose) -- lúc này người rời vẫn còn Parent
+	end)
+	Players.PlayerAdded:Connect(readJoinData)
+	for _, p in Players:GetPlayers() do
+		readJoinData(p)
+	end
+
+	waitForPlayers()
+	beginNight()
+
+	while phase ~= "Ended" do
+		if phase == "Gate" then
+			checkGate(workspace:GetServerTimeNow() >= gateEndsAt)
+		end
+		task.wait(CHECK_SECONDS)
+	end
 end
 
 return NightDirector

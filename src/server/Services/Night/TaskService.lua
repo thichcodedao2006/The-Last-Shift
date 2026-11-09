@@ -814,6 +814,43 @@ function TaskService.Active(): { ActiveTask }
 	return list
 end
 
+
+-- NightDirector gọi khi đủ người: bốc task của đêm. Gọi lần hai thì bỏ qua
+local built = false
+function TaskService.BuildNight()
+	if built then
+		warn("[TaskService] BuildNight đã chạy, bỏ qua")
+		return
+	end
+	built = true
+	buildNight()
+end
+
+-- 6h: hủy task dở (GDD 2.2). Đóng mọi node của task chưa xong, bỏ vật đang mang; task đã xong giữ nguyên.
+-- Xóa nodeRefs của task dở nên ai đang giữ E dở dang cũng không hoàn thành được nữa (canUse trả false)
+function TaskService.CancelUnfinished()
+	local cancelled = 0
+	for _, run in runs do
+		if not run.done then
+			closeAll(run)
+			for _, step in run.steps do
+				for _, node in step.nodes do
+					nodeRefs[node] = nil
+				end
+			end
+			cancelled += 1
+		end
+	end
+	for p, items in carrying do
+		for item in items do
+			takeItem(p, item)
+		end
+	end
+	table.clear(rhythmStart)
+	print(`[TaskService] 6h: hủy {cancelled} task dở`)
+end
+
+
 function TaskService.Init(services)
 	Services = services
 end
@@ -881,7 +918,7 @@ function TaskService.Start()
 
 	Services.DebugService.Register("task", taskCommand)
 
-	buildNight()
+	--buildNight()
 end
 
 return TaskService
