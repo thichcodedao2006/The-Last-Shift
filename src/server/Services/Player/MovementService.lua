@@ -10,6 +10,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local RoleService = require(script.Parent.RoleService)
 local NoiseService = require(script.Parent.Parent.World.NoiseService)
 local DebugService = require(script.Parent.Parent.Core.DebugService)
+local PlayerState = require(script.Parent.PlayerState)
 
 local MOVING_SPEED = 1          -- tốc độ ngang dưới mức này coi như đứng yên
 local NOISE_EVERY_SECONDS = 0.5 -- đang chạy thì phát tiếng ồn mỗi 0,5 giây
@@ -122,9 +123,7 @@ local function update(p: Player, state: MoveState, dt: number, now: number)
 		speed = Config.Stamina.WalkSpeed
 	end
 	speed *= boostMultiplier(state, now)
-	if humanoid.WalkSpeed ~= speed then
-		humanoid.WalkSpeed = speed
-	end
+	-- Chế độ di chuyển cho client đọc (âm bước chân, HUD): chỉ ghi khi đổi
 
     if humanoid.WalkSpeed ~= speed then
 		humanoid.WalkSpeed = speed
@@ -172,7 +171,11 @@ end
 function MovementService.SetNoSprint(p: Player, reason: string, on: boolean)
 	local state = states[p]
 	if state then
-		state.noSprint[reason] = if on then true else nil
+		if on then
+			state.noSprint[reason] = true
+		else
+			state.noSprint[reason] = nil
+		end
 	end
 end
 
@@ -183,6 +186,15 @@ function MovementService.Start()
 	Players.PlayerAdded:Connect(setup)
 	Players.PlayerRemoving:Connect(function(p)
 		states[p] = nil
+	end)
+
+	-- KnockdownService chỉ cần đổi State; SetCrawl vẫn gọi tay được cho trường hợp khác.
+	PlayerState.Changed:Connect(function(p: Player, old: string, new: string)
+		if new == "Downed" then
+			MovementService.SetCrawl(p, true)
+		elseif old == "Downed" then
+			MovementService.SetCrawl(p, false)
+		end
 	end)
 
 	-- Client chỉ báo đang giữ phím; có được chạy hay không do update quyết định

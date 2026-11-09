@@ -47,27 +47,40 @@ local function positionOf(instance: Instance): Vector3?
 	return nil
 end
 
--- Vật "Interactable" trong tầm, không bị tường chắn, gần tâm màn hình nhất
+-- Server ghi InteractStates ("Alive,Hiding") lên vật: State của mình không có trong đó thì không hiện "E"
+local function stateAllowed(instance: Instance, state: string): boolean
+	local list = instance:GetAttribute("InteractStates")
+	if typeof(list) ~= "string" then
+		return true -- vật chưa có Attribute (server bản cũ): để server quyết
+	end
+	return table.find(string.split(list, ","), state) ~= nil
+end
+
+-- Vật "Interactable" trong tầm, State hiện tại được dùng, không bị tường chắn, gần tâm màn hình nhất
 local function findFocus(): Instance?
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if character == nil or root == nil then
 		return nil
 	end
+	local stateValue = player:GetAttribute("State")
+	local state = if typeof(stateValue) == "string" then stateValue else "Alive"
 	local camera = workspace.CurrentCamera
 	local eye = camera.CFrame.Position
 	local look = camera.CFrame.LookVector
 	local ignore = { character }
 	local best: Instance? = nil
 	local bestFacing = MIN_FACING
-		for _, instance in CollectionService:GetTagged(INTERACTABLE_TAG) do
+	for _, instance in CollectionService:GetTagged(INTERACTABLE_TAG) do
 		if instance:GetAttribute("InteractDisabled") == true then
 			continue -- vật bị tắt (cửa khóa...): không hiện "E", để vật khác phía sau được chọn
 		end
 		local position = positionOf(instance) -- đo tầm như server (Validate.Near dùng pivot)
 		local center = LineOfSight.CenterOf(instance) -- đo hướng nhìn theo tâm vật
 		local range = instance:GetAttribute("InteractRange")
-		if position and center and typeof(range) == "number" and (position - root.Position).Magnitude <= range then
+		-- Xét State sau khi đã trong tầm: chỉ vài vật gần mới phải tách chuỗi
+		if position and center and typeof(range) == "number" and (position - root.Position).Magnitude <= range
+			and stateAllowed(instance, state) then
 			local toTarget = center - eye
 			local facing = if toTarget.Magnitude > 0.1 then look:Dot(toTarget.Unit) else 1
 			-- Chỉ bắn tia khi vật này có thể thắng: ít raycast, vật đầu tiên qua được là tốt nhất hiện tại

@@ -32,7 +32,6 @@ export type Spec = {
 	OnCancel: ((p: Player, target: Instance, reason: string) -> ())?, -- "released", "moved", "state", "gone", "failed", "timeout" hoặc lý do của ShouldStop
 	Minigame: ((p: Player, target: Instance) -> (string?, number?, number?))?, -- loại mini game, số giây tối thiểu, tối đa; nil thì giữ E
 	ShouldStop: ((p: Player, target: Instance, minigame: string?) -> string?)?, -- kiểm mỗi frame khi đang giữ; trả về lý do thì huỷ
-  MaxDistance: number?,                          -- mặc định Config.Interaction.DefaultRange
 	RequireSight: boolean?, 
 }
 
@@ -201,6 +200,7 @@ local function addTarget(tag: string, instance: Instance)
 	instance:SetAttribute("InteractText", if type(text) == "function" then text(instance) else text or "")
 	instance:SetAttribute("InteractRange", rangeOf(spec))
 	instance:SetAttribute("InteractSight", spec.RequireSight ~= false)
+	instance:SetAttribute("InteractStates", table.concat(spec.States or { "Alive" }, ",")) -- client ẩn "E" khi State không hợp
 	CollectionService:AddTag(instance, INTERACTABLE_TAG)
 end
 
@@ -215,6 +215,7 @@ local function removeTarget(instance: Instance)
 		instance:SetAttribute("InteractText", nil)
 		instance:SetAttribute("InteractRange", nil)
 		instance:SetAttribute("InteractSight", nil)
+		instance:SetAttribute("InteractStates", nil)
 		CollectionService:RemoveTag(instance, INTERACTABLE_TAG)
 	end
 end
