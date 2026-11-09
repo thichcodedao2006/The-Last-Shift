@@ -14,6 +14,7 @@ export type RemoteSpec = {
 local Remotes: { [string]: RemoteSpec } = {
 	-- client → server
 	Interact = { kind = "RemoteEvent", args = { "string", "string" }, perSecond = 10 },   -- targetId, "Begin" | "Cancel"
+	MinigameResult = { kind = "RemoteEvent", args = { "string", "string" }, perSecond = 4 }, -- targetId, "Done" | "Fail"
 	Sprint = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 10 },
 	Crouch = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 10 },
 	Flashlight = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 10 },

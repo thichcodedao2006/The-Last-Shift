@@ -7,10 +7,13 @@
 --   1. Lọc nhóm có Dem chứa đêm này và toà đang mở (TaskPicker.BuildingOpen).
 --   2. Mỗi mẫu tối đa 1 lần; mỗi toà tối đa 1 task, riêng 01 và 12 được 2.
 --   3. Mỗi khu tối đa 1 nhóm có bước ồn (On) và 1 task chuỗi có chìa (KeyId).
---   4. Đêm 1 luôn có 1 nhóm làm quen (Defs.TaskWarmup).
+--   4. Luật riêng của đêm (Config.Task.RulesByNight): nhóm cố định luôn được bốc, chỉ bốc trong các khu
+--      được phép và trong danh sách nhóm của đêm (Groups), có cho lặp mẫu hay không.
 --   5. Bốc theo quota khu × chính/phụ (Config.Task.QuotaByNight); thiếu thì lấy bù khu khác,
---      rồi mới cho lặp mẫu (trừ mẫu có bước chung ở 41).
+--      rồi mới cho lặp mẫu (trừ mẫu có bước chung ở 41, và trừ đêm có AllowRepeat = false).
 --   6. Trong nhóm được bốc, bước có ChonNgauNhien = k thì chỉ bật k vật.
+--   7. Ngân sách quãng đường (TaskPicker.Choose, Config.Task.Route): tổng đường từ 41 qua các nhóm được bốc
+--      rồi về 41 lệch quá Tolerance so với bộ gốc thì bốc lại với seed kế tiếp.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -31,6 +34,10 @@ export type Pick = {
 	taskId: string,               -- "N1-01"…
 	active: { Instance },         -- node được bật, gồm cả bước chung ở 41
 }
+
+-- Luật riêng của một đêm (Config.Task.RulesByNight); đêm không có luật thì dùng bảng rỗng
+type NightRules = { Fixed: { string }?, Zones: { number }?, AllowRepeat: boolean?, Groups: { string }? }
+local NO_RULES: NightRules = {}
 
 local TaskPicker = {}
 
@@ -53,6 +60,30 @@ local function shuffle<T>(list: { T }, rng: Random)
 		local j = rng:NextInteger(1, i)
 		list[i], list[j] = list[j], list[i]
 	end
+end
+
+local function positionOf(instance: Instance): Vector3?
+	if instance:IsA("BasePart") then
+		return instance.Position
+	elseif instance:IsA("Model") then
+		return instance:GetPivot().Position
+	elseif instance:IsA("Attachment") then
+		return instance.WorldPosition
+	end
+	return nil
+end
+
+-- Tâm của một danh sách node; nil nếu không node nào có vị trí
+local function centerOf(nodes: { Instance }): Vector3?
+	local sum, count = Vector3.zero, 0
+	for _, node in nodes do
+		local pos = positionOf(node)
+		if pos then
+			sum += pos
+			count += 1
+		end
+	end
+	return if count > 0 then sum / count else nil
 end
 
 local function byName(a: Instance, b: Instance): boolean
@@ -97,7 +128,9 @@ local function collect(nodes: { Instance }, night: number): ({ Group }, { [strin
 				groups[id] = group
 			end
 			table.insert(group.nodes, node)
-			if node:GetAttribute("On") == true then
+			local step = node:GetAttribute("Step")
+			local stepDef = if typeof(step) == "number" then Defs.Tasks[template].Steps[step] else nil
+			if node:GetAttribute("On") == true or (stepDef ~= nil and stepDef.Noise ~= nil) then
 				group.noisy = true
 			end
 			local key = node:GetAttribute("KeyId")
@@ -124,7 +157,8 @@ local function activeNodes(group: Group, shared: { Instance }?, rng: Random): { 
 	local byStep: { [number]: { Instance } } = {}
 	local steps: { number } = {}
 	local all = table.clone(group.nodes)
-	for _, node in shared or {} do
+	local sharedNodes: { Instance } = shared or {}
+	for _, node in sharedNodes do
 		table.insert(all, node)
 	end
 	for _, node in all do
@@ -154,7 +188,19 @@ end
 
 function TaskPicker.Pick(night: number, seed: number, nodes: { Instance }): { Pick }
 	local rng = Random.new(seed)
+	local rules: NightRules = Config.Task.RulesByNight[night] or NO_RULES
 	local list, shared = collect(nodes, night)
+	local zones = rules.Zones
+	local allowedGroups = rules.Groups
+	if zones or allowedGroups then
+		list = table.clone(list)
+		for i = #list, 1, -1 do
+			local group = list[i]
+			if (zones and not table.find(zones, group.zone)) or (allowedGroups and not table.find(allowedGroups, group.id)) then
+				table.remove(list, i)
+			end
+		end
+	end
 	shuffle(list, rng)
 
 	local quota = Config.Task.QuotaByNight[night] or {}
@@ -202,16 +248,26 @@ function TaskPicker.Pick(night: number, seed: number, nodes: { Instance }): { Pi
 			and not (isKeyedChain(group) and keyedZone[group.zone])
 	end
 
-	if night == 1 then
+	-- Nhóm cố định: bốc trước, theo thứ tự trong Config
+	local fixed: { string } = rules.Fixed or {}
+	for _, id in fixed do
+		local found = false
 		for _, group in list do
-			if table.find(Defs.TaskWarmup, group.id) then
-				take(group, group.zone)
+			if group.id == id then
+				found = true
+				if not taken[group.id] then
+					take(group, group.zone)
+				end
 				break
 			end
 		end
+		if not found then
+			warn(`[TaskPicker] Đêm {night}: không có nhóm cố định {id} (thiếu node, sai Dem hoặc ngoài khu được phép)`)
+		end
 	end
 
-	for level = 1, 3 do
+	local maxLevel = if rules.AllowRepeat == false then 2 else 3
+	for level = 1, maxLevel do
 		for zone = 1, 3 do
 			for kind = 1, 2 do
 				for _, group in list do
@@ -240,6 +296,103 @@ function TaskPicker.Pick(night: number, seed: number, nodes: { Instance }): { Pi
 		})
 	end
 	return picks
+end
+
+-- Đường đi từ hub (nhà bảo vệ 41) qua tâm các nhóm theo kiểu "đi tới chỗ gần nhất", rồi về hub.
+-- Đường thẳng trên bản đồ, chưa tính đường vòng: chỉ dùng để so các seed với nhau.
+local function routeLength(hub: Vector3, groups: { Group }): number
+	local left: { Vector3 } = {}
+	for _, group in groups do
+		local center = centerOf(group.nodes)
+		if center then
+			table.insert(left, center)
+		end
+	end
+	local total: number = 0
+	local at: Vector3 = hub
+	while #left > 0 do
+		local best: number = 1
+		for i, pos in left do
+			if (pos - at).Magnitude < (left[best] - at).Magnitude then
+				best = i
+			end
+		end
+		local nextPos: Vector3 = left[best]
+		table.remove(left, best)
+		total += (nextPos - at).Magnitude
+		at = nextPos
+	end
+	return total + (hub - at).Magnitude
+end
+
+export type Choice = {
+	picks: { Pick },
+	seed: number, -- seed thật đã dùng (seed gốc + số lần bốc lại)
+	route: number?, -- quãng đường của ván, nil nếu đêm này không giới hạn
+	base: number?, -- quãng đường của bộ gốc
+}
+
+-- Bốc task có giới hạn quãng đường (Config.Task.Route.ByNight[đêm]). Seed ngoài khoảng thì thử seed + 1…,
+-- tối đa Config.Task.Route.MaxTries lần; không seed nào đạt thì lấy seed gần bộ gốc nhất.
+function TaskPicker.Choose(night: number, seed: number, nodes: { Instance }): Choice
+	local budget = Config.Task.Route.ByNight[night]
+	if budget == nil then
+		return { picks = TaskPicker.Pick(night, seed, nodes), seed = seed, route = nil, base = nil }
+	end
+	local hubNodes: { Instance } = {}
+	for _, node in nodes do
+		if node:GetAttribute("Nhom") == "*" then
+			table.insert(hubNodes, node)
+		end
+	end
+	local hub = centerOf(hubNodes)
+	if hub == nil then
+		warn(`[TaskPicker] Đêm {night}: không có node bước chung (Nhom = "*") để làm mốc 41, bỏ qua giới hạn quãng đường`)
+		return { picks = TaskPicker.Pick(night, seed, nodes), seed = seed, route = nil, base = nil }
+	end
+	local baseNames: { string } = budget.Base
+	local tolerance: number = budget.Tolerance
+
+	local list = collect(nodes, night)
+	local baseGroups: { Group } = {}
+	for _, group in list do
+		if table.find(baseNames, group.id) then
+			table.insert(baseGroups, group)
+		end
+	end
+	if #baseGroups < #baseNames then
+		local missing = #baseNames - #baseGroups
+		warn(`[TaskPicker] Đêm {night}: bộ gốc thiếu {missing} nhóm trên map, quãng đường gốc tính trên phần còn lại`)
+	end
+	local base = routeLength(hub, baseGroups)
+
+	local maxTries: number = Config.Task.Route.MaxTries
+	local best: Choice? = nil
+	local bestGap = math.huge
+	for try = 0, maxTries - 1 do
+		local s = seed + try
+		local picks = TaskPicker.Pick(night, s, nodes)
+		local groups: { Group } = {}
+		for _, pick in picks do
+			table.insert(groups, pick.group)
+		end
+		local route = routeLength(hub, groups)
+		local choice: Choice = { picks = picks, seed = s, route = route, base = base }
+		local gap = math.abs(route - base)
+		if gap <= base * tolerance then
+			return choice
+		end
+		if gap < bestGap then
+			best, bestGap = choice, gap
+		end
+	end
+	if best == nil then
+		-- MaxTries < 1: không thử lần nào, bốc một lần như bình thường
+		return { picks = TaskPicker.Pick(night, seed, nodes), seed = seed, route = nil, base = base }
+	end
+	local percent = tolerance * 100
+	warn(`[TaskPicker] Đêm {night}: {maxTries} seed đều lệch quá {percent}% quãng đường gốc, lấy seed {best.seed}`)
+	return best
 end
 
 return TaskPicker

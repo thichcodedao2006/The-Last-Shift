@@ -34,7 +34,7 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K2 | `WorldService.IsSafe(pos)`, `LightingService.IsLit(pos)`, `DoorService.IsClosed(door)` | trả về `boolean` |
 | K2 | `DoorService.Changed` | `(door: Instance, state)`; `state` là `"Open"`, `"Closed"` hoặc `"Locked"` |
 | K2 | `LightingService.PowerChanged` | `(zone: number, on: boolean)` |
-| K3 | `InteractionService.Register(tag, spec)` | `spec` gồm `HoldSeconds`, `MaxDistance` (tùy chọn), `CanUse(p, target)` (tùy chọn), `OnComplete(p, target)`; `Text` là chuỗi hoặc hàm `(target) -> string`, đọc lúc vật được thêm (TaskService dùng để mỗi node hiện chữ của bước) |
+| K3 | `InteractionService.Register(tag, spec)` | `spec` gồm `HoldSeconds`, `MaxDistance` (tùy chọn), `CanUse(p, target)` (tùy chọn), `OnComplete(p, target)`; `Text` là chuỗi hoặc hàm `(target) -> string`, đọc lúc vật được thêm (TaskService dùng để mỗi node hiện chữ của bước); `Minigame(p, target)` (tùy chọn) trả về loại mini game, số giây tối thiểu và tối đa: có loại thì server không đếm giờ mà chờ `MinigameResult`, thả E không huỷ, quá số giây tối đa thì huỷ với lý do `"timeout"`; `ShouldStop(p, target, minigame)` (tùy chọn) được kiểm mỗi frame khi đang giữ, trả về lý do thì huỷ (TaskService trả `"monster"` khi quái vào trong `Config.Task.Minigame.MonsterRadius` stud lúc đang chơi mini game); `OnCancel(p, target, reason)` (tùy chọn) |
 | K3 | `MovementService.SetNoSprint(p, reason, on)` | Cấm chạy theo lý do; còn lý do nào thì vẫn cấm. `TaskService` gọi với `"Task:<vật>"` khi người chơi mang vật của bước Deliver có cờ `NoSprint` |
 | K3 | `FlashlightService.Look(p)` | trả về `Vector3`, hướng đèn đang chiếu |
 | K3 | `HidingService.Changed` | `(p: Player, hidden: boolean)` |
@@ -50,9 +50,12 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K4 | `NightClock.Now()`, `LockedMinutes()` | trả về `number`, tính bằng phút game |
 | K4 | `TaskService.StepDone` | `(taskId: string, step: number, p: Player)` |
 | K4 | `TaskService.TaskDone` | `(taskId: string, finisher: Player, helpers: danh sách Player)` |
-| K4 | `TaskService.Progress()` | trả về 3 số: đã xong, tối thiểu, tổng. Tổng là số task bốc theo `Config.Task.QuotaByNight`; tối thiểu theo `Config.Task.MinByNight[đêm][số người]`. `Config.Dev.TaskCount`, `TasksMinOverride`, `TaskSeed` để ép khi test |
+| K4 | `TaskService.Progress()` | trả về 3 số: đã xong, tối thiểu, tổng. Tổng là số task bốc theo `Config.Task.QuotaByNight` và `Config.Task.RulesByNight`; tối thiểu theo `Config.Task.MinByNight[đêm][số người]`, tính lại khi có người vào hay rời (đã có task xong thì không tăng). `Config.Dev.TaskCount`, `TasksMinOverride`, `TaskSeed` để ép khi test |
 | K4 | `TaskService.StepDone`, `TaskDone` | `taskId` là mã trong ván (`"N1-01"`…), không cố định theo toà; nhóm được bốc in trong Output cùng seed |
-| K4 | Attribute `TaskId`, `Active` trên `TaskNode` | `TaskService` ghi lúc chạy cho node được bốc; Builder không đặt |
+| K4 | `TaskService.Active()` | trả về danh sách `{ taskId, building, zone, done }` của task trong ván, để ItemSpawn ưu tiên toà có task và quái tuần tra khu nhiều task |
+| K4 | Bốc task đầu đêm | `TaskPicker.Choose(night, seed, nodes)`: đường 41 → các nhóm → 41 lệch quá `Config.Task.Route.ByNight[đêm].Tolerance` so với bộ gốc thì bốc lại seed kế tiếp (tối đa `MaxTries` lần); seed thật và quãng đường in trong Output. `Config.Task.RulesByNight[đêm].Groups` giới hạn nhóm được bốc trong đêm, không phụ thuộc `Dem` trên node |
+| K4 | Attribute Builder đặt trên `TaskNode` | Tối thiểu `MauTask`, `Nhom`, `Step`, `Building`, `Zone`, `Dem`. `HoldGiay`, `Kieu`, `NenGiay`, `NoiseRadius`/`On` không bắt buộc: thiếu thì lấy `Hold`, `Minigame`, `Rhythm`, `Noise` của bước trong `Defs/TaskDefs` |
+| K4 | Attribute `TaskId`, `Active`, `Done`, `TienDo` trên `TaskNode` | `TaskService` ghi lúc chạy cho node được bốc; Builder không đặt. `Done` true khi node xong, false khi task lùi bước: Thế giới đọc cùng `MoDauDem` để mở vật đầu đêm và đóng khi xong. `TienDo` 0–100 là tiến độ canh nhịp (node có `NenGiay`) |
 | K4 | Tag `TaskStep` | `TaskService` gắn lúc chạy cho `TaskNode` của bước đang mở và đăng ký tag này với `InteractionService`; Builder không gắn tay |
 | K4 | `SanityService.Get(p)` | trả về `number` |
 | K4 | `SanityService.Died` | `(p: Player)` |
@@ -87,10 +90,13 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | NightState | `Night`, `Clock` | 1–3, phút game 0–360 | Luật của đêm | HUD, Audio |
 | NightState | `Locked`, `Alarm` | true/false | Luật của đêm | HUD, Audio, FX |
 | NightState | `TasksDone`, `TasksMin`, `TasksTotal` | số | Luật của đêm | HUD |
+| `NightState.Tasks/<mã task>` (Configuration, mỗi task một con) | `Title`, `Building`, `Main`, `Order`, `Step`, `StepMax`, `Count`, `CountMax`, `Done` | chữ, mã toà, true/false, số thứ tự, bước HUD hiện, số bước, số vật đã xong/cần của bước đó, true/false | Luật của đêm | HUD (bảng task) |
 | NightState | `Event`, `GateOpenUntil` | mã sự kiện, giờ server | Luật của đêm | HUD, Audio |
 | NightState | `PowerOut`, `DarkZone` | true/false, 0–3 (0 là không) | Thế giới | HUD, FX |
 | Player | `MoveMode` | `Walk`, `Slow`, `Run`, `Crawl` | Người chơi | Audio (bước chân), HUD |
 | Player | `InteractId`, `InteractStart`, `InteractEnd` | mã vật hoặc `""`, giờ server | Người chơi | Prompt giữ E |
+| Player | `InteractMinigame` | loại mini game (`"MG1"`…) hoặc `""`; khi có, `InteractEnd` là lúc sớm nhất được báo xong | Người chơi | Controller mini game |
+| Player | `TaskCarry` | vật của task đang cầm, cách nhau dấu phẩy (`"ChiaXe"`, `"HoSo"`, `"Chia:<KeyId>"`) hoặc `""` | Luật của đêm | HUD |
 | Vật đã đăng ký | `InteractId`, `InteractText`, `InteractRange` và tag `Interactable` | mã, chữ, stud | Người chơi | Prompt giữ E |
 
 `NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
@@ -102,6 +108,7 @@ Mọi Remote khai báo trong `Shared/Net/Remotes`; server chỉ nhận gói đú
 | Remote | Chiều | Dữ liệu | Cụm xử lý | Ghi chú |
 |---|---|---|---|---|
 | `Interact` | client → server | targetId, `"Begin"` hoặc `"Cancel"` | Người chơi | Server tự đếm thời gian giữ E rồi gọi handler đã đăng ký |
+| `MinigameResult` | client → server | targetId, `"Done"` hoặc `"Fail"` | Người chơi | Chỉ nhận khi đang chơi mini game vật đó; `"Done"` đến sớm hơn mốc tối thiểu (trừ `Config.Interaction.MinigameEarlySeconds`) thì bỏ qua |
 | `Sprint`, `Crouch`, `Flashlight` | client → server | true/false | Người chơi | |
 | `Look` | client → server | LookVector | Người chơi | `UnreliableRemoteEvent`, khoảng 10 lần/giây; không bảo đảm tới nơi hay đúng thứ tự nên chỉ dùng cho hướng nhìn |
 | `UseItem`, `DropItem` | client → server | ô 1 hoặc 2 | Người chơi | |
