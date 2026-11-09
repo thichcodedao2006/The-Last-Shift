@@ -30,6 +30,7 @@ type DoorData = {
 	model: Model,
 	leaves: { Leaf },
 	busy: boolean, -- đang bị quái phá
+	lockConn: RBXScriptConnection?, -- nghe Attribute Locked đổi
 }
 type Leaf = {
 	node: PVInstance, -- Model "Canh..." hoặc Part cánh
@@ -192,6 +193,16 @@ local function setPassThrough(door: DoorData, on: boolean)
 	end
 end
 
+-- Cửa khóa: các cánh không hiện "E" và quái không tính đường xuyên qua.
+-- Gọi lúc dựng và mỗi khi Attribute Locked đổi (chìa, lệnh debug, script khác).
+local function applyLock(door: DoorData)
+	local locked = isLocked(door.model)
+	for _, leaf in door.leaves do
+		services.InteractionService.SetEnabled(leaf.node, not locked)
+	end
+	setPassThrough(door, not locked)
+end
+
 -- Dựng dữ liệu
 
 local function makeLeaf(door: DoorData, node: PVInstance, kind: string): Leaf?
@@ -269,7 +280,7 @@ local function setup(instance: Instance)
 		return
 	end
 
-	local door: DoorData = { model = instance, leaves = {}, busy = false }
+		local door: DoorData = { model = instance, leaves = {}, busy = false, lockConn = nil }
 	for _, node in findLeaves(instance) do
 		local leaf = makeLeaf(door, node, kind)
 		if leaf then
@@ -286,7 +297,11 @@ local function setup(instance: Instance)
 		leaves[leaf.node] = leaf
 		CollectionService:AddTag(leaf.node, LEAF_TAG)
 	end
-	setPassThrough(door, not isLocked(instance))
+	applyLock(door)
+	door.lockConn = instance:GetAttributeChangedSignal("Locked"):Connect(function()
+		applyLock(door)
+		DoorService.Changed:Fire(door.model, stateOf(door))
+	end)
 
 	-- Cửa bản lề DaMo: Builder để cánh đóng trong Studio, game mở sẵn theo HuongMo của từng cánh
 	if kind == "Mo" and instance:GetAttribute("DaMo") == true then
@@ -305,9 +320,13 @@ local function teardown(instance: Instance)
 		return
 	end
 	doors[instance] = nil
+	if door.lockConn then
+		door.lockConn:Disconnect()
+	end
 	for _, leaf in door.leaves do
 		leaves[leaf.node] = nil
 		CollectionService:RemoveTag(leaf.node, LEAF_TAG)
+		services.InteractionService.SetEnabled(leaf.node, true) -- không để sót dấu tắt
 	end
 end
 
@@ -476,16 +495,17 @@ function DoorService.Breach(door: Instance, sec: number?): boolean
 	return true
 end
 
--- Mở khóa bằng chìa. Trả false nếu không phải cửa đã đăng ký.
+-- Mở khóa bằng chìa. Trả false nếu không phải cửa đã đăng ký, hoặc cửa khóa cứng (KhoaCung).
 function DoorService.Unlock(door: Instance): boolean
 	local d = doorData(door)
 	if d == nil then
 		return false
 	end
+	if d.model:GetAttribute("KhoaCung") == true then
+		return false -- khóa cứng: không chìa nào mở được
+	end
 	if isLocked(d.model) then
-		d.model:SetAttribute("Locked", false)
-		setPassThrough(d, true)
-		DoorService.Changed:Fire(d.model, stateOf(d))
+		d.model:SetAttribute("Locked", false) -- listener trong setup bật lại "E", pass-through, phát Changed
 	end
 	return true
 end

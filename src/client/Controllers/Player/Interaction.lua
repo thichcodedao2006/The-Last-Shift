@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Input = require(script.Parent.Input)
+local LineOfSight = require(ReplicatedStorage.Shared.Util.LineOfSight)
 
 local INTERACTABLE_TAG = "Interactable"
 local MIN_FACING = 0.5 -- cos 60°: vật phải nằm trong khoảng 60° quanh hướng nhìn
@@ -46,23 +47,32 @@ local function positionOf(instance: Instance): Vector3?
 	return nil
 end
 
--- Vật "Interactable" trong tầm, gần tâm màn hình nhất
+-- Vật "Interactable" trong tầm, không bị tường chắn, gần tâm màn hình nhất
 local function findFocus(): Instance?
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if root == nil then
+	if character == nil or root == nil then
 		return nil
 	end
 	local camera = workspace.CurrentCamera
+	local eye = camera.CFrame.Position
+	local look = camera.CFrame.LookVector
+	local ignore = { character }
 	local best: Instance? = nil
 	local bestFacing = MIN_FACING
-	for _, instance in CollectionService:GetTagged(INTERACTABLE_TAG) do
-		local position = positionOf(instance)
+		for _, instance in CollectionService:GetTagged(INTERACTABLE_TAG) do
+		if instance:GetAttribute("InteractDisabled") == true then
+			continue -- vật bị tắt (cửa khóa...): không hiện "E", để vật khác phía sau được chọn
+		end
+		local position = positionOf(instance) -- đo tầm như server (Validate.Near dùng pivot)
+		local center = LineOfSight.CenterOf(instance) -- đo hướng nhìn theo tâm vật
 		local range = instance:GetAttribute("InteractRange")
-		if position and typeof(range) == "number" and (position - root.Position).Magnitude <= range then
-			local toTarget = position - camera.CFrame.Position
-			local facing = if toTarget.Magnitude > 0.1 then camera.CFrame.LookVector:Dot(toTarget.Unit) else 1
-			if facing >= bestFacing then
+		if position and center and typeof(range) == "number" and (position - root.Position).Magnitude <= range then
+			local toTarget = center - eye
+			local facing = if toTarget.Magnitude > 0.1 then look:Dot(toTarget.Unit) else 1
+			-- Chỉ bắn tia khi vật này có thể thắng: ít raycast, vật đầu tiên qua được là tốt nhất hiện tại
+			if facing >= bestFacing
+				and (instance:GetAttribute("InteractSight") == false or LineOfSight.CanSee(eye, instance, ignore)) then
 				best = instance
 				bestFacing = facing
 			end
