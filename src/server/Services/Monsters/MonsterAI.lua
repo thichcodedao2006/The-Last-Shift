@@ -28,6 +28,7 @@ local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -60,6 +61,10 @@ local ROUTE_DRAW_SECONDS = 1 -- /debug draw route on: vẽ lại tuyến mỗi b
 local LEAVE_STEP_AWAY = 8 -- stud: bắt xong thì lùi thẳng ra xa người bị bắt bấy nhiêu rồi mới tìm đường
 local DOOR_PROBE_DISTANCE = 3 -- stud: dò cửa đóng phía trước trong khoảng này
 local SAW_HIDE_SECONDS = 1 -- thấy người trong bấy nhiêu giây trước lúc họ khuất vào chỗ trốn thì tính là thấy chui vào
+-- Gặp cửa khóa thì bỏ đích hiện tại (đi tuần: sang điểm kế). Cánh cửa mỏng nên Pathfinding vẫn có thể
+-- vẽ đường xuyên qua cửa khóa; nhớ cửa này một lúc để không lặp lại phá cửa liên tục.
+local LOCKED_DOOR_MEMORY = 10
+local DEBUG_SPAWN_DISTANCE = 25 -- /debug monster spawn: đặt quái trước mặt người gõ bấy nhiêu stud
 local SUPPRESSED_FOLDER = "MonstersSuppressed" -- ServerStorage: chỗ cất quái lúc Suppressed
 local PERF_WINDOW = 5 -- giây: /debug monster perf tính trung bình trong khoảng này
 local SIGHT_MAX_HOPS = 8 -- số vật nhìn xuyên tối đa trên một tia
@@ -104,6 +109,8 @@ type Monster = {
 	lastSeenPlayer: Player?, -- người thấy gần nhất (kể cả khi không dí)
 	stunnedUntil: number, -- Stun: trước mốc này đứng im
 	breaching: boolean, -- đang phá cửa (DoorService.Breach đang chờ)
+	lockedDoor: Instance?, -- cửa khóa vừa gặp (phá không được); nhớ LOCKED_DOOR_MEMORY giây để không phá lại
+	lockedDoorAt: number,
 	suppressedAt: CFrame?, -- Suppressed: chỗ đứng lúc bị cất
 	safeWarnAt: number, -- os.clock() lần cuối in cảnh báo "mép khu an toàn" (tránh in mỗi frame)
 }
@@ -111,6 +118,7 @@ type Monster = {
 local services: { [string]: any } = {}
 local monsters: { [Model]: Monster } = {}
 local mode: Types.MonsterMode = "Normal"
+local scaring: { [Player]: boolean } = {} -- đang trong cảnh bị bắt (CatchScareSeconds): quái khác không bắt lại
 local aiEnabled = true -- /debug monster off: mọi quái đứng im, bỏ qua mắt và tai
 local perf = { frames = 0, frameTime = 0, frameMax = 0, senseTicks = 0, senseTime = 0, since = os.clock() }
 local chaseDirect: (Monster, Vector3) -> boolean -- khai báo trước cho chase(), gán ở phần Di chuyển
@@ -382,7 +390,7 @@ end
 -- Bắt được người này không: không bắt người nằm bò, đã chết hoặc đang miễn nhiễm (GDD 4.8)
 local function catchable(p: Player): boolean
 	local state = services.PlayerState.Get(p)
-	return (state == "Alive" or state == "Hiding") and not services.KnockdownService.IsImmune(p)
+	return (state == "Alive" or state == "Hiding") and not scaring[p] and not services.KnockdownService.IsImmune(p)
 end
 
 -- Mất dấu: tới chỗ thấy lần cuối nhìn quanh SearchSeconds (vẫn nhìn, vẫn nghe), lục xong mới yên
@@ -437,15 +445,41 @@ local function leave(monster: Monster)
 	patrol(monster) -- đang đi thì patrol() không làm gì
 end
 
+-- Bắt được (tạm, chờ animation hù): người chơi đứng im, client quay camera sang quái (Fx "Caught"),
+-- quái đứng nhìn. Hết CatchScareSeconds mới phát Caught (tín hiệu chết, KnockdownService xử lý) rồi Leave.
 local function catch(monster: Monster, p: Player)
 	local root = rootOf(p)
 	local catchPos = if root then root.Position else monster.root.Position
 	stop(monster)
 	setState(monster, "Catch")
 	print(`[MonsterAI] {monster.model.Name} bắt được {p.Name}`)
-	MonsterAI.Caught:Fire(monster.model, p) -- phát khi target còn đặt, trước ChaseEnded
 	endChase(monster)
-	startLeave(monster, catchPos)
+	scaring[p] = true
+	if root then
+		-- Xóa vận tốc trước khi neo: part neo vẫn giữ vận tốc cũ, Humanoid tưởng còn chạy nên kẹt animation chạy
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.Anchored = true
+		local here = monster.root.Position
+		local face = Vector3.new(catchPos.X, here.Y, catchPos.Z)
+		if (face - here).Magnitude > 0.1 then
+			monster.root.CFrame = CFrame.lookAt(here, face)
+		end
+	end
+	local seconds = Config.Monster.CatchScareSeconds
+	Net.FireClient("Fx", p, "Caught", monster.model, seconds)
+	task.delay(seconds, function()
+		scaring[p] = nil
+		if root and root.Parent then
+			root.Anchored = false
+		end
+		if p.Parent == nil then
+			return -- người chơi đã thoát
+		end
+		MonsterAI.Caught:Fire(monster.model, p)
+		if monsters[monster.model] and monster.state == "Catch" then
+			startLeave(monster, catchPos)
+		end
+	end)
 end
 
 -- Mỗi frame khi đang dí: đủ gần thì bắt ngay, không chờ nhịp think (tránh ủi vào người).
@@ -744,7 +778,7 @@ chaseDirect = function(monster: Monster, goal: Vector3): boolean
 end
 
 -- Cửa đóng ngay phía trước thì phá (DoorService.Breach chờ BreachSeconds rồi mở), đứng chờ tới khi xong.
--- Cửa khóa: Breach trả false, Pathfinding sẽ không đi qua cửa khóa nên ít khi gặp; gặp thì tính lại đường.
+-- Cửa khóa: Breach trả false thì bỏ đích (xem LOCKED_DOOR_MEMORY).
 local function breachAhead(monster: Monster, direction: Vector3): boolean
 	if monster.breaching then
 		return true
@@ -766,6 +800,10 @@ local function breachAhead(monster: Monster, direction: Vector3): boolean
 	if door == nil or not services.DoorService.IsClosed(door) then
 		return false
 	end
+	if door == monster.lockedDoor and os.clock() - monster.lockedDoorAt < LOCKED_DOOR_MEMORY then
+		stop(monster) -- vẫn là cửa khóa vừa gặp: bỏ đích luôn, không phá lại
+		return true
+	end
 	monster.breaching = true
 	print(`[MonsterAI] {monster.model.Name} phá cửa {door.Name}`)
 	task.spawn(function()
@@ -774,8 +812,13 @@ local function breachAhead(monster: Monster, direction: Vector3): boolean
 		monster.lastProgressPos = monster.root.Position
 		monster.stuckTime = 0
 		monster.approachTime = 0
-		if not ok and monster.goal then
-			task.spawn(computePath, monster) -- cửa khóa: tìm đường khác
+		if not ok then
+			-- Cửa khóa: tính lại đường thường ra đúng đường cũ (cánh mỏng, Pathfinding không coi là vật cản),
+			-- nên bỏ đích này; đang đi tuần thì patrol tự chuyển sang điểm kế.
+			monster.lockedDoor = door
+			monster.lockedDoorAt = os.clock()
+			warn(`[MonsterAI] {monster.model.Name} gặp cửa khóa {door.Name}, bỏ đích {monster.goal}`)
+			stop(monster)
 		end
 	end)
 	return true
@@ -1078,6 +1121,8 @@ local function register(model: Model, kind: string): Monster?
 		lastSeenPlayer = nil,
 		stunnedUntil = 0,
 		breaching = false,
+		lockedDoor = nil,
+		lockedDoorAt = 0,
 		suppressedAt = nil,
 	}
 	for _, path in { monster.path, monster.jumpPath } do
@@ -1205,7 +1250,7 @@ local function monsterCommand(p: Player, action: string?, arg: string?)
 			return
 		end
 		local kind = arg or "Guard"
-		local model = spawnAt(kind, root.CFrame * CFrame.new(0, 2, -10) * CFrame.Angles(0, math.pi, 0))
+		local model = spawnAt(kind, root.CFrame * CFrame.new(0, 2, -DEBUG_SPAWN_DISTANCE) * CFrame.Angles(0, math.pi, 0))
 		print(`[Debug] {if model then "Đã tạo" else "Không tạo được"} {kind}`)
 	elseif action == "goto" then
 		local target = p

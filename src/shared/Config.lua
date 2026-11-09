@@ -156,7 +156,7 @@ Config.Monster = {
 	LateNightFromMinute = 240,    -- tạm: từ 4h là "về khuya"
 
 	-- Tìm đường (PathfindingService). Kích thước theo quái tạm Guard thu còn ~6,3 stud để lọt cửa
-	AgentRadius = 1.5,
+	AgentRadius = 1, -- model Guard rộng 2 stud; 1.5 thì không lọt lối hẹp (nhà vệ sinh khu 1)
 	AgentHeight = 6.5,
 	WaypointSpacing = 4,
 	LookAheadDistance = 3,        -- nhắm điểm trên đường cách bấy nhiêu stud phía trước (lớn = rẽ mượt hơn nhưng cắt góc nhiều hơn)
@@ -173,12 +173,9 @@ Config.Monster = {
 	SeeThroughTransparency = 0.5, -- mắt quái nhìn xuyên part có Transparency từ mức này (kính CuaSo = 0.55)
 
 	CatchRange = 3.5,          -- stud: cách người chơi bấy nhiêu thì tính là bắt
+	CatchScareSeconds = 3,     -- tạm: bị bắt thì đứng im, camera nhìn quái bấy nhiêu giây rồi mới phát Caught (sau này là animation hù)
 	ChaseRepathSeconds = 0.4,  -- lúc dí, tính lại đường tối đa mỗi bấy nhiêu giây
 	RepathMinMove = 2,         -- người chơi dịch ít hơn bấy nhiêu stud thì không tính lại đường
-}
-
-Config.World = {
-	SafeCheckSeconds = 0.5,      -- tạm: nhịp WorldService kiểm tra ai đang đứng trong khu an toàn
 }
 
 Config.Lighting = {
@@ -200,10 +197,6 @@ Config.Interaction = {
 	DefaultRange = 8, -- tạm: khoảng cách giữ E nếu spec không ghi MaxDistance
 	MinigameEarlySeconds = 0.25, -- mini game: chấp nhận kết quả đến sớm hơn mốc tối thiểu bấy nhiêu giây (lệch giờ mạng)
 	MinigameSendDelay = 0.1,     -- client tạm: gửi "Done" trễ hơn mốc tối thiểu bấy nhiêu giây
-}
-
-Config.World = {
-	SafeCheckSeconds = 0.25, -- tạm: chu kỳ ghi InSafeZone
 }
 
 Config.Door = {
