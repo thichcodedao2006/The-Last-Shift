@@ -170,6 +170,7 @@ Config.Monster = {
 	SightRange = 60,              -- stud, nhân với Detection.Multiplier
 	SightAngle = 110,             -- độ, cả nón nhìn
 	SenseSeconds = 0.2,           -- nhịp kiểm tra nhìn
+	SeeThroughTransparency = 0.5, -- mắt quái nhìn xuyên part có Transparency từ mức này (kính CuaSo = 0.55)
 
 	CatchRange = 3.5,          -- stud: cách người chơi bấy nhiêu thì tính là bắt
 	ChaseRepathSeconds = 0.4,  -- lúc dí, tính lại đường tối đa mỗi bấy nhiêu giây
