@@ -95,7 +95,7 @@ local LOOK = {
 	OutSeconds = 0.4, -- mờ đi và trượt sang phải
 	OutOffsetX = 40,
 	CountBump = 1.25,
-	Demo = true, -- true: chạy dữ liệu giả ngay trên client; false: đọc NightState.Tasks (khi TaskService của K4 đã ghi)
+	Demo = false, -- true: chạy dữ liệu giả ngay trên client; false: đọc NightState.Tasks (khi TaskService của K4 đã ghi)
 }
 
 -- Task
