@@ -45,6 +45,9 @@ local NIGHT_ATTRIBUTES = {
 	"TasksTotal",
 	"Event",
 	"GateOpenUntil",
+	"Phase",
+	"Result",
+	"ResultReason",
 	"PowerOut",
 	"DarkZone",
 }

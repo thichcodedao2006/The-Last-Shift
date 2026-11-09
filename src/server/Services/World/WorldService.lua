@@ -283,6 +283,18 @@ function WorldService.Tagged(tag: string): { Instance }
 	return CollectionService:GetTagged(tag)
 end
 
+
+-- Khu an toàn tại pos: (SafeZoneId, có cổng ra không). Ngoài mọi khu an toàn thì (nil, false)
+function WorldService.SafeAt(pos: Vector3): (string?, boolean)
+	for _, s in safes do
+		if inside(s, pos) then
+			return s.id, s.exit
+		end
+	end
+	return nil, false
+end
+
+
 -- pos có nằm trong khu an toàn (41, 42, 33) không
 function WorldService.IsSafe(pos: Vector3): boolean
 	for _, s in safes do
