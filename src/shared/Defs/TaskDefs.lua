@@ -5,8 +5,9 @@
 --     Builder đặt TaskNode mang MauTask, Nhom, Dem, Step, ItemIndex, Kieu, HoldGiay, ChonNgauNhien,
 --     KeyId, On, Building, Zone (World Contract). Nhom = "*" là bước chung ở nhà bảo vệ 41.
 --   - Đầu đêm TaskPicker bốc nhóm theo seed và quota (Config.Task), TaskService bật node được bốc.
--- Số giây giữ E, bước ồn, chìa của cửa nằm trên node (HoldGiay hoặc NenGiay, On/NoiseRadius, KeyId).
--- Bước mini game (Kieu MG1…MG7) chưa có mini game: tạm giữ E Config.Task.MinigamePlaceholderSeconds giây.
+-- Mỗi bước mang giá trị mặc định theo "Nhóm task Đêm 1" (09/11): Hold, Minigame, Rhythm, Noise. Node trên map
+-- ghi HoldGiay, Kieu, NenGiay, NoiseRadius/On thì node thắng; nhóm mới chỉ cần MauTask, Nhom, Step là chạy.
+-- Mini game tắt (Config.Task.Minigame.Enabled = false) thì bước mini game giữ E MinigamePlaceholderSeconds giây.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local deepFreeze = require(ReplicatedStorage.Shared.Util.DeepFreeze)
 
@@ -21,6 +22,10 @@ export type Step = {
 	TakesKey: boolean?,     -- Pickup: lấy chìa của nhóm (KeyId trên node cửa của nhóm)
 	NeedsKey: boolean?,     -- phải đang mang chìa của nhóm mới làm được
 	NoSprint: boolean?,     -- Deliver: đang mang Item thì không được chạy
+	Hold: number?,          -- số giây giữ E (node có HoldGiay thì theo node)
+	Minigame: string?,      -- loại mini game "MG1"…"MG7" (node có Kieu thì theo node)
+	Rhythm: number?,        -- canh nhịp: số giây (node có NenGiay thì theo node)
+	Noise: number?,         -- bước ồn: bán kính stud (node có NoiseRadius hoặc On thì theo node)
 }
 
 export type TaskTemplate = {
@@ -30,87 +35,93 @@ export type TaskTemplate = {
 	Steps: { Step },           -- chỉ số = Step trên node
 }
 
+-- 7 mẫu Đêm 1 theo "Nhóm task Đêm 1" (09/11). Mã GD: O01 ThuChiaXe, T01 KhoaVoi, T02 DonLop, O02 TatDenPha,
+-- T03 DongKhoi, T04 CatHoSo, T05 TatLoa
 local Tasks: { [string]: TaskTemplate } = {
+	-- O01 · rút chìa 3 trong 6 xe ở bãi xe 44, mang về treo đúng móc ở tủ chìa 41 (bước chung)
 	ThuChiaXe = {
 		Name = "Thu chìa xe",
 		Kind = "Chain",
 		Side = true,
 		Steps = {
-			{ Type = "Pickup", Text = "Rút chìa xe", Item = "ChiaXe" },
-			{ Type = "Deliver", Text = "Treo chìa lên móc", Item = "ChiaXe" },
+			{ Type = "Pickup", Text = "Rút chìa xe", Item = "ChiaXe", Hold = 0.5 },
+			{ Type = "Deliver", Text = "Treo chìa lên móc", Item = "ChiaXe", Minigame = "MG4" },
 		},
 	},
+	-- T01 · vặn khoá 3 trong 4 vòi đang rỉ
 	KhoaVoi = {
 		Name = "Khoá vòi nước rỉ",
 		Kind = "Loose",
 		Steps = {
-			{ Type = "Repeat", Text = "Khoá vòi" },
+			{ Type = "Repeat", Text = "Khoá vòi", Minigame = "MG1" },
 		},
 	},
+	-- T02 · đóng 4 cửa sổ, xoá 2 bảng, tắt đèn 2 phòng
 	DonLop = {
 		Name = "Dọn lớp học",
 		Kind = "Loose",
 		Steps = {
-			{ Type = "Repeat", Text = "Đóng cửa sổ" },
-			{ Type = "Repeat", Text = "Xoá bảng" },
-			{ Type = "Repeat", Text = "Tắt đèn" },
+			{ Type = "Repeat", Text = "Đóng cửa sổ", Hold = 0.5 },
+			{ Type = "Repeat", Text = "Xoá bảng", Minigame = "MG3" },
+			{ Type = "Repeat", Text = "Tắt đèn", Hold = 0.5 },
 		},
 	},
+	-- O02 · mở hộp điện rồi kéo cầu dao tắt đèn pha
 	TatDenPha = {
 		Name = "Tắt đèn pha",
 		Kind = "Chain",
 		Side = true,
 		Steps = {
-			{ Type = "Hold", Text = "Mở hộp điện" },
-			{ Type = "Hold", Text = "Kéo cầu dao" },
+			{ Type = "Hold", Text = "Mở hộp điện", Hold = 1 },
+			{ Type = "Hold", Text = "Kéo cầu dao", Minigame = "MG5" },
 		},
 	},
+	-- T03 · đóng và khoá 4 cửa, thay 2 bình chữa cháy
 	DongKhoi = {
 		Name = "Đóng khối nhà",
 		Kind = "Loose",
 		Steps = {
-			{ Type = "Repeat", Text = "Đóng và khoá cửa lớp" },
-			{ Type = "Repeat", Text = "Thay bình chữa cháy" },
+			{ Type = "Repeat", Text = "Đóng và khoá cửa lớp", Hold = 1 },
+			{ Type = "Repeat", Text = "Thay bình chữa cháy", Minigame = "MG6" },
 		},
 	},
+	-- T04 · lấy chìa ở 41 (bước chung, chìa mang KeyId cửa của nhóm), gom 2 chỗ hồ sơ, xếp lên kệ, khoá cửa
 	CatHoSo = {
 		Name = "Cất hồ sơ",
 		Kind = "Chain",
 		Steps = {
-			{ Type = "Pickup", Text = "Lấy chìa", TakesKey = true },
-			{ Type = "Pickup", Text = "Gom hồ sơ", Item = "HoSo" },
-			{ Type = "Deliver", Text = "Xếp hồ sơ", Item = "HoSo", NoSprint = true },
-			{ Type = "Hold", Text = "Khoá cửa", NeedsKey = true },
+			{ Type = "Pickup", Text = "Lấy chìa", TakesKey = true, Hold = 0.5 },
+			{ Type = "Pickup", Text = "Gom hồ sơ", Item = "HoSo", Hold = 0.5 },
+			{ Type = "Deliver", Text = "Xếp hồ sơ", Item = "HoSo", NoSprint = true, Minigame = "MG7" },
+			{ Type = "Hold", Text = "Khoá cửa", NeedsKey = true, Hold = 1 },
 		},
 	},
+	-- T05 · task tầm trung: tủ loa canh nhịp 18 giây, gây ồn 40 stud
 	TatLoa = {
 		Name = "Tắt loa hội trường",
 		Kind = "Chain",
 		Steps = {
-			{ Type = "Pickup", Text = "Lấy chìa phòng máy", TakesKey = true },
-			{ Type = "Hold", Text = "Mở phòng máy", NeedsKey = true },
-			{ Type = "Hold", Text = "Tắt tủ loa" },
-			{ Type = "Hold", Text = "Thu micro" },
-			{ Type = "Hold", Text = "Khoá cửa chính", NeedsKey = true },
+			{ Type = "Pickup", Text = "Lấy chìa phòng máy", TakesKey = true, Hold = 0.5 },
+			{ Type = "Hold", Text = "Mở phòng máy", NeedsKey = true, Hold = 1 },
+			{ Type = "Hold", Text = "Tắt tủ loa", Rhythm = 18, Noise = 40 },
+			{ Type = "Hold", Text = "Thu micro", Hold = 0.5 },
+			{ Type = "Hold", Text = "Khoá cửa chính", NeedsKey = true, Hold = 1 },
 		},
 	},
 }
 
--- Nhóm "làm quen" Đêm 1: luôn bốc 1 nhóm trong danh sách này, gần nhà bảo vệ 41
-local Warmup: { string } = { "ThuChiaXe_44", "KhoaVoi_37" }
-
--- Mẫu task theo "Kế hoạch random task" (03/11): mỗi đêm server bốc mẫu, rồi bốc một toà trong Buildings.
--- Steps: số vật phải làm ở từng bước (vd Dọn lớp: 4 cửa sổ → 2 bảng → 2 công tắc). Main = false là task phụ.
--- TaskService dùng để ghi bản tóm tắt cho HUD; phần bốc theo seed và nối TaskNode làm sau.
+-- Tóm tắt mẫu cho HUD. Steps: số vật phải làm ở từng bước (vd Dọn lớp: 4 cửa sổ → 2 bảng → 2 công tắc).
+-- Buildings: toà có nhóm ứng viên Đêm 1 (Nhóm task Đêm 1, 09/11); nhóm để dành Đêm 2–3 ghi trong chú thích.
+-- Nhóm nào thật sự được bốc ở Đêm 1 do Config.Task.RulesByNight[1].Groups quyết định.
 export type Template = { Title: string, Main: boolean, Steps: { number }, Buildings: { string } }
 
 local Templates: { [string]: Template } = {
 	ThuChiaXe = { Title = "Thu chìa xe", Main = false, Steps = { 3, 1 }, Buildings = { "44" } },
-	KhoaVoi = { Title = "Khoá vòi", Main = true, Steps = { 3 }, Buildings = { "37", "01" } },
-	DonLop = { Title = "Dọn lớp", Main = true, Steps = { 4, 2, 2 }, Buildings = { "02", "10", "32" } },
-	TatDenPha = { Title = "Tắt đèn pha", Main = false, Steps = { 1, 1 }, Buildings = { "43" } }, -- 26 chờ duyệt
-	DongKhoi = { Title = "Đóng khối nhà", Main = true, Steps = { 4, 2 }, Buildings = { "01" } }, -- 10, 01 Tây chờ duyệt
-	CatHoSo = { Title = "Cất hồ sơ", Main = true, Steps = { 1, 2, 1, 1 }, Buildings = { "07", "10", "12", "30" } },
+	KhoaVoi = { Title = "Khoá vòi", Main = true, Steps = { 3 }, Buildings = { "37", "01", "16" } }, -- Đêm 2–3: 17, 33
+	DonLop = { Title = "Dọn lớp", Main = true, Steps = { 4, 2, 2 }, Buildings = { "02", "10", "11" } }, -- Đêm 2–3: 32
+	TatDenPha = { Title = "Tắt đèn pha", Main = false, Steps = { 1, 1 }, Buildings = { "43", "KTX" } }, -- Đêm 2–3: 26
+	DongKhoi = { Title = "Đóng khối nhà", Main = true, Steps = { 4, 2 }, Buildings = { "01", "07" } }, -- Đêm 2–3: 10; Đêm 3: 01 Tây
+	CatHoSo = { Title = "Cất hồ sơ", Main = true, Steps = { 1, 2, 1, 1 }, Buildings = { "07", "10", "01" } }, -- Đêm 2–3: 12, 30
 	TatLoa = { Title = "Tắt loa", Main = true, Steps = { 1, 1, 1, 1, 1 }, Buildings = { "12" } },
 }
 
@@ -126,8 +137,11 @@ local Buildings: { [string]: string } = {
 	["01"] = "Dãy nhà 01",
 	["02"] = "Nhà học nhỏ 02",
 	["07"] = "Văn phòng GV 07",
+	["10"] = "Giảng đường mẫu 10",
+	["11"] = "Giảng đường lớn 11",
 	["12"] = "Hội trường 12",
-	["17"] = "KTX B 17",
+	["16"] = "KTX B1 16",
+	["17"] = "KTX B2 17",
 	["21"] = "Nhà ăn 21",
 	["24"] = "Trạm điện 24",
 	["26"] = "Sân tập trung 26",
@@ -140,11 +154,11 @@ local Buildings: { [string]: string } = {
 	["42"] = "Trạm gác 42",
 	["43"] = "Sân ném 43",
 	["44"] = "Bãi xe 44",
+	["KTX"] = "Sân thể thao KTX",
 }
 
 return deepFreeze({
 	Tasks = Tasks,
-	ByNight = ByNight,
 	Templates = Templates,
 	NightTemplates = NightTemplates,
 	Buildings = Buildings,

@@ -1,6 +1,9 @@
 --!strict
 -- Giữ E để tương tác. Cụm khác đăng ký theo tag; server tự đếm thời gian giữ.
 -- Client chỉ báo "Begin" và "Cancel": không có cách nào báo "xong" sớm.
+-- Vật có mini game (spec.Minigame trả về loại): server không đếm giờ mà chờ client gửi MinigameResult;
+-- "Done" chỉ được nhận sau số giây tối thiểu. Thả E không huỷ mini game; đi ra xa, đổi State, quá số giây
+-- tối đa hay ShouldStop trả về lý do thì vẫn huỷ.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,13 +29,15 @@ export type Spec = {
 	Text: (string | ((target: Instance) -> string))?, -- chữ hiện trên màn hình, ví dụ "Đóng cửa"; hàm thì đọc lúc vật được thêm
 	CanUse: ((p: Player, target: Instance) -> boolean)?,             -- điều kiện thêm
 	OnComplete: (p: Player, target: Instance) -> (),                 -- giữ đủ thời gian
-	OnCancel: ((p: Player, target: Instance, reason: string) -> ())?, -- "released", "moved", "state", "gone"
-	MaxDistance: number?,                          -- mặc định Config.Interaction.DefaultRange
+	OnCancel: ((p: Player, target: Instance, reason: string) -> ())?, -- "released", "moved", "state", "gone", "failed", "timeout" hoặc lý do của ShouldStop
+	Minigame: ((p: Player, target: Instance) -> (string?, number?, number?))?, -- loại mini game, số giây tối thiểu, tối đa; nil thì giữ E
+	ShouldStop: ((p: Player, target: Instance, minigame: string?) -> string?)?, -- kiểm mỗi frame khi đang giữ; trả về lý do thì huỷ
+  MaxDistance: number?,                          -- mặc định Config.Interaction.DefaultRange
 	RequireSight: boolean?, 
 }
 
 type Target = { instance: Instance, tag: string }
-type Hold = { id: string, target: Target, spec: Spec, endsAt: number }
+type Hold = { id: string, target: Target, spec: Spec, endsAt: number, minigame: string?, minEnd: number? }
 
 local specs: { [string]: Spec } = {}    -- tag → spec
 local targets: { [string]: Target } = {} -- InteractId → vật
@@ -52,6 +57,7 @@ local function clearAttributes(p: Player)
 	p:SetAttribute("InteractId", "")
 	p:SetAttribute("InteractStart", 0)
 	p:SetAttribute("InteractEnd", 0)
+	p:SetAttribute("InteractMinigame", "")
 end
 
 -- Người chơi có thấy vật không. Server không biết camera; góc nhìn thứ nhất nên lấy đầu nhân vật làm mắt
@@ -126,6 +132,22 @@ local function begin(p: Player, id: string)
 		return
 	end
 
+	local minigame = spec.Minigame
+	if minigame then
+		local kind, minSeconds, maxSeconds = minigame(p, instance)
+		if kind then
+			local now = workspace:GetServerTimeNow()
+			local minEnd = now + (minSeconds or 0)
+			local endsAt = if maxSeconds then now + maxSeconds else math.huge -- quá mốc này thì huỷ "timeout"
+			holds[p] = { id = id, target = target, spec = spec, endsAt = endsAt, minigame = kind, minEnd = minEnd }
+			p:SetAttribute("InteractId", id)
+			p:SetAttribute("InteractStart", now)
+			p:SetAttribute("InteractEnd", minEnd)
+			p:SetAttribute("InteractMinigame", kind)
+			return
+		end
+	end
+
 	local holdSeconds = spec.HoldSeconds
 	local base = if type(holdSeconds) == "function" then holdSeconds(p, instance) else holdSeconds
 	local seconds = base * RoleService.Stat(p, "TaskHoldTime")
@@ -150,7 +172,17 @@ local function update()
 		elseif not Validate.Near(p, instance, rangeOf(hold.spec)) then
 			cancel(p, "moved")
 		elseif now >= hold.endsAt then
-			complete(p, hold)
+			if hold.minigame then
+				cancel(p, "timeout") -- mini game chỉ xong khi client báo "Done"
+			else
+				complete(p, hold)
+			end
+		else
+			local shouldStop = hold.spec.ShouldStop
+			local reason = if shouldStop then shouldStop(p, instance, hold.minigame) else nil
+			if reason then
+				cancel(p, reason)
+			end
 		end
 	end
 end
@@ -227,11 +259,31 @@ function InteractionService.Start()
 			begin(p, id)
 		elseif phase == "Cancel" then
 			local hold = holds[p]
-			if hold and hold.id == id then
-				cancel(p, "released")
+			if hold and hold.id == id and hold.minigame == nil then
+				cancel(p, "released") -- mini game không huỷ khi thả E
 			end
 		end
 		-- phase khác "Begin" và "Cancel" thì bỏ qua: Net chỉ biết đó là chuỗi
+	end)
+
+	Net.OnServer("MinigameResult", function(p, id, result)
+		local hold = holds[p]
+		if hold == nil or hold.id ~= id or hold.minigame == nil then
+			return
+		end
+		if result == "Done" then
+			local now = workspace:GetServerTimeNow()
+			if now + Config.Interaction.MinigameEarlySeconds < (hold.minEnd or 0) then
+				return -- báo xong sớm hơn thời gian tối thiểu: bỏ qua
+			end
+			if not Validate.Near(p, hold.target.instance, rangeOf(hold.spec)) then
+				cancel(p, "moved")
+				return
+			end
+			complete(p, hold)
+		elseif result == "Fail" then
+			cancel(p, "failed")
+		end
 	end)
 
 	RunService.Heartbeat:Connect(update)

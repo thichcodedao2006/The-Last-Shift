@@ -16,14 +16,28 @@
 --   - Số giây giữ E lấy từ node: HoldGiay, rồi NenGiay (canh nhịp); bước mini game chưa có thì tạm
 --     Config.Task.MinigamePlaceholderSeconds. Bước ồn: node có NoiseRadius hoặc On = true.
 --   - Vật của task (chìa, hồ sơ) do TaskService giữ, không chiếm 2 ô đồ của ItemService.
---     Người mang vật rời trận hoặc chết thì task lùi về bước lấy vật đó.
+--     Bước lấy vật có nhiều node (rút 3 chìa xe, gom 2 hồ sơ): ai làm ít nhất 1 node của bước đều được cầm vật
+--     khi bước xong, ai trong số đó cũng giao được. Giao xong thì mọi người cùng task bỏ vật đó.
+--     Người cầm cuối cùng rời trận hoặc chết thì task lùi về bước lấy vật. Vật đang cầm ghi ở Player.TaskCarry.
+--   - Trạng thái cho HUD: NightState.Tasks/<mã task> (Configuration) mang Title, Building, Main, Order,
+--     Step, StepMax, Count, CountMax, Done.
+--   - Bước mini game (Kieu MG…): khi Config.Task.Minigame.Enabled, InteractionService chờ client báo kết quả
+--     thay vì đếm giờ; server từ chối kết quả đến sớm hơn Config.Task.Minigame.MinSeconds, huỷ khi quá
+--     MaxSeconds hoặc khi quái vào trong MonsterRadius stud. Bước đã xong vẫn giữ.
+--   - Canh nhịp (node có NenGiay): thả E giữa chừng thì tiến độ lưu ở Attribute TienDo (0–100) trên node,
+--     lần sau chỉ phải giữ phần còn lại.
+--   - Node được bốc mang Done (true khi làm xong, false khi task lùi bước) để Thế giới đóng/mở vật có MoDauDem.
+--   - Đầu đêm bốc bằng TaskPicker.Choose: giới hạn quãng đường theo Config.Task.Route.
 --
--- Lệnh debug: /debug task                   → seed, task được bốc và tiến độ
---             /debug task step <TaskId|Nhom> → làm xong ngay bước đang mở của task
+-- Lệnh debug: /debug task                      → seed, quãng đường, task được bốc và tiến độ
+--             /debug task step <TaskId|Nhom>    → làm xong ngay bước đang mở của task
+--             /debug task done <TaskId|Nhom>    → làm xong cả task
+--             /debug task setdone <số>          → đặt số task đã xong (thử HUD, mốc qua đêm)
 -- Muốn chạy lại đúng một ván: đặt Config.Dev.TaskSeed = seed in trong Output.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Defs = require(ReplicatedStorage.Shared.Defs)
@@ -45,6 +59,7 @@ type StepRun = {
 	item: string?, -- vật bước này đưa (Pickup) hoặc cần mang (Deliver)
 	needs: string?, -- chìa phải mang
 	complete: boolean,
+	holders: { [Player]: boolean }, -- Pickup: ai đã làm node của bước, cầm vật khi bước xong
 }
 
 type TaskRun = {
@@ -53,10 +68,13 @@ type TaskRun = {
 	template: string,
 	def: TaskTemplate,
 	building: string,
+	zone: number,
 	steps: { StepRun },
 	current: number, -- Chuỗi: bước đang mở
 	done: boolean,
 	workers: { [Player]: boolean }, -- ai đã làm ít nhất một node (helpers khi xong task)
+	order: number,
+	state: Configuration?, -- NightState.Tasks/<id> cho HUD
 }
 
 type NodeRef = { run: TaskRun, step: number, done: boolean, seconds: number, noise: number? }
@@ -68,8 +86,11 @@ TaskService.TaskDone = Signal.new() :: Signal.Signal<string, Player, { Player }>
 
 local Services: any
 local nightState: Instance
+local tasksFolder: Folder? = nil
 
 local seed = 0
+local routeInfo = "" -- quãng đường của ván, in cùng seed
+local rhythmStart: { [Instance]: { player: Player, at: number, full: number } } = {} -- canh nhịp đang giữ
 local runs: { TaskRun } = {}
 local runById: { [string]: TaskRun } = {}
 local nodeRefs: { [Instance]: NodeRef } = {}
@@ -102,9 +123,23 @@ local function isHeavy(run: TaskRun, item: string): boolean
 	return false
 end
 
+-- Player.TaskCarry: các vật đang cầm, cách nhau dấu phẩy ("" nếu không cầm gì)
+local function writeCarry(p: Player)
+	local names = {}
+	local items = carrying[p]
+	if items then
+		for item in items do
+		table.insert(names, item)
+		end
+	end
+	table.sort(names)
+	p:SetAttribute("TaskCarry", table.concat(names, ","))
+end
+
 local function giveItem(p: Player, item: string, run: TaskRun)
 	carrying[p] = carrying[p] or {}
 	carrying[p][item] = run.id
+	writeCarry(p)
 	if isHeavy(run, item) then
 		Services.MovementService.SetNoSprint(p, "Task:" .. item, true)
 	end
@@ -115,7 +150,27 @@ local function takeItem(p: Player, item: string)
 	if items and items[item] then
 		items[item] = nil
 		Services.MovementService.SetNoSprint(p, "Task:" .. item, false)
+		writeCarry(p)
 	end
+end
+
+-- Bỏ vật `item` của task này khỏi tay mọi người
+local function takeItemFromAll(run: TaskRun, item: string)
+	for p, items in carrying do
+		if items[item] == run.id then
+			takeItem(p, item)
+		end
+	end
+end
+
+-- Còn ai khác (không phải `except`) đang cầm vật này của task không
+local function someoneCarries(run: TaskRun, item: string, except: Player): boolean
+	for p, items in carrying do
+		if p ~= except and p.Parent ~= nil and items[item] == run.id then
+			return true
+		end
+	end
+	return false
 end
 
 local function openNode(node: Instance)
@@ -162,6 +217,56 @@ local function writeProgress()
 	nightState:SetAttribute("TasksTotal", tasksTotal)
 end
 
+-- Bước HUD hiện: Chuỗi là bước đang mở; Riêng lẻ là bước đầu tiên chưa xong
+local function shownStep(run: TaskRun): number
+	if run.done then
+		return #run.steps
+	end
+	if run.def.Kind == "Chain" then
+		return run.current
+	end
+	for index, step in run.steps do
+		if not step.complete then
+			return index
+		end
+	end
+	return #run.steps
+end
+
+-- NightState.Tasks/<id>: dữ liệu một dòng trên bảng task của HUD
+local function writeRun(run: TaskRun)
+	local state = run.state
+	if state == nil then
+		return
+	end
+	local index = shownStep(run)
+	local step = run.steps[index]
+	state:SetAttribute("Step", index)
+	state:SetAttribute("StepMax", #run.steps)
+	state:SetAttribute("Count", if run.done then step.need else step.done)
+	state:SetAttribute("CountMax", step.need)
+	state:SetAttribute("Done", run.done)
+end
+
+local function createState(run: TaskRun)
+	if tasksFolder == nil then
+		local folder = Instance.new("Folder")
+		folder.Name = "Tasks"
+		folder.Parent = nightState
+		tasksFolder = folder
+	end
+	local template = (Defs.TaskTemplates :: any)[run.template]
+	local state = Instance.new("Configuration")
+	state.Name = run.id
+	state:SetAttribute("Title", if template and template.Title then template.Title else run.def.Name)
+	state:SetAttribute("Building", run.building)
+	state:SetAttribute("Main", run.def.Side ~= true)
+	state:SetAttribute("Order", run.order)
+	state.Parent = tasksFolder
+	run.state = state
+	writeRun(run)
+end
+
 -- Hoàn thành ---------------------------------------------------------------
 
 local function finishTask(run: TaskRun, finisher: Player)
@@ -183,6 +288,7 @@ local function finishTask(run: TaskRun, finisher: Player)
 	end
 	tasksDone += 1
 	writeProgress()
+	writeRun(run)
 	Services.TelemetryService.Log("TaskDone", { task = run.id, group = run.group, finisher = finisher.UserId, helpers = #helpers })
 	TaskService.TaskDone:Fire(run.id, finisher, helpers)
 end
@@ -194,7 +300,14 @@ local function completeStep(run: TaskRun, index: number, p: Player)
 		closeNode(node)
 	end
 	if step.def.Type == "Pickup" and step.item then
+		for holder in step.holders do
+			if holder.Parent ~= nil and holder ~= p then
+				giveItem(holder, step.item, run)
+			end
+		end
 		giveItem(p, step.item, run)
+	elseif step.def.Type == "Deliver" and step.item then
+		takeItemFromAll(run, step.item)
 	end
 	TaskService.StepDone:Fire(run.id, index, p)
 
@@ -239,12 +352,14 @@ local function completeNode(p: Player, node: Instance, force: boolean?)
 	local step = run.steps[ref.step]
 	ref.done = true
 	closeNode(node)
+	node:SetAttribute("Done", true)
 	run.workers[p] = true
 	step.done += 1
-
-	if step.def.Type == "Deliver" and step.item then
-		takeItem(p, step.item)
+	if step.def.Type == "Pickup" then
+		step.holders[p] = true
 	end
+
+	-- Deliver: vật chỉ bị lấy khi cả bước xong (completeStep), để bước nhiều node vẫn giao tiếp được
 	if ref.noise then
 		local pos = positionOf(node)
 		if pos then
@@ -254,6 +369,7 @@ local function completeNode(p: Player, node: Instance, force: boolean?)
 	if step.done >= step.need then
 		completeStep(run, ref.step, p)
 	end
+	writeRun(run)
 end
 
 -- Mất vật: người mang rời trận hoặc chết thì task lùi về bước lấy vật -----------
@@ -270,8 +386,11 @@ end
 local function resetStep(step: StepRun)
 	step.done = 0
 	step.complete = false
+	step.holders = {}
 	for _, node in step.nodes do
 		nodeRefs[node].done = false
+		node:SetAttribute("Done", false)
+		node:SetAttribute("TienDo", nil)
 	end
 end
 
@@ -294,9 +413,23 @@ local function rewind(run: TaskRun, from: number)
 		run.current = from
 	end
 	openSteps(run)
+	writeRun(run)
+end
+
+local function stepsOfAll(): { StepRun }
+	local list = {}
+	for _, run in runs do
+		for _, step in run.steps do
+			table.insert(list, step)
+		end
+	end
+	return list
 end
 
 local function dropItems(p: Player)
+	for _, step in stepsOfAll() do
+		step.holders[p] = nil
+	end
 	local items = carrying[p]
 	if items == nil then
 		return
@@ -304,7 +437,7 @@ local function dropItems(p: Player)
 	for item, taskId in items do
 		local run = runById[taskId]
 		takeItem(p, item)
-		if run and not run.done then
+		if run and not run.done and not someoneCarries(run, item, p) then
 			local at = pickupStepOf(run, item)
 			if at then
 				rewind(run, at)
@@ -318,36 +451,70 @@ end
 
 local function playerCount(): number
 	local count = #Services.NightDirector.Players()
-	if count == 0 then
+	if count == 0 and RunService:IsStudio() then
 		count = Config.Dev.Players -- Studio: server chạy trước khi người chơi vào, chưa có teleport data
 	end
-	return math.clamp(count, 1, 4)
+	return math.clamp(count, 1, #Config.Task.MinByNight[1])
 end
 
--- Số giây giữ E của một node: HoldGiay, NenGiay (canh nhịp), hoặc tạm cho mini game
-local function secondsOf(node: Instance): number
-	for _, name in { "HoldGiay", "NenGiay" } do
-		local value = node:GetAttribute(name)
-		if typeof(value) == "number" and value > 0 then
-			return value
-		end
-	end
+-- Giá trị trên node thắng giá trị mặc định của bước trong TaskDefs (Hold, Minigame, Rhythm, Noise)
+local function positiveAttribute(node: Instance, name: string): number?
+	local value = node:GetAttribute(name)
+	return if typeof(value) == "number" and value > 0 then value else nil
+end
+
+-- Loại mini game: Kieu trên node, không có thì Minigame của bước. Kieu khác MG… (Hold, CanhNhip) thì trả về nil
+local function minigameKind(node: Instance, stepDef: StepDef): string?
 	local kind = node:GetAttribute("Kieu")
-	if typeof(kind) == "string" and string.sub(kind, 1, 2) == "MG" then
+	local value = if typeof(kind) == "string" then kind else stepDef.Minigame
+	return if value and string.sub(value, 1, 2) == "MG" then value else nil
+end
+
+-- Số giây canh nhịp, nil nếu không phải bước canh nhịp
+local function rhythmSeconds(node: Instance, stepDef: StepDef): number?
+	if positiveAttribute(node, "HoldGiay") then
+		return nil
+	end
+	return positiveAttribute(node, "NenGiay") or stepDef.Rhythm
+end
+
+-- Số giây giữ E của một node: HoldGiay, canh nhịp, Hold của bước, hoặc tạm cho mini game
+local function secondsOf(node: Instance, stepDef: StepDef): number
+	local value = positiveAttribute(node, "HoldGiay") or rhythmSeconds(node, stepDef)
+	if value then
+		return value
+	end
+	if minigameKind(node, stepDef) then
 		return Config.Task.MinigamePlaceholderSeconds
 	end
-	return Config.Task.DefaultHoldSeconds
+	return stepDef.Hold or Config.Task.DefaultHoldSeconds
 end
 
-local function noiseOf(node: Instance): number?
-	local radius = node:GetAttribute("NoiseRadius")
-	if typeof(radius) == "number" and radius > 0 then
+local function stepDefOf(node: Instance): StepDef?
+	local ref = nodeRefs[node]
+	return if ref then ref.run.steps[ref.step].def else nil
+end
+
+-- Canh nhịp: tiến độ giữ được giữa các lần thả E
+local function isRhythm(node: Instance): boolean
+	local stepDef = stepDefOf(node)
+	return stepDef ~= nil and rhythmSeconds(node, stepDef) ~= nil
+end
+
+local function rhythmProgress(node: Instance): number
+	local value = node:GetAttribute("TienDo")
+	return if typeof(value) == "number" then math.clamp(value, 0, 100) else 0
+end
+
+local function noiseOf(node: Instance, stepDef: StepDef): number?
+	local radius = positiveAttribute(node, "NoiseRadius")
+	if radius then
 		return radius
 	end
-	return if node:GetAttribute("On") == true then Config.Noise.TaskStep else nil
+	return if node:GetAttribute("On") == true then Config.Noise.TaskStep else stepDef.Noise
 end
 
-local function buildRun(pick: TaskPicker.Pick): TaskRun?
+local function buildRun(pick: TaskPicker.Pick, order: number): TaskRun?
 	local group = pick.group
 	local def = Defs.Tasks[group.template] :: TaskTemplate
 	local key = if group.key then "Chia:" .. group.key else nil
@@ -357,10 +524,13 @@ local function buildRun(pick: TaskPicker.Pick): TaskRun?
 		template = group.template,
 		def = def,
 		building = group.building,
+		zone = group.zone,
 		steps = {},
 		current = 1,
 		done = false,
 		workers = {},
+		order = order,
+		state = nil,
 	}
 	for index, stepDef in def.Steps do
 		local nodes: { Instance } = {}
@@ -391,16 +561,43 @@ local function buildRun(pick: TaskPicker.Pick): TaskRun?
 			item = item,
 			needs = if stepDef.NeedsKey then key else nil,
 			complete = false,
+			holders = {},
 		})
 	end
 	for index, step in run.steps do
 		for _, node in step.nodes do
-			nodeRefs[node] = { run = run, step = index, done = false, seconds = secondsOf(node), noise = noiseOf(node) }
+			nodeRefs[node] = {
+				run = run,
+				step = index,
+				done = false,
+				seconds = secondsOf(node, step.def),
+				noise = noiseOf(node, step.def),
+			}
 			node:SetAttribute("TaskId", run.id)
 			node:SetAttribute("Active", true)
+			node:SetAttribute("Done", false)
 		end
 	end
 	return run
+end
+
+-- Task tối thiểu theo số người (Config.Task.MinByNight), không quá số task bốc được
+local function minFor(night: number, k: number): number
+	local byNight = Config.Task.MinByNight[night]
+	return math.min(Config.Dev.TasksMinOverride or (byNight and byNight[k]) or tasksTotal, tasksTotal)
+end
+
+-- Người vào hoặc rời trận: tính lại task tối thiểu. Thêm người không làm tăng mức khi đã có task xong,
+-- để không ai bị kẹt mốc đã đạt
+local function refreshMin()
+	local newMin = minFor(Services.NightDirector.Night(), playerCount())
+	if tasksDone > 0 and newMin > tasksMin then
+		return
+	end
+	if newMin ~= tasksMin then
+		tasksMin = newMin
+		writeProgress()
+	end
 end
 
 local function buildNight()
@@ -413,18 +610,24 @@ local function buildNight()
 			-- Xoá dấu của ván trước (TaskId, Active do server ghi lúc chạy)
 			node:SetAttribute("TaskId", nil)
 			node:SetAttribute("Active", nil)
+			node:SetAttribute("Done", nil)
+			node:SetAttribute("TienDo", nil)
 			table.insert(nodes, node)
 		end
 	end
 
-	seed = Config.Dev.TaskSeed or (os.time() + math.random(0, 9999))
-	local picks = TaskPicker.Pick(night, seed, nodes)
+	local choice = TaskPicker.Choose(night, Config.Dev.TaskSeed or (os.time() + math.random(0, 9999)), nodes)
+	seed = choice.seed
+	local picks = choice.picks
+	routeInfo = if choice.route and choice.base
+		then `, quãng đường {math.round(choice.route)}/{math.round(choice.base)} stud`
+		else ""
 	local limit = Config.Dev.TaskCount
-	for _, pick in picks do
+	for index, pick in picks do
 		if limit and #runs >= limit then
 			break
 		end
-		local run = buildRun(pick)
+		local run = buildRun(pick, index)
 		if run then
 			table.insert(runs, run)
 			runById[run.id] = run
@@ -432,12 +635,12 @@ local function buildNight()
 	end
 
 	tasksTotal = #runs
-	local byNight = Config.Task.MinByNight[night]
-	tasksMin = math.min(Config.Dev.TasksMinOverride or (byNight and byNight[k]) or tasksTotal, tasksTotal)
+	tasksMin = minFor(night, k)
 	tasksDone = 0
 	writeProgress()
 
 	for _, run in runs do
+		createState(run)
 		openSteps(run)
 	end
 
@@ -445,14 +648,20 @@ local function buildNight()
 	for _, run in runs do
 		table.insert(names, `{run.id}={run.group}`)
 	end
-	print(`[TaskService] Đêm {night}, {k} người, seed {seed}: {tasksTotal} task, tối thiểu {tasksMin}: {table.concat(names, ", ")}`)
-	Services.TelemetryService.Log("TaskPick", { night = night, seed = seed, players = k, tasks = table.concat(names, ",") })
+	print(`[TaskService] Đêm {night}, {k} người, seed {seed}{routeInfo}: {tasksTotal} task, tối thiểu {tasksMin}: {table.concat(names, ", ")}`)
+	Services.TelemetryService.Log("TaskPick", {
+		night = night,
+		seed = seed,
+		players = k,
+		route = choice.route,
+		tasks = table.concat(names, ","),
+	})
 end
 
 -- Lệnh debug --------------------------------------------------------------------
 
 local function printStatus()
-	print(`[TaskService] seed {seed} · xong {tasksDone}/{tasksTotal}, tối thiểu {tasksMin}`)
+	print(`[TaskService] seed {seed}{routeInfo} · xong {tasksDone}/{tasksTotal}, tối thiểu {tasksMin}`)
 	for _, run in runs do
 		local parts = {}
 		for index, step in run.steps do
@@ -480,38 +689,129 @@ local function findRun(name: string): TaskRun?
 	return nil
 end
 
-local function taskCommand(p: Player, action: string?, name: string?)
-	if action == "step" and name then
-		local run = findRun(name)
-		if run == nil or run.done then
-			error(`Không có task đang làm: {name}`)
-		end
-		local index: number? = if run.def.Kind == "Chain" then run.current else nil
-		if index == nil then
-			for i, step in run.steps do
-				if not step.complete then
-					index = i
-					break
-				end
-			end
-		end
-		local step = run.steps[index :: number]
-		for _, node in step.nodes do
-			if not step.complete and not nodeRefs[node].done then
-				if step.def.Type == "Deliver" and step.item and not hasItem(p, step.item) then
-					giveItem(p, step.item, run)
-				end
-				completeNode(p, node, true)
+-- Làm xong ngay bước đang mở (Riêng lẻ: bước đầu tiên chưa xong); người gõ lệnh được tính là người làm
+local function forceStep(p: Player, run: TaskRun)
+	local index: number? = if run.def.Kind == "Chain" then run.current else nil
+	if index == nil then
+		for i, step in run.steps do
+			if not step.complete then
+				index = i
+				break
 			end
 		end
 	end
+	local step = run.steps[index :: number]
+	for _, node in step.nodes do
+		if not step.complete and not nodeRefs[node].done then
+			if step.def.Type == "Deliver" and step.item and not hasItem(p, step.item) then
+				giveItem(p, step.item, run)
+			end
+			completeNode(p, node, true)
+		end
+	end
+end
+
+local function taskCommand(p: Player, action: string?, value: string?)
+	if (action == "step" or action == "done") and value then
+		local run = findRun(value)
+		if run == nil or run.done then
+			error(`Không có task đang làm: {value}`)
+		end
+		if action == "step" then
+			forceStep(p, run)
+		else
+			for _ = 1, #run.steps do
+				if run.done then
+					break
+				end
+				forceStep(p, run)
+			end
+		end
+	elseif action == "setdone" and value then
+		local count = tonumber(value)
+		if count == nil then
+			error("Cần một số: /debug task setdone <số>")
+		end
+		tasksDone = math.clamp(math.floor(count), 0, tasksTotal)
+		writeProgress()
+	elseif action ~= nil then
+		error("Dùng: /debug task [step|done <TaskId|Nhom>] [setdone <số>]")
+	end
 	printStatus()
+end
+
+-- Mini game: node có Kieu MG… thì InteractionService chờ client báo kết quả, sớm nhất sau MinSeconds giây
+local function minigameOf(_p: Player, node: Instance): (string?, number?, number?)
+	local settings = Config.Task.Minigame
+	if not settings.Enabled then
+		return nil, nil, nil
+	end
+	local stepDef = stepDefOf(node)
+	local kind = if stepDef then minigameKind(node, stepDef) else nil
+	if kind == nil then
+		return nil, nil, nil
+	end
+	local seconds = settings.MinSeconds[kind]
+	if seconds == nil then
+		return nil, nil, nil -- Hold, CanhNhip và mini game chưa khai báo: giữ E như thường
+	end
+	return kind, seconds, settings.MaxSeconds
+end
+
+-- Mini game đang chơi mà quái vào gần thì đóng; giữ E thường thì không
+local function shouldStop(p: Player, _node: Instance, minigame: string?): string?
+	if minigame == nil then
+		return nil
+	end
+	local character = p.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		return nil
+	end
+	local radius = Config.Task.Minigame.MonsterRadius
+	for _, monster in Services.MonsterAI.All() do
+		if monster:IsDescendantOf(workspace) and (monster:GetPivot().Position - root.Position).Magnitude <= radius then
+			return "monster"
+		end
+	end
+	return nil
+end
+
+-- Canh nhịp: thả E giữa chừng thì cộng phần đã giữ vào TienDo
+local function onCancel(p: Player, node: Instance, reason: string)
+	local started = rhythmStart[node]
+	if started == nil or started.player ~= p then
+		return
+	end
+	rhythmStart[node] = nil
+	if reason == "gone" then
+		return -- node bị đóng vì task lùi bước: TienDo đã được xoá, không ghi lại
+	end
+	local ref = nodeRefs[node]
+	if ref == nil or ref.done then
+		return
+	end
+	local held = workspace:GetServerTimeNow() - started.at
+	local gained = held / started.full * 100
+	-- Không cho tròn 100 khi chưa xong: phải giữ nốt để server gọi OnComplete
+	node:SetAttribute("TienDo", math.min(rhythmProgress(node) + gained, 99))
 end
 
 -- API công khai (docs/contracts.md) ----------------------------------------------
 
 function TaskService.Progress(): (number, number, number)
 	return tasksDone, tasksMin, tasksTotal -- đã xong, tối thiểu, tổng
+end
+
+export type ActiveTask = { taskId: string, building: string, zone: number, done: boolean }
+
+-- Task của ván: toà và khu, để ItemSpawn ưu tiên toà có task và quái tuần tra khu nhiều task
+function TaskService.Active(): { ActiveTask }
+	local list: { ActiveTask } = {}
+	for _, run in runs do
+		table.insert(list, { taskId = run.id, building = run.building, zone = run.zone, done = run.done })
+	end
+	return list
 end
 
 function TaskService.Init(services)
@@ -522,9 +822,22 @@ function TaskService.Start()
 	nightState = ReplicatedStorage:WaitForChild("NightState")
 
 	Services.InteractionService.Register(STEP_TAG, {
-		HoldSeconds = function(_p: Player, node: Instance): number
+		HoldSeconds = function(p: Player, node: Instance): number
 			local ref = nodeRefs[node]
-			return if ref then ref.seconds else 1
+			if ref == nil then
+				return Config.Task.DefaultHoldSeconds
+			end
+			if isRhythm(node) then
+				-- Thời gian thật = số giây gốc × hệ số role (InteractionService nhân); TienDo tính trên thời gian thật
+				local remaining = ref.seconds * (1 - rhythmProgress(node) / 100)
+				rhythmStart[node] = {
+					player = p,
+					at = workspace:GetServerTimeNow(),
+					full = ref.seconds * Services.RoleService.Stat(p, "TaskHoldTime"),
+				}
+				return remaining
+			end
+			return ref.seconds
 		end,
 		Text = function(node: Instance): string
 			local text = node:GetAttribute("ActionText")
@@ -535,12 +848,31 @@ function TaskService.Start()
 			return if ref then ref.run.steps[ref.step].def.Text else ""
 		end,
 		CanUse = canUse,
+		Minigame = minigameOf,
+		ShouldStop = shouldStop,
+		OnCancel = onCancel,
 		OnComplete = function(p: Player, node: Instance)
+			rhythmStart[node] = nil
 			completeNode(p, node)
+			local ref = nodeRefs[node]
+			if isRhythm(node) and ref and ref.done then
+				node:SetAttribute("TienDo", 100) -- completeNode có thể từ chối (mất chìa giữa chừng): khi đó giữ TienDo cũ
+			end
 		end,
 	})
 
-	Players.PlayerRemoving:Connect(dropItems)
+	Players.PlayerRemoving:Connect(function(p: Player)
+		dropItems(p)
+		carrying[p] = nil
+		task.defer(refreshMin) -- lúc này người rời vẫn còn trong danh sách Players
+	end)
+	Players.PlayerAdded:Connect(function(p: Player)
+		p:SetAttribute("TaskCarry", "")
+		refreshMin()
+	end)
+	for _, p in Players:GetPlayers() do
+		p:SetAttribute("TaskCarry", "")
+	end
 	Services.PlayerState.Changed:Connect(function(p: Player, _old: string, new: string)
 		if new == "Dead" then
 			dropItems(p)
