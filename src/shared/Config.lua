@@ -173,6 +173,7 @@ Config.Monster = {
 	SeeThroughTransparency = 0.5, -- mắt quái nhìn xuyên part có Transparency từ mức này (kính CuaSo = 0.55)
 
 	CatchRange = 3.5,          -- stud: cách người chơi bấy nhiêu thì tính là bắt
+	CatchScareSeconds = 3,     -- tạm: bị bắt thì đứng im, camera nhìn quái bấy nhiêu giây rồi mới phát Caught (sau này là animation hù)
 	ChaseRepathSeconds = 0.4,  -- lúc dí, tính lại đường tối đa mỗi bấy nhiêu giây
 	RepathMinMove = 2,         -- người chơi dịch ít hơn bấy nhiêu stud thì không tính lại đường
 }
