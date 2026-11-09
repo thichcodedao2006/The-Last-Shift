@@ -177,10 +177,6 @@ Config.Monster = {
 	RepathMinMove = 2,         -- người chơi dịch ít hơn bấy nhiêu stud thì không tính lại đường
 }
 
-Config.World = {
-	SafeCheckSeconds = 0.5,      -- tạm: nhịp WorldService kiểm tra ai đang đứng trong khu an toàn
-}
-
 Config.Lighting = {
 	FlickerStepSeconds = 0.08,    -- nhịp đổi sáng/tắt khi đèn chập chờn
 	FlickerOnChance = 0.6,        -- xác suất đèn sáng ở mỗi nhịp chập chờn
@@ -200,10 +196,6 @@ Config.Interaction = {
 	DefaultRange = 8, -- tạm: khoảng cách giữ E nếu spec không ghi MaxDistance
 	MinigameEarlySeconds = 0.25, -- mini game: chấp nhận kết quả đến sớm hơn mốc tối thiểu bấy nhiêu giây (lệch giờ mạng)
 	MinigameSendDelay = 0.1,     -- client tạm: gửi "Done" trễ hơn mốc tối thiểu bấy nhiêu giây
-}
-
-Config.World = {
-	SafeCheckSeconds = 0.25, -- tạm: chu kỳ ghi InSafeZone
 }
 
 Config.Door = {
