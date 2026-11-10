@@ -93,7 +93,7 @@ Config.Stamina = {
 	WalkSpeed = 12,
 	RunSpeed = 20,
 	CrouchSpeed = 8,              -- tạm
-	CrawlSpeed = 7,               -- nằm bò
+	CrawlSpeed = 4,               -- nằm bò
 	RunSeconds = 15,              -- chạy liên tục tối đa 15 giây
 	RefillSeconds = 9,            -- hồi từ 0 lên đầy mất 9 giây
 }

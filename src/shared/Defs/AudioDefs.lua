@@ -34,11 +34,45 @@ local Sounds: { [string]: Sound } = {
 	Guard_Chase = { Asset = "", Volume = 1, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 80 },
 	Guard_Alert = { Asset = "", Volume = 1, Group = "Monster", MinDistance = 5, MaxDistance = 80 }, -- vừa thấy người
 
-	-- Người chơi
-	Stinger_Chase = { Asset = "", Volume = 0.9, Group = "Music" }, -- 2D: mình vừa bị dí
+		-- Người chơi
+	-- 2D: mình vừa bị dí. File = Mot_GiatMinh trong kho âm thanh (stinger.mp3)
+	Stinger_Chase = { Asset = "rbxassetid://109559081037353", Volume = 0.9, Group = "Music" },
 
 	-- Giao diện
 	UI_Click = { Asset = "", Volume = 0.6, Group = "UI" },
+
+	-- Kho âm thanh (mã theo trang Kho Âm Thanh). Chưa gọi ở đâu thì chưa kêu.
+	-- Ưu tiên 1: âm nền (2D, lặp)
+	Nen_DemNgoaiTroi = { Asset = "rbxassetid://123522872269608", Volume = 0.5, Looping = true, Group = "Ambience" },
+	Nen_GioNhe = { Asset = "rbxassetid://75804528635937", Volume = 0.4, Looping = true, Group = "Ambience" },
+	Nen_PhongTrong = { Asset = "rbxassetid://131152196952540", Volume = 0.4, Looping = true, Group = "Ambience" },
+	Drone_KinhDi = { Asset = "", Volume = 0.3, Looping = true, Group = "Ambience" }, -- drone.mp3 chưa upload được
+
+	-- Ưu tiên 1: đồ vật (3D, lặp)
+	Vat_QuatTran = { Asset = "rbxassetid://138175101051373", Volume = 0.6, Looping = true, MinDistance = 4, MaxDistance = 30 },
+	Vat_DenOng = { Asset = "rbxassetid://103581463308525", Volume = 0.4, Looping = true, MinDistance = 2, MaxDistance = 15 },
+	Vat_LuaLo = { Asset = "rbxassetid://77097682387615", Volume = 0.7, Looping = true, MinDistance = 3, MaxDistance = 25 },
+	Vat_DienRe = { Asset = "rbxassetid://109031963015631", Volume = 0.5, Looping = true, MinDistance = 2, MaxDistance = 15 },
+	Vat_TiviNhieu = { Asset = "rbxassetid://89933708070291", Volume = 0.6, Looping = true, MinDistance = 3, MaxDistance = 30 },
+
+	-- Ưu tiên 2: một lần khi tương tác
+	Mot_CuaKeo = { Asset = "rbxassetid://84375407770645", Volume = 0.8, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 5, MaxDistance = 40 },
+	Mot_CuaSat = { Asset = "rbxassetid://92029466174014", Volume = 0.9, MinDistance = 5, MaxDistance = 50 },
+	Mot_CauDao = { Asset = "rbxassetid://138864028623497", Volume = 0.9, MinDistance = 3, MaxDistance = 30 },
+	Mot_TiaLua = { Asset = "rbxassetid://90508955104118", Volume = 0.9, MinDistance = 3, MaxDistance = 35 },
+	Mot_GiuE_Xong = { Asset = "rbxassetid://75491188043898", Volume = 0.7, Group = "UI" }, -- 2D
+	Mot_ThiTham = { Asset = "rbxassetid://132321938133219", Volume = 0.8, MinDistance = 3, MaxDistance = 25 },
+
+	-- Ưu tiên 3: bước chân (3D, một lần mỗi bước)
+	Buoc_Gach = { Asset = "rbxassetid://74248045236792", Volume = 0.5, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 3, MaxDistance = 30 },
+	Buoc_Co = { Asset = "rbxassetid://87957505329617", Volume = 0.5, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 3, MaxDistance = 25 },
+	Buoc_Go = { Asset = "rbxassetid://72457536117914", Volume = 0.5, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 3, MaxDistance = 30 },
+	Buoc_Sat = { Asset = "rbxassetid://113039594728428", Volume = 0.5, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 3, MaxDistance = 35 },
+
+	-- Ưu tiên 3: cơ thể và nhạc (2D)
+	Than_ThoGap = { Asset = "rbxassetid://137794937623196", Volume = 0.6, Looping = true },
+	Than_NhipTim = { Asset = "rbxassetid://83037903718293", Volume = 0.7, Looping = true }, -- chưa cấp quyền cho universe
+	Nhac_RuotDuoi = { Asset = "", Volume = 0.6, Looping = true, Group = "Music" }, -- chưa có file
 }
 
 local Monsters: { [string]: MonsterAudio } = {
@@ -56,6 +90,50 @@ local Monsters: { [string]: MonsterAudio } = {
 	},
 }
 
+-- Âm đồ vật (Controllers/Presentation/WorldAudio): tên Model/Part trong map → id âm lặp 3D.
+-- Ghi đè cho riêng một vật: Attribute AmThanh = "<id>" trên vật đó; AmThanh = "" để vật đó im.
+local Objects: { [string]: string } = {
+	QuatTran = "Vat_QuatTran",
+	QuatTranDon = "Vat_QuatTran",
+	DenOng = "Vat_DenOng",
+	LoPizza = "Vat_LuaLo",
+	HopCauChi = "Vat_DienRe",
+	TiVi = "Vat_TiviNhieu",
+	TV = "Vat_TiviNhieu",
+}
+
+-- Âm cửa theo Attribute Kieu của Model tag Door. Ghi đè: Attribute AmCua trên cánh hoặc Model cửa ("" = im).
+local Doors: { [string]: string } = {
+	Mo = "Mot_CuaKeo",
+	Keo = "Mot_CuaSat",
+}
+
+-- Âm nền 2D: Indoor khi camera trong khối tag Building, Outdoor khi ở ngoài, Always phát suốt
+local Ambience: { [string]: { string } } = {
+	Indoor = { "Nen_PhongTrong" },
+	Outdoor = { "Nen_DemNgoaiTroi", "Nen_GioNhe" },
+	Always = { "Drone_KinhDi" },
+}
+
+-- Bước chân theo tên Enum.Material của sàn; vật liệu không có trong bảng thì dùng Default
+local Footsteps: { [string]: string } = {
+	Default = "Buoc_Gach",
+	Grass = "Buoc_Co",
+	LeafyGrass = "Buoc_Co",
+	Ground = "Buoc_Co",
+	Mud = "Buoc_Co",
+	Sand = "Buoc_Co",
+	Wood = "Buoc_Go",
+	WoodPlanks = "Buoc_Go",
+	Metal = "Buoc_Sat",
+	DiamondPlate = "Buoc_Sat",
+	CorrodedMetal = "Buoc_Sat",
+	Foil = "Buoc_Sat",
+}
+
+-- Âm lượng mặc định của từng nhóm (0–1). Master nhân với mọi nhóm.
+
+
 -- Âm lượng mặc định của từng nhóm (0–1). Master nhân với mọi nhóm.
 local GroupVolumes: { [string]: number } = {
 	Master = 1,
@@ -70,4 +148,8 @@ return DeepFreeze({
 	Sounds = Sounds,
 	Monsters = Monsters,
 	GroupVolumes = GroupVolumes,
+	Objects = Objects,
+	Doors = Doors,
+	Ambience = Ambience,
+	Footsteps = Footsteps,
 })

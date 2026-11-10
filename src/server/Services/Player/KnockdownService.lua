@@ -1,31 +1,276 @@
 --!strict
--- Hiện là stub. Chỉ sử dụng để các Service khác gọi mà không báo lỗi, chưa có thân hàm
--- Service này dùng để kiểm soát các luật khi một người chơi bị Knock down (nằm, 30s tự hồi lại, ...)
+-- Luật nằm bò sau khi bị quái bắt:
+--   - MonsterAI.Caught → PlayerState "Downed". Mọi đường vào Downed (kể cả /debug state Downed)
+--     đều đi qua PlayerState.Changed nên cùng một luồng: ghi DownedUntil, gắn tag Revivable lên character.
+--   - Lúc nằm: trừ sanity theo thời gian đã nằm, tổng SanityLossByNight[đêm] sau DownedSeconds
+--     (tính từ thời gian đã nằm chứ không cộng dồn dt, nên hết 30 giây Đêm 1 mất đúng 30).
+--     Sanity về 0 thì SanityService chuyển Dead; service này chỉ dọn dẹp.
+--   - Hết DownedSeconds tự đứng dậy (how = "auto"); đồng đội giữ E 3 giây để cứu (how = "hold").
+--     Cả hai đều được miễn nhiễm ImmuneSeconds (MonsterAI.catchable đọc IsImmune).
+--   - Thời gian cứu luôn đúng ReviveHoldSeconds: InteractionService nhân với TaskHoldTime của role,
+--     nên HoldSeconds chia ngược lại hệ số đó.
+--   Di chuyển bò do MovementService tự bật theo State; ra khỏi chỗ trốn do HidingService tự lo.
+-- Lệnh debug: /debug down [tên] · /debug revive [tên] · /debug knock
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
+
+-- Gắn lên character của người đang nằm; InteractionService biến nó thành vật "Cứu"
+local REVIVE_TAG = "Revivable"
 
 local KnockdownService = {}
 
 KnockdownService.Downed = Signal.new() :: Signal.Signal<Player>
-KnockdownService.Revived = Signal.new() :: Signal.Signal<Player, Player?, string> 
+-- p, người cứu (nil nếu tự đứng dậy), cách: "hold" | "auto" | "respawn" | "debug"
+KnockdownService.Revived = Signal.new() :: Signal.Signal<Player, Player?, string>
 
-function KnockdownService.Revive(p: Player, by: Player?, how: string) end
+type Down = {
+	character: Model?, -- character đang mang tag Revivable
+	since: number,     -- giờ server lúc bắt đầu nằm
+	untilTime: number, -- giờ server tự đứng dậy (= Attribute DownedUntil)
+	total: number,     -- tổng sanity phải mất nếu nằm hết giờ
+	lost: number,      -- đã trừ bao nhiêu
+}
 
-function KnockdownService.IsImmune(p: Player): boolean
-	return false
+local services: { [string]: any } = {}
+local downs: { [Player]: Down } = {}
+local immuneUntil: { [Player]: number } = {}
+
+local function now(): number
+	return workspace:GetServerTimeNow()
 end
 
--- Tạm (D1.9): nghe MonsterAI.Caught để kiểm tra quái bắt đúng người. Thân hàm Knockdown làm sau.
-local services: { [string]: any } = {}
+local function nightIndex(): number
+	local director = services.NightDirector
+	local night = if director then director.Night() else nil
+	return if typeof(night) == "number" and night >= 1 then night else 1
+end
+
+local function lossForNight(night: number): number
+	local list = Config.Knockdown.SanityLossByNight
+	return list[math.clamp(night, 1, #list)]
+end
+
+local function ownerOf(target: Instance): Player?
+	return Players:GetPlayerFromCharacter(target)
+end
+
+-- Bỏ người khỏi danh sách nằm: xóa DownedUntil, gỡ tag (InteractionService hủy người đang cứu, frame sau "gone")
+local function clear(p: Player)
+	local down = downs[p]
+	downs[p] = nil
+	p:SetAttribute("DownedUntil", nil)
+	if down and down.character then
+		CollectionService:RemoveTag(down.character, REVIVE_TAG)
+	end
+end
+
+-- State vừa thành Downed (bị bắt, hoặc lệnh debug)
+local function startDown(p: Player)
+	if downs[p] then
+		return
+	end
+	local t = now()
+	local character = p.Character
+	local night = nightIndex()
+	local down: Down = {
+		character = character,
+		since = t,
+		untilTime = t + Config.Knockdown.DownedSeconds,
+		total = lossForNight(night),
+		lost = 0,
+	}
+	downs[p] = down
+	immuneUntil[p] = nil
+	p:SetAttribute("DownedUntil", down.untilTime)
+	if character then
+		CollectionService:AddTag(character, REVIVE_TAG)
+	end
+	services.TelemetryService.Log("Downed", { player = p.UserId, night = night })
+	print(`[Knockdown] {p.Name} nằm bò {Config.Knockdown.DownedSeconds}s, sẽ mất {down.total} sanity (đêm {night})`)
+	KnockdownService.Downed:Fire(p)
+end
+
+-- API
+
+-- Đỡ người đang nằm dậy. Chỉ có tác dụng khi State đang là Downed.
+function KnockdownService.Revive(p: Player, by: Player?, how: string)
+	if services.PlayerState.Get(p) ~= "Downed" then
+		return
+	end
+	local down = downs[p]
+	local lost = if down then down.lost else 0
+	if not services.PlayerState.Request(p, "Alive", `revive:{how}`) then
+		return
+	end
+	clear(p) -- listener PlayerState.Changed đã dọn thì dòng này không làm gì
+	immuneUntil[p] = now() + Config.Knockdown.ImmuneSeconds
+	services.TelemetryService.Log("Revived", {
+		player = p.UserId,
+		by = if by then by.UserId else nil,
+		how = how,
+		sanityLost = lost,
+	})
+	print(`[Knockdown] {p.Name} đứng dậy ({how}{if by then ", " .. by.Name .. " cứu" else ""}), mất {lost} sanity`)
+	KnockdownService.Revived:Fire(p, by, how)
+end
+
+function KnockdownService.IsImmune(p: Player): boolean
+	local untilTime = immuneUntil[p]
+	return untilTime ~= nil and now() < untilTime
+end
+
+-- Mỗi frame: trừ sanity theo thời gian đã nằm, hết giờ thì tự đứng dậy
+
+local function update()
+	local t = now()
+	local seconds = Config.Knockdown.DownedSeconds
+	for p, down in downs do
+		local elapsed = math.min(t - down.since, seconds)
+		local due = math.floor(elapsed / seconds * down.total + 1e-6)
+		if due > down.lost then
+			local delta = due - down.lost
+			down.lost = due
+			services.SanityService.Change(p, -delta, "downed")
+			if downs[p] ~= down then
+				continue -- sanity về 0: đã chuyển Dead và được dọn
+			end
+		end
+		if t >= down.untilTime then
+			KnockdownService.Revive(p, nil, "auto")
+		end
+	end
+end
+
+-- Lệnh debug
+
+local function findPlayer(caller: Player, name: string?): Player?
+	if name == nil then
+		return caller
+	end
+	for _, p in Players:GetPlayers() do
+		if string.lower(p.Name):find(string.lower(name), 1, true) then
+			return p
+		end
+	end
+	return nil
+end
+
+local function registerDebug()
+	services.DebugService.Register("down", function(caller: Player, who: string?)
+		local target = findPlayer(caller, who)
+		if target == nil then
+			print("[Debug] /debug down [tên người chơi]")
+			return
+		end
+		local ok = services.PlayerState.Request(target, "Downed", "debug")
+		print(`[Debug] Hạ {target.Name}: {if ok then "được" else "bị từ chối"} (State {services.PlayerState.Get(target)})`)
+	end)
+
+	services.DebugService.Register("revive", function(caller: Player, who: string?)
+		local target = findPlayer(caller, who)
+		if target == nil then
+			print("[Debug] /debug revive [tên người chơi]")
+			return
+		end
+		KnockdownService.Revive(target, nil, "debug")
+	end)
+
+	services.DebugService.Register("knock", function(_caller: Player)
+		local t = now()
+		local any = false
+		for p, down in downs do
+			any = true
+			print(
+				`[Debug] {p.Name}: nằm, còn {string.format("%.1f", down.untilTime - t)}s`
+					.. ` · đã mất {down.lost}/{down.total} sanity · cứu được: {down.character ~= nil}`
+			)
+		end
+		for p, untilTime in immuneUntil do
+			if t < untilTime then
+				any = true
+				print(`[Debug] {p.Name}: miễn nhiễm còn {string.format("%.1f", untilTime - t)}s`)
+			end
+		end
+		if not any then
+			print("[Debug] Không ai đang nằm hay miễn nhiễm")
+		end
+	end)
+end
+
+-- Vòng đời
+
+local function watchPlayer(p: Player)
+	p.CharacterRemoving:Connect(function(character)
+		local down = downs[p]
+		if down and down.character == character then
+			CollectionService:RemoveTag(character, REVIVE_TAG)
+			down.character = nil
+		end
+	end)
+	-- Character mới trong lúc vẫn Downed (reset, rơi khỏi map): đỡ dậy luôn, không để kẹt State
+	p.CharacterAdded:Connect(function()
+		if downs[p] then
+			KnockdownService.Revive(p, nil, "respawn")
+		end
+	end)
+end
 
 function KnockdownService.Init(s: { [string]: any })
 	services = s
 end
 
 function KnockdownService.Start()
+	services.InteractionService.Register(REVIVE_TAG, {
+		-- InteractionService nhân với TaskHoldTime của role; chia ngược để cứu luôn đúng ReviveHoldSeconds
+		HoldSeconds = function(p: Player, _target: Instance): number
+			local factor = services.RoleService.Stat(p, "TaskHoldTime")
+			local scale = if typeof(factor) == "number" and factor > 0 then factor else 1
+			return Config.Knockdown.ReviveHoldSeconds / scale
+		end,
+		States = { "Alive" },
+		Text = "Cứu",
+		CanUse = function(p: Player, target: Instance): boolean
+			local owner = ownerOf(target)
+			return owner ~= nil and owner ~= p and downs[owner] ~= nil
+		end,
+		OnComplete = function(p: Player, target: Instance)
+			local owner = ownerOf(target)
+			if owner and owner ~= p then
+				KnockdownService.Revive(owner, p, "hold")
+			end
+		end,
+	})
+
 	services.MonsterAI.Caught:Connect(function(monster: Model, p: Player)
-		print(`[Knockdown] nhận Caught: {monster.Name} bắt {p.Name}`)
+		if not services.PlayerState.Request(p, "Downed", `caught:{monster.Name}`) then
+			print(`[Knockdown] {monster.Name} bắt {p.Name} nhưng không hạ được (State {services.PlayerState.Get(p)})`)
+		end
 	end)
+
+	services.PlayerState.Changed:Connect(function(p: Player, old: string, new: string)
+		if new == "Downed" then
+			startDown(p)
+		elseif old == "Downed" then
+			clear(p) -- đứng dậy, hoặc chết vì hết sanity lúc nằm
+		end
+	end)
+
+	for _, p in Players:GetPlayers() do
+		watchPlayer(p)
+	end
+	Players.PlayerAdded:Connect(watchPlayer)
+	Players.PlayerRemoving:Connect(function(p: Player)
+		clear(p)
+		immuneUntil[p] = nil
+	end)
+
+	registerDebug()
+	RunService.Heartbeat:Connect(update)
 end
 
 return KnockdownService
