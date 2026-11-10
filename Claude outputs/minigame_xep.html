@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xếp · Cất hồ sơ</title>
+<style>
+  :root {
+    --bg: #0d0f12;
+    --panel: rgba(30, 27, 26, 0.92);
+    --line: rgba(255, 255, 255, 0.14);
+    --text: #f1f1ee;
+    --muted: rgba(241, 241, 238, 0.6);
+    --amber: #ffaa28;
+    --green: #3fcf5a;
+    --red: #ff4a3a;
+    --mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); overflow: hidden; }
+  .scene { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 30%, rgba(170, 200, 210, 0.06), transparent 55%), linear-gradient(180deg, #14181b 0%, #0b0d0f 100%); }
+  .hint-top { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--muted); text-align: center; width: 100%; padding: 0 16px; }
+
+  .mg { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 500px; transition: opacity .25s; }
+  .mg.hidden { opacity: 0; pointer-events: none; }
+  .card {
+    position: relative; border-radius: 12px; padding: 10px 14px 12px; border: 1px solid var(--line);
+    background: radial-gradient(ellipse at 85% 80%, rgba(110, 60, 35, 0.35), transparent 45%), radial-gradient(ellipse at 15% 20%, rgba(255,255,255,0.04), transparent 40%), var(--panel);
+    box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  .card.alert { animation: alertBorder .25s 4; }
+  .doing { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .doing .where { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .doing .exit { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; flex: none; }
+  .key { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 5px; border: 1.5px solid rgba(255,255,255,.5); border-radius: 4px; font-size: 11px; font-weight: 700; background: rgba(0,0,0,.4); }
+
+  /* khu chơi 440×360: kệ ở trên (0–240), thùng ở dưới (250–360) */
+  .stage { position: relative; width: 440px; height: 362px; margin: 8px auto 0; user-select: none; touch-action: none; }
+  .shelf { position: absolute; left: 0; top: 0; width: 440px; height: 240px; }
+  .shelf svg { position: absolute; inset: 0; }
+  .slot { position: absolute; width: 80px; cursor: pointer; }
+  .slot.hot { background: rgba(255, 170, 40, .10); }
+  .tag { position: absolute; width: 48px; height: 16px; border-radius: 2px; background: #ece6d4; color: #2b2b2b; font-size: 10px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 1px 2px rgba(0,0,0,.5); transition: box-shadow .2s, outline-color .2s; outline: 2px solid transparent; outline-offset: 1px; }
+  .tag.bad { outline-color: var(--red); }
+  .tag.good { outline-color: var(--green); }
+
+  .crate { position: absolute; left: 0; top: 300px; width: 440px; height: 60px; border-radius: 4px; pointer-events: none; z-index: 30;
+    background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(0,0,0,.25)), #b48a5a; box-shadow: inset 0 5px 0 #c49b6a, 0 -2px 0 rgba(0,0,0,.25); }
+  .crate::before { content: "HỒ SƠ – LƯU"; position: absolute; left: 18px; top: 18px; font-family: "Segoe Print", "Comic Sans MS", cursive; font-size: 17px; color: rgba(43,43,43,.75); transform: rotate(-2deg); }
+  .crate::after { content: ""; position: absolute; left: 190px; top: 8px; width: 100px; height: 14px; background: rgba(217,182,106,.5); }
+
+  .folder { position: absolute; width: 36px; height: 88px; border-radius: 2px; cursor: grab; z-index: 20;
+    box-shadow: inset -4px 0 4px rgba(0,0,0,.25), inset 3px 0 2px rgba(255,255,255,.25), 2px 2px 3px rgba(0,0,0,.45);
+    transition: left .22s ease, top .22s ease, transform .15s; }
+  .folder .lbl { position: absolute; left: 4px; top: 11px; width: 28px; height: 20px; background: #ece6d4; color: #2b2b2b; font-size: 9px; font-weight: 700; display: grid; place-items: center; border-radius: 1px; }
+  .folder .hole { position: absolute; left: 12px; top: 67px; width: 11px; height: 11px; border-radius: 50%; background: #2a2a2a; box-shadow: 0 0 0 1.5px rgba(255,255,255,.35); }
+  .folder.old { cursor: default; filter: saturate(.2) brightness(.6); }
+  .folder.old::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(220,220,210,.35), transparent 30%); border-radius: 2px; }
+  .folder.sel { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .folder.drag { transition: none; cursor: grabbing; z-index: 50; transform: rotate(-4deg) scale(1.05); }
+  .folder.placed { cursor: default; }
+  .dust { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(rgba(240,238,228,.7), transparent 70%); pointer-events: none; z-index: 40; animation: puff .8s ease-out forwards; }
+
+  .foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+  .foot .dots { margin-left: auto; display: flex; gap: 6px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.4); }
+  .dot.on { background: var(--green); border-color: var(--green); }
+
+  .toast { position: fixed; left: 50%; top: calc(50% - 280px); transform: translateX(-50%); font-size: 18px; font-weight: 700; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .3s; pointer-events: none; text-align: center; width: 100%; padding: 0 16px; }
+  .toast.show { opacity: 1; }
+
+  .dev { position: fixed; left: 16px; top: 44px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; z-index: 60; }
+  .dev .grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .dev button, .dev select { font: inherit; font-size: 12px; color: var(--text); background: #1b1e23; border: 1px solid #2c3036; border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+  .dev .lbl, .dev .stat { color: var(--muted); }
+
+  @keyframes puff { from { opacity: 1; transform: translate(0,0) scale(1); } to { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(2.2); } }
+  @keyframes alertBorder { 0%,100% { border-color: var(--line); } 50% { border-color: var(--red); box-shadow: 0 0 22px rgba(255,74,58,.5); } }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 30% { transform: translateX(-3px); } 70% { transform: translateX(3px); } }
+  .tag.bad { animation: shake .25s; }
+  @media (max-width: 560px), (max-height: 640px) { .mg { transform: translate(-50%, -50%) scale(.72); } .dev { top: 64px; } }
+</style>
+</head>
+<body>
+<div class="scene"></div>
+<div class="hint-top">Bản thử MG7 Xếp · kéo bìa từ thùng lên ngăn có nhãn trùng (hoặc bấm bìa rồi bấm ngăn) · <span class="key">Q</span> / W A S D thoát · <span class="key">E</span> mở lại</div>
+
+<div class="dev">
+  <div class="grp">
+    <button id="btnOpen">E · Mở</button>
+    <button id="btnMonster">Quái tới gần</button>
+    <button id="btnReset">Kệ mới</button>
+  </div>
+  <div class="grp">
+    <span class="lbl">Số bìa phải xếp</span>
+    <select id="selCount"><option>4</option><option selected>6</option><option>8</option></select>
+    <span class="lbl">Nhãn</span>
+    <select id="selMode"><option value="year" selected>năm (theo thứ tự)</option><option value="code">mã ngẫu nhiên</option></select>
+  </div>
+  <div class="stat" id="stat">—</div>
+</div>
+
+<div class="mg" id="mg">
+  <div class="card" id="card">
+    <div class="doing">
+      <b>Cất hồ sơ</b><span class="where">· Văn phòng GV 07 — kệ lưu trữ</span>
+      <span class="exit" id="btnExit"><span class="key">Q</span> Thoát</span>
+    </div>
+    <div class="stage" id="stage">
+      <div class="shelf" id="shelf">
+        <svg width="440" height="240" viewBox="0 0 440 240">
+          <defs>
+            <filter id="nz"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .25 0"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+            <linearGradient id="backShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".45"/><stop offset=".25" stop-color="#000" stop-opacity="0"/></linearGradient>
+          </defs>
+          <rect x="20" y="16" width="400" height="204" fill="#2a2e2b"/>
+          <rect x="20" y="16" width="400" height="204" fill="#000" filter="url(#nz)"/>
+          <rect x="20" y="16" width="400" height="96" fill="url(#backShade)"/><rect x="20" y="124" width="400" height="96" fill="url(#backShade)"/>
+          <g fill="#fff" opacity=".05"><rect x="70" y="16" width="3" height="80"/><rect x="190" y="124" width="4" height="60"/><rect x="330" y="16" width="2" height="96"/><rect x="390" y="124" width="3" height="90"/></g>
+          <rect x="0" y="0" width="440" height="16" fill="#5e6a62"/><rect x="0" y="14" width="440" height="2" fill="#000" opacity=".3"/>
+          <rect x="0" y="0" width="20" height="240" fill="#5e6a62"/><rect x="420" y="0" width="20" height="240" fill="#5e6a62"/>
+          <g fill="#1c1f1d"><rect x="8" y="30" width="4" height="8"/><rect x="8" y="62" width="4" height="8"/><rect x="8" y="94" width="4" height="8"/><rect x="8" y="138" width="4" height="8"/><rect x="8" y="170" width="4" height="8"/><rect x="8" y="202" width="4" height="8"/>
+            <rect x="428" y="30" width="4" height="8"/><rect x="428" y="62" width="4" height="8"/><rect x="428" y="94" width="4" height="8"/><rect x="428" y="138" width="4" height="8"/><rect x="428" y="170" width="4" height="8"/><rect x="428" y="202" width="4" height="8"/></g>
+          <rect x="0" y="112" width="440" height="12" fill="#5e6a62"/><rect x="0" y="112" width="440" height="1" fill="#fff" opacity=".25"/>
+          <rect x="0" y="220" width="440" height="20" fill="#5e6a62"/><rect x="0" y="220" width="440" height="1" fill="#fff" opacity=".25"/>
+          <g fill="#8a9089"><path d="M22 116 l6 -2 l3 4 l-5 3z"/><path d="M300 228 l8 -1 l2 5 l-7 2z"/><path d="M425 60 l4 2 l-1 6 l-3 -2z"/></g>
+          <ellipse cx="410" cy="232" rx="20" ry="6" fill="#7a3e1c" opacity=".4"/>
+        </svg>
+      </div>
+      <div class="crate"></div>
+    </div>
+    <div class="foot">
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11V5.5a1.5 1.5 0 0 1 3 0V10m0-1.5a1.5 1.5 0 0 1 3 0V10m0-.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a5 5 0 0 1-4.2-2.3L3.5 14a1.5 1.5 0 0 1 2.5-1.6L7 14"/></svg>
+      <span id="footText">Xếp đúng năm</span>
+      <div class="dots" id="dots"></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const SLOTS = 10, COLS = 5, CENTERS = [60, 140, 220, 300, 380];
+  const TIER = [{ top: 16, floor: 112, tag: 114 }, { top: 124, floor: 220, tag: 222 }];
+  const CRATE_FLOOR = 330, LOCK = 0.4;
+  const COLORS = ["#2f6db3", "#c0392b", "#2e8b57", "#d4a017", "#7d3c98", "#16a085", "#d35400", "#34495e"];
+
+  const $ = id => document.getElementById(id);
+  const stage = $("stage");
+  const cfg = { count: 6, mode: "year" };
+
+  let open = true, finishing = false, lockUntil = 0, startT = 0;
+  let slots = [], folders = [], selected = null, drag = null;
+
+  const slotPos = i => { const t = TIER[Math.floor(i / COLS)]; return { cx: CENTERS[i % COLS], floor: t.floor, top: t.top, tagY: t.tag }; };
+  const crateHome = (k, n) => ({ x: 220 - (n - 1) * 32 + k * 64 - 18, y: CRATE_FLOOR - 88 });
+  function toast(msg, color) { const t = $("toast"); t.textContent = msg; t.style.color = color || "#fff"; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1600); }
+
+  function makeLabels() {
+    if (cfg.mode === "year") {
+      const base = 2010 + Math.floor(Math.random() * 6);
+      return Array.from({ length: SLOTS }, (_, i) => String(base + i));
+    }
+    const used = new Set(), out = [];
+    while (out.length < SLOTS) { const c = "HS-" + String(100 + Math.floor(Math.random() * 900)); if (!used.has(c)) { used.add(c); out.push(c); } }
+    return out;
+  }
+
+  function newShelf() {
+    stage.querySelectorAll(".folder, .tag, .slot").forEach(e => e.remove());
+    const labels = makeLabels();
+    const empty = new Set();
+    while (empty.size < cfg.count) empty.add(Math.floor(Math.random() * SLOTS));
+    slots = labels.map((label, i) => ({ label, filled: !empty.has(i), el: null, tag: null }));
+    folders = [];
+    selected = null; finishing = false; startT = 0;
+    // ngăn: vùng bấm + nhãn
+    slots.forEach((s, i) => {
+      const p = slotPos(i);
+      const z = document.createElement("div"); z.className = "slot";
+      z.style.left = (p.cx - 40) + "px"; z.style.top = p.top + "px"; z.style.height = (p.floor - p.top + 12) + "px";
+      z.addEventListener("pointerdown", e => { if (selected && !drag) { e.stopPropagation(); attempt(selected, i); } });
+      stage.appendChild(z); s.el = z;
+      const tg = document.createElement("div"); tg.className = "tag"; tg.textContent = s.label;
+      tg.style.left = (p.cx - 24) + "px"; tg.style.top = p.tagY + "px"; tg.style.zIndex = 25;
+      stage.appendChild(tg); s.tag = tg;
+      if (s.filled) placeFolder(makeFolder(s.label, "#8a8a84", true), i, false);
+    });
+    // bìa trong thùng, xáo thứ tự
+    const todo = [...empty].map(i => slots[i].label).sort(() => Math.random() - .5);
+    todo.forEach((label, k) => {
+      const f = makeFolder(label, COLORS[k % COLORS.length], false);
+      f.home = crateHome(k, todo.length); moveTo(f, f.home.x, f.home.y);
+    });
+    renderDots(); $("stat").textContent = "—";
+  }
+
+  function makeFolder(label, color, old) {
+    const el = document.createElement("div"); el.className = "folder" + (old ? " old" : "");
+    el.style.background = color;
+    el.innerHTML = `<div class="lbl">${label}</div><div class="hole"></div>`;
+    stage.appendChild(el);
+    const f = { el, label, placed: old, home: null };
+    if (!old) {
+      folders.push(f);
+      el.addEventListener("pointerdown", e => startDrag(e, f));
+    }
+    return f;
+  }
+  function moveTo(f, x, y) { f.el.style.left = x + "px"; f.el.style.top = y + "px"; }
+  function placeFolder(f, i, animate) {
+    const p = slotPos(i);
+    f.placed = true; f.el.classList.add("placed"); f.el.classList.remove("sel");
+    if (!animate) f.el.style.transition = "none";
+    moveTo(f, p.cx - 18, p.floor - 88);
+    if (!animate) requestAnimationFrame(() => f.el.style.transition = "");
+    f.el.style.zIndex = 10;
+  }
+  function renderDots() {
+    const n = folders.filter(f => f.placed).length;
+    $("dots").innerHTML = folders.map((_, i) => `<div class="dot${i < n ? " on" : ""}"></div>`).join("");
+    $("footText").textContent = cfg.mode === "year" ? "Xếp đúng năm" : "Xếp đúng mã";
+  }
+  function puff(x, y) {
+    for (let i = 0; i < 7; i++) {
+      const d = document.createElement("div"); d.className = "dust";
+      d.style.left = (x - 5 + (Math.random() - .5) * 30) + "px"; d.style.top = (y - 5) + "px";
+      d.style.setProperty("--dx", ((Math.random() - .5) * 40) + "px"); d.style.setProperty("--dy", (-10 - Math.random() * 22) + "px");
+      stage.appendChild(d); setTimeout(() => d.remove(), 850);
+    }
+  }
+
+  function attempt(f, i) {
+    const now = performance.now() / 1000;
+    if (finishing || now < lockUntil || f.placed || slots[i].filled) return;
+    if (!startT) startT = performance.now();
+    const s = slots[i];
+    if (s.label === f.label) {
+      s.filled = true; selected = null;
+      placeFolder(f, i, true);
+      const p = slotPos(i); puff(p.cx, p.floor);
+      s.tag.classList.remove("good"); void s.tag.offsetWidth; s.tag.classList.add("good"); setTimeout(() => s.tag.classList.remove("good"), 500);
+      renderDots();
+      if (folders.every(x => x.placed)) finish();
+    } else {
+      lockUntil = now + LOCK;
+      s.tag.classList.remove("bad"); void s.tag.offsetWidth; s.tag.classList.add("bad"); setTimeout(() => s.tag.classList.remove("bad"), 450);
+      f.el.classList.remove("sel"); selected = null;
+      moveTo(f, f.home.x, f.home.y);
+    }
+  }
+
+  function local(e) { const r = stage.getBoundingClientRect(), k = r.width / 440; return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }; }
+  function slotAt(pt) {
+    for (let i = 0; i < SLOTS; i++) { const p = slotPos(i); if (pt.x >= p.cx - 40 && pt.x <= p.cx + 40 && pt.y >= p.top && pt.y <= p.floor + 14) return i; }
+    return -1;
+  }
+  function startDrag(e, f) {
+    if (!open || finishing || f.placed) return;
+    e.preventDefault();
+    if (!startT) startT = performance.now();
+    const pt = local(e);
+    drag = { f, start: pt, moved: false, ox: pt.x - parseFloat(f.el.style.left), oy: pt.y - parseFloat(f.el.style.top) };
+    stage.setPointerCapture(e.pointerId);
+  }
+  stage.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const pt = local(e);
+    if (!drag.moved && Math.hypot(pt.x - drag.start.x, pt.y - drag.start.y) > 6) { drag.moved = true; drag.f.el.classList.add("drag"); }
+    if (drag.moved) {
+      moveTo(drag.f, pt.x - drag.ox, pt.y - drag.oy);
+      const i = slotAt(pt); slots.forEach((s, j) => s.el.classList.toggle("hot", j === i && !s.filled));
+    }
+  });
+  stage.addEventListener("pointerup", e => {
+    if (!drag) return;
+    const d = drag; drag = null; d.f.el.classList.remove("drag");
+    slots.forEach(s => s.el.classList.remove("hot"));
+    if (!d.moved) {
+      // bấm: chọn bìa, bấm ngăn sau
+      folders.forEach(x => x.el.classList.remove("sel"));
+      selected = selected === d.f ? null : d.f;
+      if (selected) selected.el.classList.add("sel");
+      return;
+    }
+    const i = slotAt(local(e));
+    if (i >= 0) attempt(d.f, i); else moveTo(d.f, d.f.home.x, d.f.home.y);
+    if (!d.f.placed) moveTo(d.f, d.f.home.x, d.f.home.y);
+  });
+
+  function finish() {
+    finishing = true;
+    const secs = startT ? ((performance.now() - startT) / 1000).toFixed(1) : "0";
+    $("stat").textContent = `Xếp xong ${folders.length} bìa sau ${secs} s`;
+    setTimeout(() => toast("Đã xếp xong hồ sơ", "#9dffb4"), 300);
+    setTimeout(() => close(), 1400);
+  }
+  function openGame() { if (open) return; open = true; if (finishing) newShelf(); $("mg").classList.remove("hidden"); }
+  function close(msg, color) {
+    if (!open) return;
+    open = false; $("mg").classList.add("hidden");
+    if (drag) { moveTo(drag.f, drag.f.home.x, drag.f.home.y); drag.f.el.classList.remove("drag"); drag = null; }
+    if (msg) toast(msg, color);
+  }
+
+  $("btnExit").onclick = () => close("Đã thoát · bìa đã xếp vẫn giữ", "var(--muted)");
+  $("btnOpen").onclick = openGame;
+  $("btnReset").onclick = () => { newShelf(); open = false; openGame(); };
+  $("btnMonster").onclick = () => {
+    if (!open || finishing) return;
+    const c = $("card"); c.classList.remove("alert"); void c.offsetWidth; c.classList.add("alert");
+    toast("Có gì đó đang tới…", "#ff8a7a");
+    setTimeout(() => close("Bị gián đoạn · bìa đã xếp vẫn giữ", "#ff8a7a"), 1000);
+  };
+  $("selCount").onchange = e => { cfg.count = +e.target.value; newShelf(); };
+  $("selMode").onchange = e => { cfg.mode = e.target.value; newShelf(); };
+  document.addEventListener("keydown", e => {
+    if (e.repeat || e.target.tagName === "SELECT") return;
+    if (e.code === "KeyQ" || ["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code)) close("Đã thoát · bìa đã xếp vẫn giữ", "var(--muted)");
+    else if (e.code === "KeyE") openGame();
+  });
+  newShelf();
+  window.__mg = { get folders() { return folders; }, get slots() { return slots; }, slotPos };
+})();
+</script>
+</body>
+</html>

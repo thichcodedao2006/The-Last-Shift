@@ -21,6 +21,8 @@ export type Action =
 	| "PagePrev"
 	| "PageNext"
 	| "NotebookClose"
+	| "MinigameHit"
+	| "MinigameExit"
 
 -- Binding phím bấm, hiện chỉ tập trung vào phần điều khiển trên pc
 local BINDINGS: { [Action]: { Enum.KeyCode } } = {
@@ -32,7 +34,9 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	Item1 = { Enum.KeyCode.One },
 	Item2 = { Enum.KeyCode.Two },
 	Drop = { Enum.KeyCode.G },
-	TaskList = {Enum.KeyCode.J} -- mở sổ tay nhiệm vụ
+	TaskList = {Enum.KeyCode.J},
+	MinigameHit = { Enum.KeyCode.Space }, -- bấm trong mini game (Canh nhịp); HUD tắt nhảy khi đang chơi
+	MinigameExit = { Enum.KeyCode.Q }, -- thoát mini game, giữ tiến độ
 }
 
 -- Phím khi sổ tay nhiệm vụ đang mở (HUD/Notebook). Context này ưu tiên cao hơn và Sink, nên Q/E/J không tới
