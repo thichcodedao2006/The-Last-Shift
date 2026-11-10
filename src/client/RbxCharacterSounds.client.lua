@@ -1,0 +1,2 @@
+-- Cố ý để trống: chặn âm nhân vật mặc định của Roblox (bước chân, nhảy, đáp đất).
+-- Bước chân do Controllers/Presentation/PlayerAudio phát.

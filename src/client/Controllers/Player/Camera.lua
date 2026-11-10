@@ -12,6 +12,15 @@ local CAMERA_FORWARD = 0.6
 -- Lưới an toàn: phụ kiện có phần nào cách camera dưới mức này (stud) thì ẩn trong frame đó
 local CAMERA_CLEARANCE = 0.75
 local RENDER_STEP_NAME = "ShowOwnBody"
+-- Nằm bò (State Downed): camera hạ sát sàn và ra trước theo đầu (Controllers/Player/Crawl xoay thân).
+-- Số tạm cho R15 mặc định; thấy camera lọt sàn hay cao quá thì chỉnh DOWNED_OFFSET.
+local STANDING_OFFSET = Vector3.new(0, 0, -CAMERA_FORWARD)
+local DOWNED_OFFSET = Vector3.new(0, -3.4, -2.6)
+local OFFSET_SECONDS = 0.35 -- thời gian camera hạ xuống / nâng lên
+-- Nằm bò chỉ ngước / cúi được một khúc (độ, dương là ngước lên). Góc ngang không giới hạn.
+local DOWNED_PITCH_MIN = math.rad(-40)
+local DOWNED_PITCH_MAX = math.rad(20)
+local PITCH_RETURN_SPEED = math.rad(240) -- độ/giây: vừa ngã mà đang nhìn ngoài khoảng thì kéo dần về
 
 local Camera = {}
 
@@ -19,6 +28,7 @@ local player = Players.LocalPlayer
 local bodyParts: { BasePart } = {}       -- thân, tay, chân: luôn hiện
 local accessoryParts: { BasePart } = {}  -- phụ kiện không gắn vào đầu: hiện, trừ khi sát camera
 local rebuildQueued = false
+local humanoidRef: Humanoid? = nil -- humanoid của nhân vật hiện tại, để chỉnh CameraOffset theo State
 
 -- Phụ kiện này có gắn vào đầu không, theo bất kỳ cách nào
 local function isOnHead(accessory: Accessory, head: BasePart): boolean
@@ -86,12 +96,31 @@ end
 local function onCharacter(character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	humanoid.CameraOffset = Vector3.new(0, 0, -CAMERA_FORWARD)
+	humanoidRef = humanoid
 	rebuild(character)
 	-- Tóc, mũ, áo tải sau khi nhân vật xuất hiện; mối nối phụ kiện cũng có thể tới sau
 	character.DescendantAdded:Connect(function()
 		queueRebuild(character)
 	end)
 end
+
+-- Kẹp góc ngước / cúi của camera. Camera first person của Roblox đọc lại CurrentCamera.CFrame mỗi frame
+-- để cộng chuột vào, nên kẹp ngay sau nó là giữ được, chuột kéo quá thì kéo ngược lại có tác dụng ngay.
+local function clampPitch(dt: number)
+	local camera = workspace.CurrentCamera
+	local cf = camera.CFrame
+	local look = cf.LookVector
+	local pitch = math.asin(math.clamp(look.Y, -1, 1))
+	local target = math.clamp(pitch, DOWNED_PITCH_MIN, DOWNED_PITCH_MAX)
+	if target == pitch then
+		return
+	end
+	local maxStep = PITCH_RETURN_SPEED * dt
+	local newPitch = pitch + math.clamp(target - pitch, -maxStep, maxStep)
+	local yaw = math.atan2(-look.X, -look.Z)
+	camera.CFrame = CFrame.new(cf.Position) * CFrame.fromEulerAnglesYXZ(newPitch, yaw, 0)
+end
+
 
 function Camera.Start()
 	player.CameraMode = Enum.CameraMode.LockFirstPerson
@@ -102,10 +131,27 @@ function Camera.Start()
 	player.CharacterAdded:Connect(onCharacter)
 
 	-- Chạy ngay SAU camera của Roblox (camera vừa ẩn cả người), rồi hiện lại những gì được phép
-	RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value + 1, function()
+	RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value + 1, function(dt: number)
 		local cameraPosition = workspace.CurrentCamera.CFrame.Position
-		-- Đang trốn (tủ, buồng, gầm giường): ẩn cả người, vì trong chỗ hẹp xoay camera là thấy thân che kín màn hình
-		local hiding = player:GetAttribute("State") == "Hiding"
+		local state = player:GetAttribute("State")
+		-- Đang trốn (tủ, buồng, gầm giường): ẩn cả người, vì trong chỗ hẹp xoay camera là thấy thân che kín màn hình.
+		-- Đang nằm bò: camera nằm trong vùng thân đã ngả ra trước, cũng ẩn để không thấy bên trong người.
+		local hiding = state == "Hiding" or state == "Downed"
+
+		-- Hạ / nâng camera dần theo State
+		local humanoid = humanoidRef
+		if humanoid and humanoid.Parent then
+			local target = if state == "Downed" then DOWNED_OFFSET else STANDING_OFFSET
+			local current = humanoid.CameraOffset
+			if current ~= target then
+				local stepLength = (DOWNED_OFFSET - STANDING_OFFSET).Magnitude * dt / OFFSET_SECONDS
+				local diff = target - current
+				humanoid.CameraOffset = if diff.Magnitude <= stepLength then target else current + diff.Unit * stepLength
+			end
+		end
+		if state == "Downed" then
+			clampPitch(dt)
+		end
 		for _, part in bodyParts do
 			part.LocalTransparencyModifier = if hiding then 1 else 0
 		end

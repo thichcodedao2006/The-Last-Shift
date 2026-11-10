@@ -18,6 +18,7 @@
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
         "Main": { "$path": "src/client/Main.client.lua" },
+        "RbxCharacterSounds": { "$path": "src/client/RbxCharacterSounds.client.lua" },
         "Controllers": { "$path": "src/client/Controllers" }
       }
     }
