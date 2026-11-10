@@ -2,8 +2,9 @@
 -- Controllers/Presentation/HUD/Teammates (cụm K7 Trình bày, phía client)
 -- Phần 5 · Đồng đội (hàng ngang ngay dưới thanh Sanity, canh phải theo mép Sanity, tối đa 3 người)
 --   Mỗi ô rộng cố định: avatar tròn nhỏ ở trên, tên ngắn canh giữa bên dưới (cắt bằng "…" để không đè ô bên cạnh).
---   Avatar là chân dung role (Attribute Role → LOOK.RolePortraits);
---   chưa có role hoặc chưa có ảnh thì hiện chữ cái đầu tên trên nền màu riêng của từng người.
+--   Avatar là chân dung role dựng từ model 3D khối (Attribute Role → LOOK.RolePortraits); mỗi role một người, không trùng.
+--   Chưa có role (hoặc mã role lạ) thì hiện chân dung Bảo vệ (LOOK.DefaultPortrait);
+--   chữ cái đầu tên trên nền màu riêng chỉ còn hiện khi để trống cả hai ảnh.
 --   Viền quanh avatar đổi màu theo sanity của người đó (mốc Config.Sanity.Tiers, cùng màu với phần Sanity),
 --   vành chuyển sang mức tệ hơn (xanh → vàng, vàng → đỏ) thì phồng lên một nhịp.
 --   Ngất (State = Downed): avatar mờ, phủ tối, giữa avatar đếm ngược số giây còn lại (DownedUntil, giờ server);
@@ -33,6 +34,7 @@ local LOOK = {
 	ScreenPoint = Vector2.new(1, 0),
 	Offset = Vector2.new(-14, 60),
 	MinScale = 0.5,
+	Scale = 1.2, -- phóng cả phần; phải bằng Scale của Sanity để hàng avatar vẫn nằm ngay dưới và thẳng mép
 	MaxSlots = 3,
 	SlotWidth = 72, -- mỗi ô rộng cố định, tên không bao giờ tràn sang ô bên cạnh
 	SlotHeight = 76,
@@ -47,13 +49,14 @@ local LOOK = {
 	NameGap = 6, -- khoảng giữa viền avatar và tên
 	TextColor = Color3.fromRGB(255, 255, 255),
 	TextStrokeTransparency = 0.3,
-	-- Chân dung role 128×128 vẽ sau; khoá phải trùng mã role trong Attribute Role. Để "" thì dùng chữ cái đầu tên
+	-- Chân dung role 256×256 (thư mục RolePortraits). Khoá phải trùng mã role trong Attribute Role
 	RolePortraits = {
-		ThayCung = "",
-		BayCho = "",
-		Takudo = "",
-		Mario = "",
+		ThayCung = "rbxassetid://78431365439440",
+		BayCho = "rbxassetid://120299198269454",
+		Takudo = "rbxassetid://86708516967812",
+		Mario = "rbxassetid://101480217781004",
 	} :: { [string]: string },
+	DefaultPortrait = "rbxassetid://118545205340489", -- Bảo vệ: người chưa có role; để "" thì dùng chữ cái đầu tên
 	InitialSize = 18,
 	InitialColors = { -- nền chữ cái đầu, mỗi người một màu theo UserId
 		Color3.fromRGB(70, 92, 125),
@@ -337,9 +340,12 @@ local function renderSlot(slot: Slot, dt: number, now: number)
 	local pulse = math.clamp((slot.pulseUntil - now) / look.LossPulse.Seconds, 0, 1)
 	slot.ringScale.Scale = 1 + (look.LossPulse.Scale - 1) * pulse
 
-	-- Ảnh: chân dung role nếu có, không thì chữ cái đầu tên
+	-- Ảnh: chân dung role; chưa có role thì chân dung Bảo vệ; để trống cả hai thì chữ cái đầu tên
 	local role = inst:GetAttribute("Role")
 	local image = if type(role) == "string" then look.RolePortraits[role] or "" else ""
+	if image == "" then
+		image = look.DefaultPortrait
+	end
 	slot.portrait.Visible = image ~= ""
 	if image ~= "" then
 		slot.portrait.Image = image
@@ -392,7 +398,11 @@ local function runDemo()
 	local c = mate("C", "Linh", 103)
 	rosterDirty = true
 	task.spawn(function()
+		local roleCycle = { "ThayCung", "BayCho", false } -- người C lần lượt mang Thầy Cúng, Bảy Chọ, rồi chưa có role (Bảo vệ)
+		local round = 0
 		while true do
+			round = round % #roleCycle + 1
+			c:SetAttribute("Role", roleCycle[round] or nil)
 			a:SetAttribute("Sanity", 100)
 			a:SetAttribute("State", "Alive")
 			b:SetAttribute("Sanity", 60)
@@ -425,7 +435,7 @@ function Teammates.Build(ctx: Util.Context)
 	root.Visible = false
 	local scale = Instance.new("UIScale")
 	scale.Parent = root
-	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale })
+	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale })
 end
 
 function Teammates.Start(_ctx: Util.Context)
