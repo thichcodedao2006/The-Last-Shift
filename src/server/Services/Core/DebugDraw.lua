@@ -21,7 +21,14 @@
 --
 -- 4. Ghi tuyến tuần tra (cho Designer đi và đánh dấu, rồi gửi Output để đặt PatrolZone):
 --      /debug route add             -- đánh dấu chỗ mình đang đứng là điểm kế tiếp của tuyến
---      /debug route done [tên tuyến] [khu]  -- kết thúc: in danh sách điểm ra Output, bắt đầu tuyến mới
+--      /debug route insert <a> <b>  -- chèn chỗ mình đang đứng vào giữa 2 điểm liền nhau a, b
+--      /debug route undo            -- bỏ điểm vừa thêm gần nhất (add hoặc insert)
+--      /debug route remove <số>     -- bỏ điểm số đó, các điểm sau lên 1 số
+--      /debug route list            -- in danh sách điểm hiện tại
+--      /debug route done [tên tuyến] [khu]  -- kết thúc: in danh sách ra Output; add lần sau là tuyến mới
+--                                           -- (sau done vẫn insert/undo/remove được, done lại để in bản mới)
+--      /debug route clear           -- xoá tuyến đang ghi
+--    Mỗi điểm có số thứ tự nổi phía trên (đúng Order khi in ra).
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -46,6 +53,7 @@ local TRAIL_COLORS = {
 	Color3.fromRGB(140, 255, 120),
 }
 local ROUTE_COLOR = Color3.fromRGB(255, 140, 0)
+local ROUTE_LABEL_HEIGHT = 2.5 -- stud: số thứ tự nổi trên điểm tuyến bấy nhiêu
 
 local Services: any
 local folder: Folder
@@ -283,7 +291,16 @@ end
 
 -- Ghi tuyến tuần tra
 
-local routes: { [Player]: { Vector3 } } = {} -- điểm đã đánh dấu của từng người, theo thứ tự
+type RouteDraft = {
+	points: { Vector3 }, -- theo thứ tự Order
+	added: { Vector3 }, -- điểm theo thứ tự đã thêm (add/insert), để undo bỏ điểm mới nhất
+	labels: { Instance }, -- số thứ tự nổi trên mỗi điểm
+	name: string?, -- tên tuyến, khu: có sau lần done đầu tiên
+	zone: string?,
+	finished: boolean, -- đã done: add lần sau là tuyến mới; insert/remove/undo vẫn sửa tuyến này
+}
+
+local routes: { [Player]: RouteDraft } = {} -- tuyến đang ghi của từng người
 
 local function routeKey(p: Player): string
 	return "route:" .. p.UserId
@@ -308,46 +325,155 @@ local function fmt(v: Vector3): string
 	return string.format("%.1f, %.1f, %.1f", v.X, v.Y, v.Z)
 end
 
--- /debug route add | done [tên tuyến] [khu]
-local function routeCommand(p: Player, action: string?, routeName: string?, zone: string?)
+-- Số thứ tự nổi phía trên điểm (luôn nhìn thấy, xuyên tường)
+local function makeLabel(point: Vector3, text: string): Instance
+	local anchor = Instance.new("Attachment")
+	anchor.Name = "RouteLabel"
+	anchor.WorldPosition = point + Vector3.new(0, ROUTE_LABEL_HEIGHT, 0)
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(40, 24)
+	gui.AlwaysOnTop = true
+	gui.LightInfluence = 0
+	gui.Parent = anchor
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.TextColor3 = ROUTE_COLOR
+	label.TextStrokeTransparency = 0
+	label.TextScaled = true
+	label.Font = Enum.Font.GothamBold
+	label.Parent = gui
+	anchor.Parent = workspace.Terrain
+	return anchor
+end
+
+-- Vẽ lại cả tuyến: điểm, đường nối, số thứ tự; đã done thì nối điểm cuối về điểm đầu
+local function redrawRoute(p: Player, draft: RouteDraft)
+	clearKept(routeKey(p))
+	for _, label in draft.labels do
+		label:Destroy()
+	end
+	table.clear(draft.labels)
+	local points = draft.points
+	keepDrawing(routeKey(p), function()
+		for i, point in points do
+			drawSphere(point, 0.8, ROUTE_COLOR, 0)
+			if i > 1 then
+				drawLine(points[i - 1], point, ROUTE_COLOR, 0)
+			end
+		end
+		if draft.finished and #points >= 2 then
+			drawLine(points[#points], points[1], ROUTE_COLOR, 0) -- quái đi vòng
+		end
+	end)
+	for i, point in points do
+		table.insert(draft.labels, makeLabel(point, tostring(i)))
+	end
+end
+
+local function clearRoute(p: Player)
+	local draft = routes[p]
+	if draft then
+		for _, label in draft.labels do
+			label:Destroy()
+		end
+	end
+	clearKept(routeKey(p))
+	routes[p] = nil
+end
+
+local function printRoute(p: Player, draft: RouteDraft)
+	local lines = { `[Route] Tuyến {draft.name or "TuyenMoi"} · khu {draft.zone or "?"} · {#draft.points} điểm (do {p.Name} đi):` }
+	for i, point in draft.points do
+		table.insert(lines, `  Order {i}: ({fmt(point)})`)
+	end
+	print(table.concat(lines, "\n"))
+end
+
+local function pointIndex(draft: RouteDraft, text: string?): number
+	local index = tonumber(text)
+	if index == nil or index ~= math.floor(index) or index < 1 or index > #draft.points then
+		error(`Số điểm phải từ 1 đến {#draft.points}`)
+	end
+	return index
+end
+
+local ROUTE_USAGE = "Cách dùng: /debug route add | insert <a> <b> | undo | remove <số> | list | done [tên tuyến] [khu] | clear"
+
+-- /debug route ...
+local function routeCommand(p: Player, action: string?, arg1: string?, arg2: string?)
+	local draft = routes[p]
 	if action == "add" then
 		local root = rootOf(p) or error("Chưa có nhân vật")
-		local list = routes[p]
-		if list == nil then
-			list = {}
-			routes[p] = list
-			clearKept(routeKey(p)) -- tuyến mới: xoá dấu của tuyến trước
+		if draft == nil or draft.finished then
+			clearRoute(p) -- tuyến mới: xoá dấu của tuyến trước
+			draft = { points = {}, added = {}, labels = {}, finished = false }
+			routes[p] = draft
 		end
+		assert(draft)
 		local point = groundUnder(p, root)
-		local previous = list[#list]
-		table.insert(list, point)
-		keepDrawing(routeKey(p), function()
-			drawSphere(point, 0.8, ROUTE_COLOR, 0)
-			if previous then
-				drawLine(previous, point, ROUTE_COLOR, 0)
+		table.insert(draft.points, point)
+		table.insert(draft.added, point)
+		redrawRoute(p, draft)
+		print(`[Route] {p.Name} điểm {#draft.points}: ({fmt(point)})`)
+		return
+	elseif action == "clear" then
+		clearRoute(p)
+		print(`[Route] {p.Name}: đã xoá tuyến đang ghi`)
+		return
+	end
+
+	if draft == nil or #draft.points == 0 then
+		error("Chưa có điểm nào. Dùng /debug route add để đánh dấu")
+	end
+	assert(draft)
+	if action == "insert" then
+		-- Chèn chỗ mình đang đứng vào giữa hai điểm liền nhau a và b (thứ tự nào cũng được)
+		local a, b = pointIndex(draft, arg1), pointIndex(draft, arg2)
+		local low, high = math.min(a, b), math.max(a, b)
+		local at: number
+		if high - low == 1 then
+			at = high
+		elseif low == 1 and high == #draft.points then
+			at = #draft.points + 1 -- đoạn nối điểm cuối về điểm đầu
+		else
+			error(`Điểm {a} và {b} không liền nhau`)
+		end
+		local root = rootOf(p) or error("Chưa có nhân vật")
+		local point = groundUnder(p, root)
+		table.insert(draft.points, at, point)
+		table.insert(draft.added, point)
+		redrawRoute(p, draft)
+		print(`[Route] {p.Name}: chèn điểm mới thành điểm {at} ({fmt(point)}), các điểm sau lùi 1 số`)
+	elseif action == "undo" then
+		-- Bỏ điểm vừa thêm gần nhất (add hoặc insert) còn trong tuyến
+		while #draft.added > 0 do
+			local point = table.remove(draft.added) :: Vector3
+			local index = table.find(draft.points, point)
+			if index then
+				table.remove(draft.points, index)
+				redrawRoute(p, draft)
+				print(`[Route] {p.Name}: bỏ điểm {index} ({fmt(point)}), còn {#draft.points} điểm`)
+				return
 			end
-		end)
-		print(`[Route] {p.Name} điểm {#list}: ({fmt(point)})`)
+		end
+		error("Không còn điểm vừa thêm nào để undo")
+	elseif action == "remove" then
+		local index = pointIndex(draft, arg1)
+		local point = table.remove(draft.points, index) :: Vector3
+		redrawRoute(p, draft)
+		print(`[Route] {p.Name}: bỏ điểm {index} ({fmt(point)}), các điểm sau lên 1 số, còn {#draft.points} điểm`)
+	elseif action == "list" then
+		printRoute(p, draft)
 	elseif action == "done" then
-		local list = routes[p]
-		if list == nil or #list == 0 then
-			error("Chưa có điểm nào. Dùng /debug route add để đánh dấu")
-		end
-		local name = routeName or "TuyenMoi"
-		local lines = { `[Route] Tuyến {name} · khu {zone or "?"} · {#list} điểm (do {p.Name} đi):` }
-		for i, point in list do
-			table.insert(lines, `  Order {i}: ({fmt(point)})`)
-		end
-		if #list >= 2 then
-			-- Quái đi vòng: từ điểm cuối quay về điểm đầu
-			keepDrawing(routeKey(p), function()
-				drawLine(list[#list], list[1], ROUTE_COLOR, 0)
-			end)
-		end
-		print(table.concat(lines, "\n"))
-		routes[p] = nil -- lần add sau là tuyến mới
+		draft.name = arg1 or draft.name
+		draft.zone = arg2 or draft.zone
+		draft.finished = true
+		redrawRoute(p, draft)
+		printRoute(p, draft)
 	else
-		error("Cách dùng: /debug route add | /debug route done [tên tuyến] [khu]")
+		error(ROUTE_USAGE)
 	end
 end
 
@@ -428,7 +554,7 @@ function DebugDraw.Start()
 	Services.DebugService.Register("route", routeCommand)
 	Players.PlayerRemoving:Connect(function(p)
 		stopTrail(p)
-		routes[p] = nil
+		clearRoute(p)
 	end)
 	local elapsed = 0
 	RunService.Heartbeat:Connect(function(dt: number)

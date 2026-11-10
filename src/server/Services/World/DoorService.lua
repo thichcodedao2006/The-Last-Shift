@@ -159,6 +159,8 @@ local function refreshDoor(door: DoorData)
 	DoorService.Changed:Fire(door.model, stateOf(door))
 end
 
+local refreshPassThrough: (leaf: Leaf) -> ()
+
 -- Đóng hoặc mở một cánh
 local function setLeafOpen(leaf: Leaf, open: boolean, seconds: number?)
 	if leaf.open == open then
@@ -168,28 +170,40 @@ local function setLeafOpen(leaf: Leaf, open: boolean, seconds: number?)
 	leaf.node:SetAttribute("Open", open)
 	local info = TweenInfo.new(seconds or Config.Door.AnimSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(leaf.alpha, info, { Value = if open then 1 else 0 }):Play()
+	refreshPassThrough(leaf)
 	refreshDoor(leaf.door)
 end
 
--- Cửa thường: quái tính đường xuyên qua cánh đóng (C6.3). Cửa khóa: cánh là vật cản, quái đi vòng.
-local function setPassThrough(door: DoorData, on: boolean)
-	for _, leaf in door.leaves do
-		local parts: { Instance } = leaf.node:GetDescendants()
-		table.insert(parts, leaf.node)
-		for _, part in parts do
-			if part:IsA("BasePart") then
-				local existing = part:FindFirstChild(PASS_THROUGH_NAME)
-				if on and existing == nil then
-					local modifier = Instance.new("PathfindingModifier")
-					modifier.Name = PASS_THROUGH_NAME
-					modifier.Label = "Door"
-					modifier.PassThrough = true
-					modifier.Parent = part
-				elseif not on and existing then
-					existing:Destroy()
-				end
+-- Cửa thường: quái tính đường xuyên qua cánh ĐÓNG (C6.3) rồi phá cửa. Cánh đang MỞ thì bỏ PassThrough:
+-- cánh mở xoay ra chắn lối, Pathfinding phải coi là vật cản để quái đi vòng, không ủi vào cánh mà kẹt.
+-- Cửa khóa: cánh là vật cản, quái đi vòng.
+local function setLeafPassThrough(leaf: Leaf, on: boolean)
+	local parts: { Instance } = leaf.node:GetDescendants()
+	table.insert(parts, leaf.node)
+	for _, part in parts do
+		if part:IsA("BasePart") then
+			local existing = part:FindFirstChild(PASS_THROUGH_NAME)
+			if on and existing == nil then
+				local modifier = Instance.new("PathfindingModifier")
+				modifier.Name = PASS_THROUGH_NAME
+				modifier.Label = "Door"
+				modifier.PassThrough = true
+				modifier.Parent = part
+			elseif not on and existing then
+				existing:Destroy()
 			end
 		end
+	end
+end
+
+-- Quái được tính đường xuyên cánh này không: cánh đóng và cửa không khóa
+function refreshPassThrough(leaf: Leaf)
+	setLeafPassThrough(leaf, not leaf.open and not isLocked(leaf.door.model))
+end
+
+local function setPassThrough(door: DoorData)
+	for _, leaf in door.leaves do
+		refreshPassThrough(leaf)
 	end
 end
 
@@ -200,7 +214,7 @@ local function applyLock(door: DoorData)
 	for _, leaf in door.leaves do
 		services.InteractionService.SetEnabled(leaf.node, not locked)
 	end
-	setPassThrough(door, not locked)
+	setPassThrough(door)
 end
 
 -- Dựng dữ liệu

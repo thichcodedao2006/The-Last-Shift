@@ -17,6 +17,7 @@
 --   - Bắt (D1.9): không bắt người nằm bò hoặc đang miễn nhiễm (KnockdownService.IsImmune).
 --   - SetMode: Normal; Alarm/Siren = mọi quái biết chỗ người gần nhất (ngoài khu an toàn) và dí luôn;
 --     Suppressed = cất quái vào ServerStorage, đổi chế độ khác thì đưa lại chỗ cũ. Stun(monster, sec): đứng im.
+--   - Hunt(monster, p, lunge): cho quái dí ngay một người (hành vi riêng của từng loại quái gọi, vd GuardAI).
 -- Lệnh debug: /debug monster spawn [kind] | goto [tên người chơi] | noise [bán kính] | stop | list | state | clear
 --             | freeze [giây] | off | on | mode <Normal|Alarm|Siren|Suppressed> | perf
 -- Vẽ debug: /debug draw path on (đường đi), /debug draw vision on (nón nhìn: xanh = chưa thấy, đỏ = thấy),
@@ -1239,6 +1240,27 @@ function MonsterAI.Stun(model: Model, sec: number)
 	monster.stunnedUntil = math.max(monster.stunnedUntil, os.clock() + sec)
 	stop(monster)
 	print(`[MonsterAI] {model.Name} bị choáng {sec} giây`)
+end
+
+-- Cho quái dí ngay người này, kể cả đang trong thời gian yên (dùng cho hành vi riêng từng loại, vd Guard
+-- nhạy sáng D2.3). lunge = true: chạy ChaseSpeed luôn, không tăng tốc dần. Trả false nếu không dí được
+-- (quái đang tắt/choáng/cất, người không bắt được hoặc đang trong khu an toàn).
+function MonsterAI.Hunt(model: Model, p: Player, lunge: boolean?): boolean
+	local monster = monsters[model]
+	local root = rootOf(p)
+	if monster == nil or root == nil or not aiEnabled or monster.suppressedAt ~= nil or monster.breaching
+		or os.clock() < monster.stunnedUntil or monster.state == "Catch"
+		or not catchable(p) or services.WorldService.IsSafe(root.Position) then
+		return false
+	end
+	monster.quietUntil = 0
+	startChase(monster, p)
+	monster.lastSeenPos = root.Position -- chưa chắc thấy (bị chiếu đèn từ sau lưng): tới chỗ người đó trước
+	monster.lastSeenAt = os.clock()
+	if lunge then
+		monster.chaseStartedAt = os.clock() - Config.Monster.ChaseRampSeconds
+	end
+	return true
 end
 
 -- Lệnh debug
