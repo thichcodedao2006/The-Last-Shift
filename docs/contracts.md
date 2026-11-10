@@ -54,7 +54,7 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K4 | `TaskService.StepDone`, `TaskDone` | `taskId` là mã trong ván (`"N1-01"`…), không cố định theo toà; nhóm được bốc in trong Output cùng seed |
 | K4 | `TaskService.Active()` | trả về danh sách `{ taskId, building, zone, done }` của task trong ván, để ItemSpawn ưu tiên toà có task và quái tuần tra khu nhiều task |
 | K4 | Bốc task đầu đêm | `TaskPicker.Choose(night, seed, nodes)`: đường 41 → các nhóm → 41 lệch quá `Config.Task.Route.ByNight[đêm].Tolerance` so với bộ gốc thì bốc lại seed kế tiếp (tối đa `MaxTries` lần); seed thật và quãng đường in trong Output. `Config.Task.RulesByNight[đêm].Groups` giới hạn nhóm được bốc trong đêm, không phụ thuộc `Dem` trên node |
-| K4 | Attribute Builder đặt trên `TaskNode` | Tối thiểu `MauTask`, `Nhom`, `Step`, `Building`, `Zone`, `Dem`. `HoldGiay`, `Kieu`, `NenGiay`, `NoiseRadius`/`On` không bắt buộc: thiếu thì lấy `Hold`, `Minigame`, `Rhythm`, `Noise` của bước trong `Defs/TaskDefs` |
+| K4 | Attribute Builder đặt trên `TaskNode` | Tối thiểu `MauTask`, `Nhom`, `Step`, `Building`, `Zone`, `Dem`; nên có `Phong` (tên phòng hiện trong sổ tay, vd `"Phòng GV 1"`). `HoldGiay`, `Kieu`, `NenGiay`, `NoiseRadius`/`On` không bắt buộc: thiếu thì lấy `Hold`, `Minigame`, `Rhythm`, `Noise` của bước trong `Defs/TaskDefs` |
 | K4 | Attribute `TaskId`, `Active`, `Done`, `TienDo` trên `TaskNode` | `TaskService` ghi lúc chạy cho node được bốc; Builder không đặt. `Done` true khi node xong, false khi task lùi bước: Thế giới đọc cùng `MoDauDem` để mở vật đầu đêm và đóng khi xong. `TienDo` 0–100 là tiến độ canh nhịp (node có `NenGiay`) |
 | K4 | Tag `TaskStep` | `TaskService` gắn lúc chạy cho `TaskNode` của bước đang mở và đăng ký tag này với `InteractionService`; Builder không gắn tay |
 | K4 | `SanityService.Get(p)` | trả về `number` |
@@ -91,6 +91,7 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | NightState | `Locked`, `Alarm` | true/false | Luật của đêm | HUD, Audio, FX |
 | NightState | `TasksDone`, `TasksMin`, `TasksTotal` | số | Luật của đêm | HUD |
 | `NightState.Tasks/<mã task>` (Configuration, mỗi task một con) | `Title`, `Building`, `Main`, `Order`, `Step`, `StepMax`, `Count`, `CountMax`, `Done` | chữ, mã toà, true/false, số thứ tự, bước HUD hiện, số bước, số vật đã xong/cần của bước đó, true/false | Luật của đêm | HUD (bảng task) |
+| `NightState.Tasks/<mã task>`, từng bước (sổ tay nhiệm vụ) | `Kind`; với mỗi bước `i` = 1…`StepMax`: `S<i>Text`, `S<i>Building`, `S<i>Rooms`, `S<i>Count`, `S<i>Max`, `S<i>Done` | `"Chain"` (mở từng bước) hoặc `"Loose"` (mở cùng lúc); chữ của bước, mã toà làm bước đó (bước chung là `"41"`), các phòng cách nhau dấu phẩy (Attribute `Phong` trên node được bốc, `""` nếu node chưa ghi), số vật đã xong, cần, true/false | Luật của đêm | HUD (sổ tay, phím J) |
 | NightState | `Event`, `GateOpenUntil` | mã sự kiện, giờ server | Luật của đêm | HUD, Audio |
 | NightState | `PowerOut`, `DarkZone` | true/false, 0–3 (0 là không) | Thế giới | HUD, FX |
 | Player | `MoveMode` | `Walk`, `Slow`, `Run`, `Crawl` | Người chơi | Audio (bước chân), HUD |
