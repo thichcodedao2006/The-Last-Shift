@@ -178,6 +178,15 @@ Config.Monster = {
 	RepathMinMove = 2,         -- người chơi dịch ít hơn bấy nhiêu stud thì không tính lại đường
 }
 
+-- Guard (GuardAI, D2). Tuần tra, dí, mất dấu, Đêm 1 nhạy hơn: dùng chung Config.Monster
+Config.Guard = {
+	LightSensitiveCount = 1,  -- mỗi đêm bấy nhiêu Guard nhạy sáng (D2.3)
+	LightSeconds = 1.5,       -- bị đèn pin chiếu thẳng mặt liên tục bấy nhiêu giây thì lao tới
+	LightAngle = 20,          -- tạm, chờ Design (câu hỏi 3): mặt Guard lệch khỏi tâm chùm đèn tối đa bấy nhiêu độ
+	LightRange = 40,          -- tạm, chờ Design (câu hỏi 3): xa hơn bấy nhiêu stud thì đèn không tính
+	LightCheckSeconds = 0.1,  -- nhịp kiểm tra
+}
+
 Config.Lighting = {
 	FlickerStepSeconds = 0.08,    -- nhịp đổi sáng/tắt khi đèn chập chờn
 	FlickerOnChance = 0.6,        -- xác suất đèn sáng ở mỗi nhịp chập chờn

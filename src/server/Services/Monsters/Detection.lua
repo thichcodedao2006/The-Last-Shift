@@ -2,8 +2,9 @@
 -- Services/Monsters/Detection (cụm K5 Quái vật)
 -- Một hàm duy nhất cho mọi nguồn làm quái phát hiện người chơi dễ hơn (Roadmap 4.2).
 -- Tạm cộng dồn các nguồn (chờ Design chốt câu hỏi 1), có trần Config.Monster.DetectionCap:
---   1 + khóa 5h (×phút) + sanity 1–29 + khu cúp điện tới sáng + Guard Đêm 1 + nhóm đông + về khuya
--- Ví dụ: khóa 3 phút (+0,6) và sanity 25 (+0,25) ra ×1,85.
+--   (1 + khóa 5h (×phút) + sanity 1–29 + khu cúp điện tới sáng + nhóm đông + về khuya) × Guard Đêm 1
+-- Guard Đêm 1 nhân cả tổng (Night1Sensitivity) rồi mới chặn trần (D2.2).
+-- Ví dụ: khóa 3 phút (+0,6) và sanity 25 (+0,25) ra ×1,85; Guard Đêm 1 ×2 thì 3,7, chặn trần còn 2.
 -- Chưa tính: Báo động và còi Đêm 3 (là chế độ săn của MonsterAI, không phải hệ số),
 -- Master Takudo chạy êm (đã giảm bán kính tiếng chạy ở NoiseService).
 -- Lệnh debug: /debug detect [tên người chơi]
@@ -66,10 +67,6 @@ function Detection.Breakdown(monster: Model?, p: Player): ({ Source }, number)
 		add("Khu cúp điện", m.DarkZoneBonus)
 	end
 
-	if monster and monster:GetAttribute("Kind") == "Guard" and nightAttribute("Night") == 1 then
-		add("Guard Đêm 1", m.Night1Sensitivity - 1)
-	end
-
 	if root and m.GroupBonus ~= 0 then
 		add("Nhóm đông", m.GroupBonus * nearbyAllies(p, root.Position))
 	end
@@ -82,6 +79,12 @@ function Detection.Breakdown(monster: Model?, p: Player): ({ Source }, number)
 	local total = 1
 	for _, source in sources do
 		total += source.bonus
+	end
+	-- Guard Đêm 1: nhân cả tổng, ghi phần tăng thêm thành một nguồn để /debug detect thấy
+	if monster and monster:GetAttribute("Kind") == "Guard" and nightAttribute("Night") == 1 then
+		local extra = total * (m.Night1Sensitivity - 1)
+		add(`Guard Đêm 1 ×{m.Night1Sensitivity}`, extra)
+		total += extra
 	end
 	return sources, math.clamp(total, 0, m.DetectionCap)
 end
