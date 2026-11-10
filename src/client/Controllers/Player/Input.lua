@@ -18,6 +18,9 @@ export type Action =
 	| "Item2"
 	| "Drop"
 	| "TaskList"
+	| "PagePrev"
+	| "PageNext"
+	| "NotebookClose"
 	| "MinigameHit"
 	| "MinigameExit"
 
@@ -36,12 +39,22 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	MinigameExit = { Enum.KeyCode.Q }, -- thoát mini game, giữ tiến độ
 }
 
+-- Phím khi sổ tay nhiệm vụ đang mở (HUD/Notebook). Context này ưu tiên cao hơn và Sink, nên Q/E/J không tới
+-- PlayerActions: E lật trang chứ không tương tác. Chỉ bật khi sổ mở (Input.SetNotebookOpen).
+local NOTEBOOK_BINDINGS: { [Action]: { Enum.KeyCode } } = {
+	PagePrev = { Enum.KeyCode.Q },
+	PageNext = { Enum.KeyCode.E },
+	NotebookClose = { Enum.KeyCode.J },
+}
+local NOTEBOOK_PRIORITY = 2000 -- PlayerActions để mặc định (1000)
+
 local Input = {}
 
 Input.Pressed = Signal.new() :: Signal.Signal<Action>
 Input.Released = Signal.new() :: Signal.Signal<Action>
 
 local context: InputContext
+local notebookContext: InputContext
 local actions: { [Action]: InputAction } = {}
 local down: { [Action]: boolean } = {}
 
@@ -64,11 +77,9 @@ local function onReleased(name: Action)
 	Input.Released:Fire(name)
 end
 
-function Input.Init(_controllers)
-	context = Instance.new("InputContext")
-	context.Name = "PlayerActions"
-
-	for name: Action, keys in BINDINGS do
+-- Tạo InputAction cho từng hành động của một context
+local function addActions(target: InputContext, bindings: { [Action]: { Enum.KeyCode } })
+	for name: Action, keys in bindings do
 		local action = Instance.new("InputAction")
 		action.Name = name
 		-- Kiểu mặc định của InputAction là Bool: nhấn là bật, thả là tắt
@@ -83,14 +94,29 @@ function Input.Init(_controllers)
 		action.Released:Connect(function()
 			onReleased(name)
 		end)
-		action.Parent = context
+		action.Parent = target
 		actions[name] = action
 	end
 end
 
+function Input.Init(_controllers)
+	context = Instance.new("InputContext")
+	context.Name = "PlayerActions"
+	addActions(context, BINDINGS)
+
+	notebookContext = Instance.new("InputContext")
+	notebookContext.Name = "Notebook"
+	notebookContext.Priority = NOTEBOOK_PRIORITY
+	notebookContext.Sink = true
+	notebookContext.Enabled = false
+	addActions(notebookContext, NOTEBOOK_BINDINGS)
+end
+
 function Input.Start()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
-	context.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	context.Parent = playerGui
+	notebookContext.Parent = playerGui
 end
 
 -- API cho controller khác
@@ -98,6 +124,36 @@ end
 -- Hành động này có đang được giữ không
 function Input.IsDown(name: Action): boolean
 	return down[name] == true
+end
+
+-- Sổ tay nhiệm vụ mở/đóng: bật context Notebook (Q/E lật trang, J đóng; E không tương tác).
+-- Phím đang giữ ở PlayerActions mà bị context mới chặn thì coi như đã thả, để không kẹt (vd đang giữ E).
+function Input.SetNotebookOpen(open: boolean)
+	if notebookContext.Enabled == open then
+		return
+	end
+	notebookContext.Enabled = open
+	-- Chỉ thả hành động dùng chung phím với context kia (E, J); Shift, WASD… vẫn giữ nguyên
+	local function sharesKey(keys: { Enum.KeyCode }, other: { [Action]: { Enum.KeyCode } }): boolean
+		for _, otherKeys in other do
+			for _, key in keys do
+				if table.find(otherKeys, key) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	for name: Action, keys in BINDINGS do
+		if down[name] and sharesKey(keys, NOTEBOOK_BINDINGS) then
+			onReleased(name)
+		end
+	end
+	for name: Action, keys in NOTEBOOK_BINDINGS do
+		if down[name] and sharesKey(keys, BINDINGS) then
+			onReleased(name)
+		end
+	end
 end
 
 -- Gắn một nút trên màn hình (mobile) vào hành động, dùng ở B1.3

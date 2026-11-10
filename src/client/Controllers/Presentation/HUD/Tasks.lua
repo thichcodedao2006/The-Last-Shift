@@ -6,10 +6,9 @@
 --   mờ bớt khi rảnh. Chữ đơn cách (Roboto Mono), tên task mới hiện từng chữ.
 --   Luôn hiện tối đa 3 task (cả khi tự hé lẫn khi bấm J mở), còn lại gom thành dòng mờ "+N việc khác".
 --   Thứ tự: task đang làm dở lên đầu, rồi task chính, rồi task phụ, cùng nhóm thì theo thứ tự giao.
---   Mỗi dòng: tên task kèm toà ("Khoá vòi · Nhà vệ sinh 37"), task phụ có nhãn nhỏ "phụ";
+--   Mỗi dòng: tên task (chi tiết toà, phòng, từng bước nằm trong sổ tay HUD/Notebook, phím J), task phụ có nhãn nhỏ "phụ";
 --   bên phải là bước hiện tại và số vật của bước đó ("B2/3 · 1/2"), đổi thì nảy một nhịp.
---   Đóng/mở bằng tab mũi tên hoặc phím J (Input action "TaskList"). Nhận task mới hoặc xong task thì bảng tự hé rồi đóng;
---   người chơi đã tự mở thì không tự đóng.
+--   Bảng luôn mở (phím J giờ mở sổ tay). Tab mũi tên vẫn còn để thu gọn khi chuột không bị khoá.
 --   Xong task: vệt sáng quét qua dòng, tên chuyển xanh, giữ một nhịp rồi mờ đi và biến khỏi danh sách;
 --   các dòng dưới trượt lên. Lúc đó hiện "Tối thiểu x/y" dưới bảng; đạt đủ thì báo "Đã đủ tối thiểu" một lần.
 --   Đọc ReplicatedStorage.NightState.Tasks (đề xuất cho TaskService của K4): mỗi task một con, tên con là mã task,
@@ -143,7 +142,7 @@ local taskSource: Instance? = nil
 local taskDirty = false
 local taskSynced = false
 local tabHover = false
-local manualOpen = false
+local manualOpen = true -- luôn mở: góc nhìn thứ nhất khoá chuột nên không bấm tab được, J dành cho sổ tay
 local peekUntil = 0
 local openAmount = 0
 local counterUntil = 0
@@ -404,15 +403,7 @@ local function fillTaskRow(row: TaskRow, info: TaskInfo)
 	local minor = if info.main
 		then ""
 		else string.format('<font size="%d" transparency="%.2f">%s </font>', look.BuildingSize, look.MinorTransparency, look.MinorTag)
-	local building = if info.building ~= ""
-		then string.format(
-			'<font size="%d" transparency="%.2f"> · %s</font>',
-			look.BuildingSize,
-			look.BuildingTransparency,
-			escape(info.building)
-		)
-		else ""
-	row.name.Text = minor .. escape(info.title) .. building
+	row.name.Text = minor .. escape(info.title)
 	row.name.Size = UDim2.fromOffset(nameWidth, look.RowHeight)
 	row.count.Visible = hasCount
 	row.count.Text = progress
@@ -827,15 +818,7 @@ end
 function Tasks.Start(ctx: Util.Context)
 	nightState = ctx.nightState
 
-	-- Phím J (Input action "TaskList") và bấm vào tay cầm
-	local input = ctx.controllers.Input
-	if input then
-		input.Pressed:Connect(function(action: string)
-			if action == "TaskList" then
-				toggleTasks()
-			end
-		end)
-	end
+	-- Phím J (Input action "TaskList") giờ mở sổ tay (HUD/Notebook); tab mũi tên vẫn bấm được khi chuột tự do
 	taskTab.Activated:Connect(toggleTasks)
 	taskTab.MouseEnter:Connect(function()
 		tabHover = true

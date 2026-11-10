@@ -19,8 +19,9 @@
 --     Bước lấy vật có nhiều node (rút 3 chìa xe, gom 2 hồ sơ): ai làm ít nhất 1 node của bước đều được cầm vật
 --     khi bước xong, ai trong số đó cũng giao được. Giao xong thì mọi người cùng task bỏ vật đó.
 --     Người cầm cuối cùng rời trận hoặc chết thì task lùi về bước lấy vật. Vật đang cầm ghi ở Player.TaskCarry.
---   - Trạng thái cho HUD: NightState.Tasks/<mã task> (Configuration) mang Title, Building, Main, Order,
---     Step, StepMax, Count, CountMax, Done.
+--   - Trạng thái cho HUD: NightState.Tasks/<mã task> (Configuration) mang Title, Building, Main, Order, Kind,
+--     Step, StepMax, Count, CountMax, Done, và mỗi bước i: S<i>Text, S<i>Building, S<i>Rooms, S<i>Count, S<i>Max,
+--     S<i>Done (một trang sổ tay nhiệm vụ trên HUD). S<i>Rooms: các phòng của node được bốc (Attribute Phong).
 --   - Bước mini game (Kieu MG…): khi Config.Task.Minigame.Enabled, InteractionService chờ client báo kết quả
 --     thay vì đếm giờ; server từ chối kết quả đến sớm hơn Config.Task.Minigame.MinSeconds, huỷ khi quá
 --     MaxSeconds hoặc khi quái vào trong MonsterRadius stud. Bước đã xong vẫn giữ.
@@ -246,6 +247,35 @@ local function writeRun(run: TaskRun)
 	state:SetAttribute("Count", if run.done then step.need else step.done)
 	state:SetAttribute("CountMax", step.need)
 	state:SetAttribute("Done", run.done)
+	for i, stepRun in run.steps do
+		state:SetAttribute(`S{i}Count`, if stepRun.complete then stepRun.need else stepRun.done)
+		state:SetAttribute(`S{i}Done`, stepRun.complete)
+	end
+end
+
+-- Chữ, toà và phòng của một bước cho sổ tay HUD. Chữ lấy ActionText của node riêng của nhóm (node bước chung
+-- ở 41 dùng cho mọi nhóm nên chữ có thể ghi tên toà khác), không có thì chữ của bước trong TaskDefs.
+-- Phòng: Attribute Phong của các node được bốc, bỏ trùng, giữ thứ tự node ("Phòng P1, Phòng P2")
+local function stepLabel(run: TaskRun, step: StepRun): (string, string, string)
+	local text: string? = nil
+	local building = run.building
+	local rooms: { string } = {}
+	for _, node in step.nodes do
+		local own = node:GetAttribute("Nhom") ~= "*"
+		local action = node:GetAttribute("ActionText")
+		if own and text == nil and typeof(action) == "string" and action ~= "" then
+			text = action
+		end
+		local code = node:GetAttribute("Building")
+		if not own and typeof(code) == "string" then
+			building = code -- bước chung: làm ở toà của node chung (41)
+		end
+		local room = node:GetAttribute("Phong")
+		if typeof(room) == "string" and room ~= "" and not table.find(rooms, room) then
+			table.insert(rooms, room)
+		end
+	end
+	return text or step.def.Text, building, table.concat(rooms, ", ")
 end
 
 local function createState(run: TaskRun)
@@ -262,6 +292,14 @@ local function createState(run: TaskRun)
 	state:SetAttribute("Building", run.building)
 	state:SetAttribute("Main", run.def.Side ~= true)
 	state:SetAttribute("Order", run.order)
+	state:SetAttribute("Kind", run.def.Kind)
+	for i, step in run.steps do
+		local text, building, rooms = stepLabel(run, step)
+		state:SetAttribute(`S{i}Text`, text)
+		state:SetAttribute(`S{i}Building`, building)
+		state:SetAttribute(`S{i}Rooms`, rooms)
+		state:SetAttribute(`S{i}Max`, step.need)
+	end
 	state.Parent = tasksFolder
 	run.state = state
 	writeRun(run)
