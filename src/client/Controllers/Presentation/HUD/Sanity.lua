@@ -28,6 +28,7 @@ local LOOK = {
 	ScreenPoint = Vector2.new(1, 0),
 	Offset = Vector2.new(-14, 12),
 	MinScale = 0.5, -- nhỏ hơn đồng hồ nên không cho co quá 0.5, số vẫn đọc được trên điện thoại
+	Scale = 1.2, -- phóng cả phần (cỡ + khoảng cách tới mép); phải bằng Scale của Teammates để hai phần thẳng mép
 	Wave = { X = 0, Y = 4, W = 76, H = 32 }, -- một nhịp trong ảnh, đường nền ở y = 20
 	FadeTail = 0.35, -- phần bên trái mờ dần như vệt máy theo dõi
 	ShadowOffset = Vector2.new(1, 2),
@@ -123,7 +124,7 @@ local function build(ctx: Util.Context)
 	root.Position = UDim2.new(look.ScreenPoint.X, look.Offset.X, look.ScreenPoint.Y, look.Offset.Y)
 	local scale = Instance.new("UIScale")
 	scale.Parent = root
-	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale })
+	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale })
 
 	-- Sóng: nhóm lại để làm mờ dần phần đuôi bên trái và cắt gọn trong 76×32
 	local w = look.Wave

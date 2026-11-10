@@ -8,7 +8,18 @@ local UserInputService = game:GetService("UserInputService")
 
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 
-export type Action = "Sprint" | "Crouch" | "Interact" | "Flashlight" | "Ping" | "Item1" | "Item2" | "Drop" | "TaskList"
+export type Action =
+	"Sprint"
+	| "Crouch"
+	| "Interact"
+	| "Flashlight"
+	| "Ping"
+	| "Item1"
+	| "Item2"
+	| "Drop"
+	| "TaskList"
+	| "MinigameHit"
+	| "MinigameExit"
 
 -- Binding phím bấm, hiện chỉ tập trung vào phần điều khiển trên pc
 local BINDINGS: { [Action]: { Enum.KeyCode } } = {
@@ -20,7 +31,9 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	Item1 = { Enum.KeyCode.One },
 	Item2 = { Enum.KeyCode.Two },
 	Drop = { Enum.KeyCode.G },
-	TaskList = {Enum.KeyCode.J}
+	TaskList = {Enum.KeyCode.J},
+	MinigameHit = { Enum.KeyCode.Space }, -- bấm trong mini game (Canh nhịp); HUD tắt nhảy khi đang chơi
+	MinigameExit = { Enum.KeyCode.Q }, -- thoát mini game, giữ tiến độ
 }
 
 local Input = {}

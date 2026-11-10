@@ -11,7 +11,8 @@ Util.MinScale = 0.35 -- cỡ nhỏ nhất trên điện thoại
 Util.MaxScale = 1.4
 
 -- Ngữ cảnh HUD/init.lua truyền cho từng phần
-export type ScaledItem = { frame: Frame, scale: UIScale, screenPoint: Vector2, offset: Vector2, minScale: number }
+-- size: hệ số phóng riêng của phần đó (1 = đúng cỡ thiết kế), nhân vào cả kích thước lẫn khoảng cách tới mép
+export type ScaledItem = { frame: Frame, scale: UIScale, screenPoint: Vector2, offset: Vector2, minScale: number, size: number? }
 export type Context = {
 	gui: ScreenGui,
 	controllers: { [string]: any },

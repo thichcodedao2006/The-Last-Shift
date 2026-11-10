@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lau · Xoá bảng</title>
+<style>
+  :root {
+    --bg: #0d0f12;
+    --panel: rgba(30, 27, 26, 0.92);
+    --line: rgba(255, 255, 255, 0.14);
+    --text: #f1f1ee;
+    --muted: rgba(241, 241, 238, 0.6);
+    --amber: #ffaa28;
+    --green: #3fcf5a;
+    --red: #ff4a3a;
+    --mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); overflow: hidden; }
+  .scene { position: fixed; inset: 0; background:
+      radial-gradient(ellipse at 50% 30%, rgba(170, 200, 210, 0.08), transparent 50%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 46px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 46px),
+      linear-gradient(180deg, #14181b 0%, #0b0d0f 100%); }
+  .hint-top { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--muted); text-align: center; width: 100%; padding: 0 16px; }
+
+  .mg { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); transition: opacity .25s, transform .25s; }
+  .mg.hidden { opacity: 0; transform: translate(-50%, 16px); pointer-events: none; }
+  .card {
+    position: relative; border-radius: 12px; padding: 10px 14px 12px; border: 1px solid var(--line);
+    background:
+      radial-gradient(ellipse at 85% 80%, rgba(110, 60, 35, 0.35), transparent 45%),
+      radial-gradient(ellipse at 15% 20%, rgba(255,255,255,0.04), transparent 40%),
+      var(--panel);
+    box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  .card.alert { animation: alertBorder .25s 4; }
+  .doing { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .doing .where { color: var(--muted); }
+  .doing .exit { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .key { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 5px; border: 1.5px solid rgba(255,255,255,.5); border-radius: 4px; font-size: 11px; font-weight: 700; background: rgba(0,0,0,.4); }
+
+  .boardWrap { position: relative; margin: 8px auto 0; width: 100%; max-width: 480px; aspect-ratio: 480 / 200; touch-action: none; user-select: none; cursor: none; }
+  .boardWrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .eraser { position: absolute; left: 0; top: 0; width: 13.33%; aspect-ratio: 64/48; pointer-events: none; transform: translate(-50%, -50%) rotate(-8deg); transition: transform .08s; filter: drop-shadow(0 4px 4px rgba(0,0,0,.55)); }
+  .eraser.down { transform: translate(-50%, -50%) rotate(-8deg) scale(.94); }
+  .eraser.hide { opacity: 0; }
+
+  .foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 12px; }
+  .foot .hint { display: flex; align-items: center; gap: 8px; color: var(--muted); flex: 1; min-width: 0; }
+  .bar { position: relative; width: 150px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); flex: none; }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: var(--amber); transition: background .2s; }
+  .bar .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #fff; border-radius: 1px; }
+  .pct { width: 74px; text-align: right; flex: none; }
+  .pct b { font-size: 14px; }
+  .pct small { color: var(--muted); }
+
+  .toast { position: fixed; left: 50%; bottom: 420px; transform: translateX(-50%); font-size: 18px; font-weight: 700; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .3s; pointer-events: none; text-align: center; width: 100%; padding: 0 16px; }
+  .toast.show { opacity: 1; }
+
+  .dev { position: fixed; left: 16px; top: 44px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; max-width: calc(100vw - 32px); }
+  .dev .grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .dev button, .dev select { font: inherit; font-size: 12px; color: var(--text); background: #1b1e23; border: 1px solid #2c3036; border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+  .dev .lbl { color: var(--muted); }
+  .dev .stat { color: var(--muted); }
+
+  @keyframes alertBorder { 0%,100% { border-color: var(--line); } 50% { border-color: var(--red); box-shadow: 0 0 22px rgba(255,74,58,.5); } }
+  @media (max-width: 560px) { .dev { top: 64px; } .bar { width: 90px; } .foot .hint span.long { display: none; } }
+</style>
+</head>
+<body>
+<div class="scene"></div>
+<div class="hint-top">Bản thử MG3 Lau · giữ chuột trái và rê qua lại trên bảng · <span class="key">Q</span> hoặc W/A/S/D để thoát · <span class="key">E</span> mở lại</div>
+
+<div class="dev">
+  <div class="grp">
+    <button id="btnOpen">Mở (E)</button>
+    <button id="btnMonster">Quái tới gần</button>
+    <button id="btnReset">Làm lại từ đầu</button>
+    <button id="btnGrid">Hiện lưới ô</button>
+  </div>
+  <div class="grp">
+    <span class="lbl">Mốc xoá</span>
+    <select id="selThresh"><option>75</option><option selected>85</option><option>95</option></select>
+    <span class="lbl">Số lượt / chỗ</span>
+    <select id="selPass"><option>1</option><option selected>2</option><option>3</option></select>
+    <span class="lbl">Tối thiểu</span>
+    <select id="selMin"><option value="0">không giới hạn</option><option value="2">2 s</option><option value="3" selected>3 s</option><option value="4">4 s</option></select>
+  </div>
+  <div class="grp">
+    <span class="lbl">Cỡ cái lau</span>
+    <select id="selSize"><option value="0.8">nhỏ</option><option value="1" selected>vừa</option><option value="1.25">to</option></select>
+    <span class="lbl">Chữ lạ</span>
+    <select id="selGhost"><option value="2" selected>bảng 2</option><option value="all">cả 2 bảng</option><option value="off">tắt</option></select>
+  </div>
+  <div class="stat" id="stat">—</div>
+</div>
+
+<div class="mg" id="mg">
+  <div class="card" id="card">
+    <div class="doing">
+      <span>Dọn lớp</span><span class="where">· Nhà học nhỏ 02 — bảng <span id="boardNo">1</span>/2</span>
+      <span class="exit" id="btnExit"><span class="key">Q</span> Thoát</span>
+    </div>
+    <div class="boardWrap" id="boardWrap">
+      <canvas id="cv"></canvas>
+      <svg class="eraser hide" id="eraser" viewBox="0 0 64 48">
+        <defs>
+          <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#b07a48"/><stop offset="1" stop-color="#7a4f2a"/>
+          </linearGradient>
+        </defs>
+        <rect x="2" y="30" width="60" height="14" rx="3" fill="#3a3f44"/>
+        <rect x="2" y="38" width="60" height="6" rx="2" fill="#d8d6cf" opacity=".55"/>
+        <rect x="4" y="6" width="56" height="28" rx="5" fill="url(#wood)" stroke="#5a3a1e" stroke-width="1.5"/>
+        <path d="M10 14 Q32 11 54 15 M10 22 Q30 20 54 24" stroke="#5a3a1e" stroke-width="1" fill="none" opacity=".5"/>
+        <rect x="4" y="6" width="56" height="5" rx="3" fill="#fff" opacity=".12"/>
+      </svg>
+    </div>
+    <div class="foot">
+      <span class="hint">
+        <svg width="22" height="16" viewBox="0 0 22 16"><path d="M1 8h20M5 4 1 8l4 4M17 4l4 4-4 4" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Giữ chuột trái<span class="long">, rê qua lại</span></span>
+      </span>
+      <div class="bar"><div class="fill" id="fill"></div><div class="mark" id="mark"></div></div>
+      <div class="pct"><b id="pct">0%</b> <small>/ <span id="need">85</span>%</small></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  // ---- kích thước thiết kế (đơn vị hiển thị) ----
+  const W = 480, H = 200;             // mg3_board / mg3_chalk hiển thị
+  const INNER = { x: 14, y: 12, w: 452, h: 160 };  // vùng mặt bảng (trong khung gỗ, trên khay phấn)
+  const COLS = 32, ROWS = 12;         // lưới cắt ảnh phấn
+  const ERASER = { w: 64, h: 48 };
+  const S = 2;                        // vẽ gấp đôi như Figma
+
+  const cfg = { thresh: 0.85, passes: 2, minSec: 3, size: 1, ghost: "2" };
+
+  const $ = id => document.getElementById(id);
+  const cv = $("cv"), ctx = cv.getContext("2d");
+  cv.width = W * S; cv.height = H * S;
+  const wrap = $("boardWrap"), eraserEl = $("eraser");
+
+  // ---------- RNG cố định để bảng giống nhau mỗi lần ----------
+  function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+  // ---------- mg3_board: mặt bảng + khung gỗ + khay ----------
+  function makeBoard() {
+    const c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
+    const g = c.getContext("2d"); g.scale(S, S);
+    const r = rng(7);
+    // khung gỗ
+    const wood = g.createLinearGradient(0, 0, 0, H);
+    wood.addColorStop(0, "#5b3b22"); wood.addColorStop(1, "#3b2514");
+    g.fillStyle = wood; g.beginPath(); g.roundRect(0, 0, W, H, 6); g.fill();
+    g.globalAlpha = .18; g.strokeStyle = "#1c0f06";
+    for (let i = 0; i < 40; i++) { const y = r() * H; g.lineWidth = .5 + r(); g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(W * .3, y + r() * 4 - 2, W * .7, y + r() * 4 - 2, W, y + r() * 3); g.stroke(); }
+    g.globalAlpha = 1;
+    // mặt bảng
+    g.fillStyle = "#1f2b24"; g.fillRect(INNER.x, INNER.y, INNER.w, INNER.h);
+    // vệt phấn cũ lau chưa sạch
+    for (let i = 0; i < 26; i++) {
+      const x = INNER.x + r() * INNER.w, y = INNER.y + r() * INNER.h, w = 40 + r() * 140, h = 8 + r() * 22;
+      const gr = g.createRadialGradient(x, y, 0, x, y, w / 2);
+      gr.addColorStop(0, `rgba(230,235,225,${0.04 + r() * 0.05})`); gr.addColorStop(1, "rgba(230,235,225,0)");
+      g.save(); g.translate(x, y); g.scale(1, h / w); g.translate(-x, -y);
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, w / 2, 0, 7); g.fill(); g.restore();
+    }
+    // vết xước
+    g.strokeStyle = "rgba(220,230,220,.06)"; g.lineWidth = .6;
+    for (let i = 0; i < 30; i++) { const x = INNER.x + r() * INNER.w, y = INNER.y + r() * INNER.h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + r() * 30 - 15, y + r() * 8 - 4); g.stroke(); }
+    // hạt
+    const img = g.getImageData(INNER.x * S, INNER.y * S, INNER.w * S, INNER.h * S);
+    for (let i = 0; i < img.data.length; i += 4) { const n = (r() - .5) * 10; img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n; }
+    g.putImageData(img, INNER.x * S, INNER.y * S);
+    // góc tối
+    const vig = g.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, 280);
+    vig.addColorStop(0, "rgba(0,0,0,0)"); vig.addColorStop(1, "rgba(0,0,0,.45)");
+    g.fillStyle = vig; g.fillRect(INNER.x, INNER.y, INNER.w, INNER.h);
+    // viền trong
+    g.strokeStyle = "rgba(0,0,0,.6)"; g.lineWidth = 2; g.strokeRect(INNER.x, INNER.y, INNER.w, INNER.h);
+    // khay phấn
+    const ty = INNER.y + INNER.h + 4;
+    g.fillStyle = "#2c1b0e"; g.fillRect(INNER.x - 4, ty, INNER.w + 8, 10);
+    g.fillStyle = "rgba(255,255,255,.08)"; g.fillRect(INNER.x - 4, ty, INNER.w + 8, 1.5);
+    g.fillStyle = "#e9e6dc"; g.fillRect(70, ty + 2, 22, 5); g.fillRect(100, ty + 3, 14, 4);
+    g.fillStyle = "#e0b0b0"; g.fillRect(380, ty + 2, 18, 5);
+    g.fillStyle = "rgba(255,255,255,.18)"; for (let i = 0; i < 40; i++) g.fillRect(INNER.x + r() * INNER.w, ty + 6 + r() * 3, 1.5, 1);
+    return c;
+  }
+
+  // ---------- mg3_chalk: chữ phấn, nền trong suốt ----------
+  const HAND = '"Segoe Print", "Comic Sans MS", "Bradley Hand", "Chalkboard SE", cursive';
+  const CONTENT = [
+    g => {
+      g.font = `bold 20px ${HAND}`; g.fillText("LỊCH TRỰC  tuần 12", 34, 44);
+      g.lineWidth = 2; g.beginPath(); g.moveTo(34, 52); g.lineTo(240, 54); g.stroke();
+      g.font = `15px ${HAND}`;
+      ["T2 · Hùng", "T3 · Lan", "T4 · Minh", "T5 · Tuấn"].forEach((t, i) => g.fillText(t, 40 + (i % 2) * 120, 82 + Math.floor(i / 2) * 26));
+      g.fillText("T6 · ???", 40, 134);
+      g.font = `14px ${HAND}`; g.fillText("Nhớ khoá cửa phòng 02", 40, 160);
+      // hình vẽ bên phải
+      g.lineWidth = 2.2;
+      g.beginPath(); g.arc(340, 80, 26, 0, 7); g.stroke();
+      g.beginPath(); g.moveTo(374, 80); g.lineTo(410, 80); g.lineTo(402, 74); g.moveTo(410, 80); g.lineTo(402, 86); g.stroke();
+      g.beginPath(); g.moveTo(420, 104); g.lineTo(440, 60); g.lineTo(456, 104); g.closePath(); g.stroke();
+      g.font = `16px ${HAND}`; g.fillText("∑ = 1/2 + x²", 300, 148);
+    },
+    g => {
+      g.font = `bold 19px ${HAND}`; g.fillText("Bài 7: Hàm số bậc hai", 34, 42);
+      g.font = `16px ${HAND}`;
+      g.fillText("y = ax² + bx + c", 44, 74);
+      g.fillText("Δ = b² − 4ac", 44, 100);
+      g.fillText("x = (−b ± √Δ) / 2a", 44, 126);
+      g.font = `13px ${HAND}`; g.fillText("BTVN: 1, 2, 5 (trang 48)", 44, 158);
+      // trục toạ độ + parabol
+      g.lineWidth = 1.8;
+      g.beginPath(); g.moveTo(290, 140); g.lineTo(450, 140); g.moveTo(370, 160); g.lineTo(370, 32); g.stroke();
+      g.lineWidth = 2.4; g.beginPath();
+      for (let x = -60; x <= 60; x += 3) { const px = 370 + x, py = 136 - (x * x) / 36; x === -60 ? g.moveTo(px, 136 - 100) : g.lineTo(px, py); }
+      g.stroke();
+    },
+  ];
+  const GHOST_TEXT = ["CA TRƯỚC KHÔNG AI VỀ", "ĐỪNG Ở LẠI SAU 2 GIỜ"];
+
+  function roughen(c, seed) {
+    const g = c.getContext("2d"), r = rng(seed);
+    const img = g.getImageData(0, 0, c.width, c.height), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const k = r();
+      if (k < 0.22) d[i + 3] = 0;                 // nét đứt quãng
+      else d[i + 3] = Math.min(255, d[i + 3] * (0.62 + r() * 0.38));
+    }
+    g.putImageData(img, 0, 0);
+  }
+
+  function makeChalk(i) {
+    const c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
+    const g = c.getContext("2d"); g.scale(S, S);
+    g.fillStyle = g.strokeStyle = "rgba(240,238,228,.93)"; g.lineCap = "round"; g.lineJoin = "round";
+    CONTENT[i](g);
+    roughen(c, 100 + i);
+    return c;
+  }
+  function makeGhost(i) {
+    const c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
+    const g = c.getContext("2d"); g.scale(S, S);
+    g.fillStyle = "rgba(200,90,80,.9)"; g.font = `bold 26px ${HAND}`; g.textAlign = "center";
+    g.save(); g.translate(W / 2, 108); g.rotate(-0.04); g.fillText(GHOST_TEXT[i], 0, 0); g.restore();
+    roughen(c, 300 + i);
+    return c;
+  }
+
+  // ---------- lưới ô (mô phỏng ImageLabel + ImageRectOffset) ----------
+  const cellW = INNER.w / COLS, cellH = INNER.h / ROWS;
+  function buildCells(chalk) {
+    const g = chalk.getContext("2d"), cells = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const x = INNER.x + c * cellW, y = INNER.y + r * cellH;
+      const d = g.getImageData(Math.floor(x * S), Math.floor(y * S), Math.ceil(cellW * S), Math.ceil(cellH * S)).data;
+      let a = 0; for (let i = 3; i < d.length; i += 4) a += d[i];
+      const cover = a / (255 * d.length / 4);
+      cells.push({ x, y, ink: cover > 0.012, dirt: cover > 0 ? 1 : 0 });  // ô có ít phấn vẫn vẽ, nhưng không tính %
+    }
+    return cells;
+  }
+
+  const boardImg = makeBoard();
+  const boards = [0, 1].map(i => ({ chalk: makeChalk(i), ghost: makeGhost(i), cells: null, done: false }));
+  boards.forEach(b => b.cells = buildCells(b.chalk));
+
+  // ---------- trạng thái ----------
+  let cur = 0, open = true, down = false, showGrid = false;
+  let last = null, pos = null, budget = 0, finishing = 0, sweep = -1, startT = 0, activeT = 0;
+  const dust = [];
+
+  function inkCells() { return boards[cur].cells.filter(c => c.ink); }
+  function progress() {
+    const cs = inkCells(); let s = 0; cs.forEach(c => s += c.dirt);
+    return 1 - s / cs.length;
+  }
+  function ratePerSec() {           // tổng "độ bẩn" được phép xoá mỗi giây
+    if (!cfg.minSec) return Infinity;
+    return inkCells().length * cfg.thresh / cfg.minSec;
+  }
+
+  // ---------- nhập liệu ----------
+  function toBoard(e) {
+    const r = wrap.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+  }
+  function clampEraser(p) {
+    const hw = ERASER.w * cfg.size / 2, hh = ERASER.h * cfg.size / 2;
+    return { x: Math.max(INNER.x + hw * .4, Math.min(INNER.x + INNER.w - hw * .4, p.x)), y: Math.max(INNER.y + hh * .4, Math.min(INNER.y + INNER.h - hh * .4, p.y)) };
+  }
+  function placeEraser(p) {
+    eraserEl.style.left = (p.x / W * 100) + "%"; eraserEl.style.top = (p.y / H * 100) + "%";
+    eraserEl.style.width = (ERASER.w * cfg.size / W * 100) + "%";
+  }
+  wrap.addEventListener("pointerdown", e => {
+    if (!open || finishing) return;
+    wrap.setPointerCapture(e.pointerId); down = true; eraserEl.classList.add("down");
+    pos = clampEraser(toBoard(e)); last = pos; placeEraser(pos);
+    if (!startT) startT = performance.now();
+  });
+  wrap.addEventListener("pointermove", e => {
+    if (!open) return;
+    eraserEl.classList.remove("hide");
+    pos = clampEraser(toBoard(e)); placeEraser(pos);
+  });
+  const up = () => { down = false; last = null; eraserEl.classList.remove("down"); };
+  wrap.addEventListener("pointerup", up); wrap.addEventListener("pointercancel", up);
+  wrap.addEventListener("pointerleave", () => { if (!down) eraserEl.classList.add("hide"); });
+
+  // xoá theo đoạn đường đã rê, có giới hạn tốc độ
+  function scrub(dt) {
+    if (!down || !pos || !last || finishing) { last = pos; return; }
+    const rate = ratePerSec();
+    budget = Math.min(budget + rate * dt, rate * 0.12);
+    const dx = pos.x - last.x, dy = pos.y - last.y, dist = Math.hypot(dx, dy);
+    if (dist < 0.5) return;
+    activeT += dt;
+    const ew = ERASER.w * cfg.size, eh = ERASER.h * cfg.size;
+    // một lượt đi qua 1 ô ≈ (cỡ lau + cỡ ô) quãng đường → xoá 1/passes
+    const k = 1 / (cfg.passes * ((ew + eh) / 2 + (cellW + cellH) / 2));
+    const steps = Math.ceil(dist / 4), want = [];
+    let total = 0;
+    const cells = boards[cur].cells;
+    for (let i = 1; i <= steps; i++) {
+      const px = last.x + dx * i / steps, py = last.y + dy * i / steps;
+      for (const c of cells) {
+        if (c.dirt <= 0) continue;
+        if (c.x + cellW < px - ew / 2 || c.x > px + ew / 2 || c.y + cellH < py - eh / 2 || c.y > py + eh * .3) continue;
+        const amt = (dist / steps) * k;
+        want.push([c, amt]); total += Math.min(amt, c.dirt);
+      }
+    }
+    const scale = total > budget ? budget / total : 1;
+    let erased = 0;
+    for (const [c, amt] of want) { const a = Math.min(c.dirt, amt * scale); c.dirt -= a; erased += c.ink ? a : 0; }
+    budget -= erased;
+    // bụi phấn
+    const n = Math.min(3, erased * 2.5 + (erased > 0 && Math.random() < .5 ? 1 : 0));
+    for (let i = 0; i < n; i++) dust.push({ x: pos.x + (Math.random() - .5) * ew * .8, y: pos.y + eh * .25, vx: (Math.random() - .5) * 30 - dx * .3, vy: -10 - Math.random() * 25, life: 0, max: .6 + Math.random() * .6, s: 3 + Math.random() * 5 });
+    last = pos;
+    if (progress() >= cfg.thresh) finish();
+  }
+
+  function finish() {
+    finishing = performance.now(); down = false; eraserEl.classList.remove("down");
+    const b = boards[cur]; b.done = true;
+    const secs = startT ? (activeT).toFixed(1) : "0";
+    $("stat").textContent = `Bảng ${cur + 1}: xong sau ${secs} s rê chuột`;
+    setTimeout(() => { sweep = 0; }, 350);
+    setTimeout(() => toast(`Đã xoá bảng ${cur + 1}/2`, "var(--green)"), 500);
+    setTimeout(() => {
+      if (cur === 0) { cur = 1; resetRun(); $("boardNo").textContent = 2; }
+      else { close("Dọn lớp: xong bước xoá bảng (2/2)", "var(--green)"); }
+    }, 1700);
+  }
+  function resetRun() { finishing = 0; sweep = -1; startT = 0; activeT = 0; budget = 0; }
+
+  // ---------- vẽ ----------
+  function draw(now, dt) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(boardImg, 0, 0);
+    const b = boards[cur], p = progress();
+    // phần sót tự mờ khi xong
+    const fade = finishing ? Math.max(0, 1 - (now - finishing) / 400) : 1;
+    // chữ lạ nằm dưới lớp phấn
+    const ghostOn = cfg.ghost === "all" || (cfg.ghost === "2" && cur === 1);
+    if (ghostOn) {
+      let ga = Math.max(0, Math.min(1, (p - 0.45) / 0.3)) * 0.55;
+      if (finishing) ga *= Math.max(0, 1 - (now - finishing) / 900);
+      if (ga > 0) { ctx.globalAlpha = ga * (0.85 + Math.sin(now / 90) * 0.15); ctx.drawImage(b.ghost, 0, 0); }
+    }
+    for (const c of b.cells) {
+      if (c.dirt <= 0.001) continue;
+      ctx.globalAlpha = Math.min(1, c.dirt) * fade;
+      const sx = c.x * S, sy = c.y * S, sw = cellW * S, sh = cellH * S;
+      ctx.drawImage(b.chalk, sx, sy, sw, sh, sx, sy, sw, sh);
+    }
+    ctx.globalAlpha = 1;
+    ctx.scale(S, S);
+    // bụi
+    for (let i = dust.length - 1; i >= 0; i--) {
+      const d = dust[i]; d.life += dt; if (d.life > d.max) { dust.splice(i, 1); continue; }
+      d.x += d.vx * dt; d.y += d.vy * dt; d.vy += 20 * dt; d.vx *= .97;
+      const a = (1 - d.life / d.max) * .25;
+      const gr = ctx.createRadialGradient(d.x, d.y, 0, d.x, d.y, d.s);
+      gr.addColorStop(0, `rgba(240,238,228,${a})`); gr.addColorStop(1, "rgba(240,238,228,0)");
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(d.x, d.y, d.s, 0, 7); ctx.fill();
+    }
+    // vệt sáng quét ngang khi xong
+    if (sweep >= 0) {
+      sweep += dt / 0.6;
+      const x = INNER.x - 80 + sweep * (INNER.w + 160);
+      const gr = ctx.createLinearGradient(x - 60, 0, x + 60, 0);
+      gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(.5, "rgba(255,255,255,.18)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.save(); ctx.beginPath(); ctx.rect(INNER.x, INNER.y, INNER.w, INNER.h); ctx.clip();
+      ctx.fillStyle = gr; ctx.fillRect(x - 60, INNER.y, 120, INNER.h); ctx.restore();
+      if (sweep > 1) sweep = -1;
+    }
+    if (showGrid) {
+      ctx.lineWidth = .5;
+      for (const c of b.cells) { ctx.strokeStyle = c.ink ? "rgba(255,170,40,.35)" : "rgba(255,255,255,.07)"; ctx.strokeRect(c.x, c.y, cellW, cellH); }
+    }
+    // HUD tiến độ
+    const shown = finishing ? 1 : p;
+    $("pct").textContent = Math.floor(shown * 100) + "%";
+    $("fill").style.width = Math.min(100, shown * 100) + "%";
+    $("fill").style.background = shown >= cfg.thresh ? "var(--green)" : "var(--amber)";
+  }
+
+  let prev = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+    if (open) { scrub(dt); draw(now, dt); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // ---------- mở / đóng ----------
+  function toast(msg, color) { const t = $("toast"); t.textContent = msg; t.style.color = color || "#fff"; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1600); }
+  function openGame() {
+    if (open) return;
+    if (boards.every(b => b.done)) { boards.forEach(b => { b.done = false; b.cells = buildCells(b.chalk); }); cur = 0; $("boardNo").textContent = 1; }
+    open = true; resetRun(); $("mg").classList.remove("hidden");
+  }
+  function close(msg, color) {
+    if (!open) return;
+    open = false; up(); $("mg").classList.add("hidden"); eraserEl.classList.add("hide");
+    if (msg) toast(msg, color);
+  }
+  $("btnExit").onclick = () => close(`Đã dừng · giữ ${Math.floor(progress() * 100)}% của bảng ${cur + 1}`, "var(--muted)");
+  $("btnOpen").onclick = openGame;
+  $("btnMonster").onclick = () => {
+    if (!open) return;
+    $("card").classList.remove("alert"); void $("card").offsetWidth; $("card").classList.add("alert");
+    setTimeout(() => close("Có thứ gì đó tới gần…", "var(--red)"), 900);
+  };
+  $("btnReset").onclick = () => { boards.forEach(b => { b.done = false; b.cells = buildCells(b.chalk); }); cur = 0; $("boardNo").textContent = 1; resetRun(); open = false; openGame(); $("stat").textContent = "—"; };
+  $("btnGrid").onclick = () => { showGrid = !showGrid; $("btnGrid").textContent = showGrid ? "Ẩn lưới ô" : "Hiện lưới ô"; };
+  const setMark = () => { $("mark").style.left = `calc(${cfg.thresh * 100}% - 1px)`; $("need").textContent = Math.round(cfg.thresh * 100); };
+  $("selThresh").onchange = e => { cfg.thresh = +e.target.value / 100; setMark(); };
+  $("selPass").onchange = e => cfg.passes = +e.target.value;
+  $("selMin").onchange = e => cfg.minSec = +e.target.value;
+  $("selSize").onchange = e => cfg.size = +e.target.value;
+  $("selGhost").onchange = e => cfg.ghost = e.target.value;
+  setMark();
+
+  document.addEventListener("keydown", e => {
+    if (e.repeat || e.target.tagName === "SELECT") return;
+    const k = e.key.toLowerCase();
+    if (k === "q") $("btnExit").onclick();
+    else if ("wasd".includes(k) && k.length === 1 && open) close(`Bạn đã rời bảng · giữ ${Math.floor(progress() * 100)}%`, "var(--muted)");
+    else if (k === "e") openGame();
+  });
+  window.__mg = { progress, boards, cfg, get cur() { return cur; }, get open() { return open; } };
+})();
+</script>
+</body>
+</html>

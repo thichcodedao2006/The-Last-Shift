@@ -49,7 +49,7 @@ local function updateScale()
 	local view = camera.ViewportSize
 	local fit = math.min(view.X / Util.DesignSize.X, view.Y / Util.DesignSize.Y)
 	for _, item in scaled do
-		local k = math.clamp(fit, item.minScale, Util.MaxScale)
+		local k = math.clamp(fit, item.minScale, Util.MaxScale) * (item.size or 1)
 		item.scale.Scale = k
 		item.frame.Position = UDim2.new(item.screenPoint.X, item.offset.X * k, item.screenPoint.Y, item.offset.Y * k)
 	end

@@ -10,7 +10,7 @@
 --   Ô vật phẩm: trống thì nền nhạt; nhặt đồ thì ô nảy một nhịp và hiện tên đồ phía trên vài giây; dùng/bỏ đồ thì icon thu nhỏ biến mất.
 --   Có đồ thì hiện gợi ý "[G] bỏ" bên phải.
 --   Đọc Attribute của người chơi: Battery, FlashlightOn, Item1, Item2 (docs/contracts.md).
---   Nền ô (slot_bg) và icon đèn pin là ảnh từ Figma; icon đồ chưa có nên hiện chữ tắt (điền LOOK.ItemIcons khi có).
+--   Nền ô (slot_bg), icon đèn pin và icon 9 món đồ (LOOK.ItemIcons) là ảnh đã tải lên; mã đồ chưa có ảnh thì hiện chữ tắt.
 --   ItemService (K3) còn là stub nên LOOK.DemoItems = true cho 2 ô đồ chạy dữ liệu giả; đèn pin luôn đọc dữ liệu thật.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,6 +34,7 @@ local LOOK = {
 	ScreenPoint = Vector2.new(0.5, 1),
 	Offset = Vector2.new(0, -40),
 	MinScale = 0.5,
+	Scale = 1.2, -- phóng cả hàng ô đèn pin + vật phẩm
 	SlotSize = 56,
 	SlotGap = 10, -- giữa 2 ô đồ
 	FlashlightGap = 22, -- ô đèn pin đứng tách ra bên trái
@@ -42,11 +43,30 @@ local LOOK = {
 	FlashlightOffImage = "rbxassetid://93241786042300", -- flash_off 96×96: kính tối
 	FlashlightOnImage = "rbxassetid://129290642373507", -- flash_on 96×96: kính vàng sáng, chồng khít flash_off
 	BeamImage = "", -- flashlight_beam 96×96 (tuỳ chọn), chỉ hiện khi đèn sáng
-	ItemIcons = {} :: { [string]: string }, -- mã đồ → ảnh 96×96; chưa có thì hiện chữ tắt
-	ItemNames = { -- mã đồ → tên hiện khi nhặt; chưa có thì dùng mã (tạm cho dữ liệu giả, chốt khi có ItemDefs)
+	-- Icon đồ 256×256 (thư mục HUD_256). Khoá là mã đồ, phải trùng giá trị ItemService ghi vào Item1/Item2.
+	-- Mã chưa có ảnh thì hiện 3 chữ cái đầu
+	ItemIcons = {
+		PhaoChuot = "rbxassetid://122438250995450",
+		ChiaVanNang = "rbxassetid://139054918331234",
+		DenBao = "rbxassetid://79720866372842",
+		PinDuPhong = "rbxassetid://95848104463443",
+		BangCoChan = "rbxassetid://135856893504346",
+		NuocTangLuc = "rbxassetid://82158777986861",
+		ChaiNuoc_XanhLa = "rbxassetid://104446653986955",
+		ChaiThuyTinh_Trang = "rbxassetid://74520741703544",
+		ChaiThuyTinh_Xanh = "rbxassetid://106074462264239",
+	} :: { [string]: string },
+	-- Tên hiện phía trên ô lúc vừa nhặt; mã chưa có tên thì hiện chính mã
+	ItemNames = {
 		PhaoChuot = "Pháo chuột",
-		Chai = "Chai",
-		Pin = "Pin",
+		ChiaVanNang = "Chìa vạn năng",
+		DenBao = "Đèn bão",
+		PinDuPhong = "Pin dự phòng",
+		BangCoChan = "Băng cổ chân",
+		NuocTangLuc = "Nước tăng lực",
+		ChaiNuoc_XanhLa = "Chai nước",
+		ChaiThuyTinh_Trang = "Chai thuỷ tinh trắng",
+		ChaiThuyTinh_Xanh = "Chai thuỷ tinh xanh",
 	} :: { [string]: string },
 	-- Nền ô vẽ tạm
 	SlotColor = Color3.fromRGB(0, 0, 0),
@@ -261,6 +281,7 @@ local function buildItemSlot(key: string, keyText: string, x: number): ItemSlot
 	local icon = Instance.new("ImageLabel")
 	icon.Name = "Icon"
 	icon.BackgroundTransparency = 1
+	icon.ScaleType = Enum.ScaleType.Fit -- giữ đúng tỉ lệ ảnh, không bao giờ bị méo
 	icon.AnchorPoint = Vector2.new(0.5, 0.5)
 	icon.Position = UDim2.fromScale(0.5, 0.5)
 	icon.Size = UDim2.fromOffset(look.IconSize + 6, look.IconSize + 6)
@@ -436,24 +457,28 @@ local function renderItem(slot: ItemSlot, now: number, dt: number)
 	slot.nameTag.TextStrokeTransparency = 1 - (1 - look.TextStrokeTransparency) * (1 - slot.nameTag.TextTransparency)
 end
 
--- Đồ giả: nhặt, dùng, nhặt thêm, bỏ… lặp lại
--- Hàm Demo xóa khi có hệ thống Item
+-- Đồ giả: lần lượt nhặt từng món trong ItemIcons vào ô 1 rồi ô 2, dùng/bỏ, lặp lại (để xem đủ mọi icon)
 local function runDemoItems()
+	local codes: { string } = {}
+	for code in LOOK.ItemIcons do
+		table.insert(codes, code)
+	end
+	table.sort(codes)
 	task.spawn(function()
+		local index = 0
+		local function nextCode(): string
+			index = index % #codes + 1
+			return codes[index]
+		end
 		while true do
-			demoItems.Item1 = ""
-			demoItems.Item2 = ""
-			task.wait(3)
-			demoItems.Item1 = "PhaoChuot"
-			task.wait(3)
-			demoItems.Item2 = "Chai"
-			task.wait(4)
-			demoItems.Item1 = "" -- dùng pháo
-			task.wait(3)
-			demoItems.Item1 = "Pin"
-			task.wait(3)
-			demoItems.Item2 = "" -- bỏ chai
-			task.wait(4)
+			demoItems.Item1 = nextCode() -- nhặt vào ô 1
+			task.wait(2.5)
+			demoItems.Item2 = nextCode() -- nhặt vào ô 2
+			task.wait(2.5)
+			demoItems.Item1 = "" -- dùng đồ ô 1
+			task.wait(1.5)
+			demoItems.Item2 = "" -- bỏ đồ ô 2
+			task.wait(1.5)
 		end
 	end)
 end
@@ -467,7 +492,7 @@ function Hotbar.Build(ctx: Util.Context)
 	root.Position = UDim2.new(look.ScreenPoint.X, look.Offset.X, look.ScreenPoint.Y, look.Offset.Y)
 	local scale = Instance.new("UIScale")
 	scale.Parent = root
-	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale })
+	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale })
 
 	buildFlashlight(0)
 	local itemX = look.SlotSize + look.FlashlightGap
