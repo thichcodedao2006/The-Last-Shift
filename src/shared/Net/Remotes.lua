@@ -21,6 +21,7 @@ local Remotes: { [string]: RemoteSpec } = {
 	Look = { kind = "UnreliableRemoteEvent", args = { "Vector3" }, perSecond = 12 },   -- khoảng 10 lần/giây
 	UseItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },             -- ô 1 hoặc 2
 	DropItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },            -- ô 1 hoặc 2
+	ClaimTask = { kind = "RemoteEvent", args = { "string" }, perSecond = 4 },          -- mã task chọn trên bảng giao ca
 
 	-- hai chiều: client gửi lên, server phát lại cho cả nhóm
 	Ping = { kind = "RemoteEvent", args = { "string", "Vector3" }, perSecond = 2 },     -- loại, vị trí
@@ -28,6 +29,7 @@ local Remotes: { [string]: RemoteSpec } = {
 	-- server → client: client không được gửi
 	Fx = { kind = "RemoteEvent", args = {}, perSecond = 0 },        -- loại, tham số
 	Announce = { kind = "RemoteEvent", args = {}, perSecond = 0 },  -- khóa chữ, tham số
+	OpenTaskBoard = { kind = "RemoteEvent", args = {}, perSecond = 0 }, -- giữ E xong ở bảng giao ca: mở UI chọn việc
 }
 
 return table.freeze(Remotes)

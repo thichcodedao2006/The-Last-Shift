@@ -1,116 +1,104 @@
 --!strict
 -- Controllers/Presentation/HUD/Clock (cụm K7 Trình bày, phía client)
--- Phần 1 · Đồng hồ LED (giữa mép trên)
---   Vỏ là ảnh vẽ trong Figma (clock_frame.png 400×144, hiển thị 200×72); chữ số LED 7 đoạn do code vẽ.
---   Đọc ReplicatedStorage.NightState: Clock (phút game 0–360), Alarm (Báo động → nhấp nháy đỏ).
---   Chỉ hiện giờ:phút. Dấu hai chấm nhấp nháy mỗi giây; giờ nhảy (task xong +18 phút) thì mặt số phóng to một nhịp.
+-- Phần 1 · Đồng hồ (giữa mép trên)
+--   Chỉ có chữ số, không khung: giờ:phút bằng font máy đánh chữ cũ Special Elite, màu trắng ngà như mực trên giấy
+--   cũ, viền tối mảnh + bóng đổ để đọc được cả ở chỗ sáng. Hợp với sổ giao ca kiểu giấy cũ.
+--   Đọc ReplicatedStorage.NightState: Clock (phút game 0–360), Alarm (Báo động → chữ đỏ, nhấp nháy).
+--   Dấu hai chấm nhấp nháy mỗi giây; giờ nhảy (task xong +18 phút) thì cả mặt số phóng to một nhịp.
 local TweenService = game:GetService("TweenService")
 
 local Util = require(script.Parent.Util)
 
-local corner = Util.corner
 local plainFrame = Util.plainFrame
-local DIGIT_SEGMENTS = Util.DIGIT_SEGMENTS
-type Segment = Util.Segment
 
 local Clock = {}
 
 -- Thông số hình ảnh (px trên khung thiết kế 1920×1080 trong Figma), không phải số cân bằng game
 local LOOK = {
-	CaseImage = "rbxassetid://130393442285866", -- "" thì vẽ tạm vỏ đen bằng code
-	CaseSize = Vector2.new(200, 72),
 	-- Vị trí: AnchorPoint là điểm nào của đồng hồ được ghim (0,0 góc trên trái · 0.5,0 giữa mép trên · 1,1 góc dưới phải);
 	-- ScreenPoint là chỗ ghim trên màn hình tính theo tỉ lệ (0.5, 0 = giữa mép trên);
 	-- Offset là khoảng xê dịch thêm, tính bằng px khung thiết kế, tự co giãn theo màn hình.
 	AnchorPoint = Vector2.new(0.5, 0),
 	ScreenPoint = Vector2.new(0.5, 0),
-	Offset = Vector2.new(0, 12),
-	Display = { X = 12, Y = 10, W = 176, H = 52 }, -- ô mặt số trong ảnh vỏ
-	Digit = { W = 32, H = 44, Thickness = 5 },
-	DigitX = { 0, 38, 92, 130 },
-	ColonX = 78,
-	ColonY = { 12, 28 },
-	ColonSize = 5,
-	LedWidth = 162,
-	LedColor = Color3.fromRGB(255, 170, 40), -- đổi sang Color3.fromRGB(255, 170, 40) nếu muốn LED hổ phách
-	AlarmColor = Color3.fromRGB(255, 38, 28),
-	OffTransparency = 0.92, -- thanh tắt vẫn mờ như LED thật
-	GlowThickness = 2,
-	GlowTransparency = 0.65,
+	Offset = Vector2.new(0, 10),
+	Size = Vector2.new(200, 60),
+	ColonWidth = 22, -- ô dấu hai chấm ở giữa; giờ căn phải về phía nó, phút căn trái
+	Font = Font.new("rbxasset://fonts/families/SpecialElite.json"),
+	TextSize = 50,
+	Color = Color3.fromRGB(232, 223, 200), -- trắng ngà
+	AlarmColor = Color3.fromRGB(214, 40, 30),
+	Stroke = Color3.fromRGB(20, 12, 8),
+	StrokeTransparency = 0.35,
+	ShadowOffset = Vector2.new(2, 3),
+	ShadowTransparency = 0.45,
+	ColonOffTransparency = 0.85, -- dấu hai chấm lúc tắt vẫn mờ mờ
 	AlarmBlinkPerSecond = 3,
 	PulseMinMinutes = 5, -- giờ nhảy từ 5 phút trở lên thì phóng to một nhịp
 	PulseScale = 1.12,
 	PulseSeconds = 0.35,
 }
 
--- Đồng hồ
-local ledPulse: UIScale
-local digits: { { [string]: Segment } } = {}
-local colonDots: { Frame } = {}
+type Part = { main: TextLabel, shadow: TextLabel }
+
+local pulse: UIScale
+local hours: Part
+local colon: Part
+local minutes: Part
 local nightState: Instance? = nil
 local lastClock: number? = nil
 
+-- Một ô chữ: bóng đen lệch xuống dưới phải, chữ chính phía trên
+local function part(parent: Instance, name: string, x: number, width: number, align: Enum.TextXAlignment): Part
+	local look = LOOK
+	local function label(isShadow: boolean): TextLabel
+		local t = Instance.new("TextLabel")
+		t.Name = if isShadow then name .. "Shadow" else name
+		t.BackgroundTransparency = 1
+		t.FontFace = look.Font
+		t.TextSize = look.TextSize
+		t.TextXAlignment = align
+		t.Size = UDim2.fromOffset(width, look.Size.Y)
+		local offset = if isShadow then look.ShadowOffset else Vector2.zero
+		t.Position = UDim2.fromOffset(x + offset.X, offset.Y)
+		if isShadow then
+			t.TextColor3 = Color3.new(0, 0, 0)
+			t.TextTransparency = look.ShadowTransparency
+			t.TextStrokeTransparency = 1
+		else
+			t.TextColor3 = look.Color
+			t.TextStrokeColor3 = look.Stroke
+			t.TextStrokeTransparency = look.StrokeTransparency
+			t.ZIndex = 2
+		end
+		t.Parent = parent
+		return t
+	end
+	return { shadow = label(true), main = label(false) }
+end
+
+local function setText(p: Part, text: string)
+	p.main.Text = text
+	p.shadow.Text = text
+end
+
 local function build(ctx: Util.Context)
 	local look = LOOK
-	local clock = plainFrame("Clock", look.CaseSize, Vector2.zero, ctx.gui)
+	local clock = plainFrame("Clock", look.Size, Vector2.zero, ctx.gui)
 	clock.AnchorPoint = look.AnchorPoint
 	clock.Position = UDim2.new(look.ScreenPoint.X, look.Offset.X, look.ScreenPoint.Y, look.Offset.Y)
 	local scale = Instance.new("UIScale")
 	scale.Parent = clock
 	ctx.addScaled({ frame = clock, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = Util.MinScale })
 
-	local case = Instance.new("ImageLabel")
-	case.Name = "Case"
-	case.Size = UDim2.fromScale(1, 1)
-	case.BackgroundTransparency = 1
-	case.Image = look.CaseImage
-	case.Parent = clock
+	local face = plainFrame("Face", look.Size, Vector2.zero, clock)
+	pulse = Instance.new("UIScale")
+	pulse.Parent = face
 
-	local d = look.Digit
-	local led = plainFrame(
-		"LED",
-		Vector2.new(look.LedWidth, d.H),
-		Vector2.new(look.Display.X + (look.Display.W - look.LedWidth) / 2, look.Display.Y + (look.Display.H - d.H) / 2),
-		clock
-	)
-	ledPulse = Instance.new("UIScale")
-	ledPulse.Parent = led
-
-	local t = d.Thickness
-	local half = d.H / 2
-	local segmentRects: { [string]: { number } } = {
-		a = { 3, 0, d.W - 6, t },
-		b = { d.W - t, 3, t, half - 4 },
-		c = { d.W - t, half + 1, t, half - 4 },
-		d = { 3, d.H - t, d.W - 6, t },
-		e = { 0, half + 1, t, half - 4 },
-		f = { 0, 3, t, half - 4 },
-		g = { 3, half - t / 2, d.W - 6, t },
-	}
-	for i, x in look.DigitX do
-		local holder = plainFrame("Digit" .. i, Vector2.new(d.W, d.H), Vector2.new(x, 0), led)
-		local segments: { [string]: Segment } = {}
-		for name, r in segmentRects do
-			local bar = plainFrame(name, Vector2.new(r[3], r[4]), Vector2.new(r[1], r[2]), holder)
-			bar.BackgroundTransparency = 0
-			bar.BackgroundColor3 = look.LedColor
-			corner(bar, 2)
-			local glow = Instance.new("UIStroke")
-			glow.Color = look.LedColor
-			glow.Thickness = look.GlowThickness
-			glow.Transparency = look.GlowTransparency
-			glow.Parent = bar
-			segments[name] = { bar = bar, glow = glow }
-		end
-		digits[i] = segments
-	end
-	for i, y in look.ColonY do
-		local dot = plainFrame("Colon" .. i, Vector2.new(look.ColonSize, look.ColonSize), Vector2.new(look.ColonX, y), led)
-		dot.BackgroundTransparency = 0
-		dot.BackgroundColor3 = look.LedColor
-		corner(dot, 1)
-		table.insert(colonDots, dot)
-	end
+	local half = (look.Size.X - look.ColonWidth) / 2
+	hours = part(face, "Hours", 0, half, Enum.TextXAlignment.Right)
+	colon = part(face, "Colon", half, look.ColonWidth, Enum.TextXAlignment.Center)
+	minutes = part(face, "Minutes", half + look.ColonWidth, half, Enum.TextXAlignment.Left)
+	setText(colon, ":")
 end
 
 local function render(now: number)
@@ -120,37 +108,31 @@ local function render(now: number)
 	end
 	local look = LOOK
 	local clockValue = state:GetAttribute("Clock")
-	local minutes = if type(clockValue) == "number" then clockValue else 0
+	local value = if type(clockValue) == "number" then clockValue else 0
 	local alarm = state:GetAttribute("Alarm") == true
 
-	local m = math.floor(minutes) % 1440
-	local text = string.format("%02d%02d", m // 60, m % 60)
-	local color = if alarm then look.AlarmColor else look.LedColor
+	local m = math.floor(value) % 1440
+	setText(hours, string.format("%02d", m // 60))
+	setText(minutes, string.format("%02d", m % 60))
+
+	local color = if alarm then look.AlarmColor else look.Color
 	local blinkOff = alarm and math.floor(now * look.AlarmBlinkPerSecond) % 2 == 1
-
-	for i = 1, 4 do
-		local lit = DIGIT_SEGMENTS[tonumber(string.sub(text, i, i)) or 0]
-		for name, segment in digits[i] do
-			local on = string.find(lit, name, 1, true) ~= nil and not blinkOff
-			segment.bar.BackgroundColor3 = color
-			segment.bar.BackgroundTransparency = if on then 0 else look.OffTransparency
-			segment.glow.Color = color
-			segment.glow.Enabled = on
-		end
+	local digitsTransparency = if blinkOff then 0.6 else 0
+	for _, p in { hours, minutes } do
+		p.main.TextColor3 = color
+		p.main.TextTransparency = digitsTransparency
 	end
-
 	local colonOn = math.floor(now) % 2 == 0 and not blinkOff
-	for _, dot in colonDots do
-		dot.BackgroundColor3 = color
-		dot.BackgroundTransparency = if colonOn then 0 else look.OffTransparency
-	end
+	colon.main.TextColor3 = color
+	colon.main.TextTransparency = if colonOn then 0 else look.ColonOffTransparency
+	colon.shadow.TextTransparency = if colonOn then look.ShadowTransparency else 1
 
 	-- Giờ nhảy (task xong +18 phút): mặt số phóng to rồi thu về
-	if lastClock ~= nil and minutes - lastClock >= look.PulseMinMinutes then
-		ledPulse.Scale = look.PulseScale
-		TweenService:Create(ledPulse, TweenInfo.new(look.PulseSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	if lastClock ~= nil and value - lastClock >= look.PulseMinMinutes then
+		pulse.Scale = look.PulseScale
+		TweenService:Create(pulse, TweenInfo.new(look.PulseSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 	end
-	lastClock = minutes
+	lastClock = value
 end
 
 function Clock.Build(ctx: Util.Context)

@@ -1,0 +1,607 @@
+--!strict
+-- Controllers/Presentation/TaskBoardUI (cụm K7 Trình bày, phía client)
+-- Bảng giao ca ở nhà bảo vệ 41: giữ E vào bảng (server gửi OpenTaskBoard) thì mở UI giữa màn hình để chọn việc.
+--   Bảng gỗ cố định (đủ chỗ cho MaxTasks việc), ghim 2 tờ giấy cạnh nhau: tờ trái nửa đầu danh sách (làm tròn lên),
+--   tờ phải nửa sau; số thứ tự chạy liền 1 → n. Hai tờ cao bằng nhau, dài ra theo số việc: đầu tờ + n mảnh dòng
+--   (mỗi việc một mảnh) + chân tờ, nên giấy dài mà texture không bị kéo.
+--   Mỗi dòng chỉ có tên việc và nơi làm. Bên phải: "CÒN TRỐNG" · tên người nhận + "đã nhận" (dòng mờ) ·
+--   tên mình + "việc của bạn" (khoanh đỏ) · tên người làm + "đã xong" (gạch ngang).
+--   Bấm việc còn trống là nhận ngay (gửi ClaimTask, server kiểm). Đang cầm việc chưa xong thì dòng nháy đỏ.
+--   Mẩu giấy dưới bảng ghi trạng thái. Đóng: Q, hoặc đi lại.
+-- Đọc NightState.Tasks/<mã> (Title, Building, Order, Done, Owner, OwnerId) và Player.ActiveTask (do server Night/TaskClaim ghi).
+-- Bản thử: khi NightState chưa có việc nào (map thiếu TaskNode…) bảng tự hiện 7 việc Đêm 1 mẫu, nhận việc chỉ ở client.
+-- Lệnh chat /bang mở/đóng bảng, /bang xong (xong việc của mình trong bản thử), /bang moi (làm mới bản thử).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
+
+local Defs = require(ReplicatedStorage.Shared.Defs)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Util = require(script.Parent.HUD.Util)
+
+local plainFrame = Util.plainFrame
+local tween = Util.tween
+
+local TaskBoardUI = {}
+
+-- Thông số hình ảnh (px trên khung thiết kế 1920×1080), không phải số cân bằng game
+local LOOK = {
+	BoardImage = "rbxassetid://129346725612092", -- tb_board 1000×740
+	TopImage = "rbxassetid://135371847140202", -- tb_sheet_top 780×188 (đầu tờ, 2 đinh ghim, vạch kẻ)
+	RowImage = "rbxassetid://123211978142578", -- tb_sheet_row 780×108 (một dòng, xếp chồng)
+	BottomImage = "rbxassetid://83967703990005", -- tb_sheet_bottom 780×100 (chân tờ, băng keo)
+	RingImage = "rbxassetid://101147516042913", -- tb_spin: vòng khoanh đỏ quanh việc của mình
+	NoteImage = "rbxassetid://102366660338985", -- tb_note 600×80, 9-slice ngang
+	PinImage = "rbxassetid://107684919814650", -- nb_pin (dùng lại của sổ giao ca)
+	Size = Vector2.new(1000, 740),
+	MinScale = 0.45,
+	Scale = 1.1, -- 1080p: bảng khoảng 1100×815 px
+	MaxTasks = 16, -- bảng gỗ đủ chỗ cho bấy nhiêu việc
+	MinRows = 3, -- tờ giấy không ngắn hơn bấy nhiêu dòng
+	Sheet = { W = 390, Gap = 60, Y = 40, Top = 94, Row = 54, Bottom = 50 },
+	-- Chân tờ: nếu frame tb_sheet_bottom rộng hơn tờ giấy (vd băng keo thò ra ngoài) thì chỉnh 2 số này cho mép giấy khớp
+	BottomX = 0, -- lệch trái (px hiển thị, âm = sang trái)
+	BottomW = 390, -- bề rộng hiển thị của ảnh chân tờ
+	Note = { Y = 660, H = 40, W = 580, Slice = Rect.new(100, 0, 500, 80) },
+	TitleFont = Font.new("rbxasset://fonts/families/SpecialElite.json"),
+	HandFont = Font.new("rbxasset://fonts/families/PatrickHand.json"),
+	Ink = Color3.fromRGB(43, 34, 25),
+	RedInk = Color3.fromRGB(142, 42, 34),
+	BlueInk = Color3.fromRGB(31, 53, 80),
+	GreenInk = Color3.fromRGB(61, 90, 42),
+	TakenTransparency = 0.6,
+	Hover = Color3.fromRGB(255, 245, 210),
+	Flash = Color3.fromRGB(255, 74, 58),
+	Demo = true,
+}
+
+type Row = { id: string, title: string, place: string, order: number, done: boolean, owner: string, ownerId: number }
+
+local player = Players.LocalPlayer
+local gui: ScreenGui
+local holder: Frame
+local sheets: { Frame } = {}
+local note: ImageLabel
+local noteText: TextLabel
+local modal: TextButton
+local input: any = nil
+local nightState: Instance? = nil
+local scaled: { Util.ScaledItem } = {}
+local humanoid: Humanoid? = nil
+
+local isOpen = false
+local dirty = true
+local warnUntil = 0
+local demoRows: { Row }? = nil -- /bang khi chưa có việc thật
+
+local function text(value: any): string
+	return if typeof(value) == "string" then value else ""
+end
+
+local function buildingName(code: string): string
+	if code == "" then
+		return ""
+	end
+	return (Defs.Buildings :: any)[code] or ("Toà " .. code)
+end
+
+local function tasksFolder(): Instance?
+	return nightState and nightState:FindFirstChild("Tasks")
+end
+
+local function demoList(): { Row }
+	local list: { Row } = {}
+	local keys = (Defs.NightTemplates :: any)[1] or {}
+	for i, key in keys :: { string } do
+		local template = (Defs.TaskTemplates :: any)[key]
+		table.insert(list, {
+			id = "demo_" .. key,
+			title = if template then template.Title else key,
+			place = buildingName(if template and template.Buildings then template.Buildings[1] else ""),
+			order = i,
+			done = false,
+			owner = if i == 2 then "Hùng" else "",
+			ownerId = if i == 2 then -1 else 0,
+		})
+	end
+	return list
+end
+
+local function readRows(): { Row }
+	local folder = tasksFolder()
+	local rows: { Row } = {}
+	if folder and #folder:GetChildren() > 0 then
+		for _, child in folder:GetChildren() do
+			local title = text(child:GetAttribute("Title"))
+			local order = child:GetAttribute("Order")
+			local ownerId = child:GetAttribute("OwnerId")
+			table.insert(rows, {
+				id = child.Name,
+				title = if title ~= "" then title else child.Name,
+				place = buildingName(text(child:GetAttribute("Building"))),
+				order = if typeof(order) == "number" then order else 0,
+				done = child:GetAttribute("Done") == true,
+				owner = text(child:GetAttribute("Owner")),
+				ownerId = if typeof(ownerId) == "number" then ownerId else 0,
+			})
+		end
+		table.sort(rows, function(a, b)
+			if a.order ~= b.order then
+				return a.order < b.order
+			end
+			return a.id < b.id
+		end)
+		return rows
+	end
+	-- Đêm chưa có việc thật (map chưa có TaskNode hoặc TaskPicker chưa bốc): bản thử hiện 7 việc Đêm 1 mẫu
+	if LOOK.Demo then
+		demoRows = demoRows or demoList()
+		return demoRows :: { Row }
+	end
+	return rows
+end
+
+local function myActive(rows: { Row }): Row?
+	if demoRows and rows == demoRows then
+		for _, r in rows do
+			if r.ownerId == player.UserId and not r.done then
+				return r
+			end
+		end
+		for _, r in rows do
+			if r.ownerId == player.UserId then
+				return r
+			end
+		end
+		return nil
+	end
+	local id = text(player:GetAttribute("ActiveTask"))
+	for _, r in rows do
+		if r.id == id then
+			return r
+		end
+	end
+	return nil
+end
+
+local function newLabel(parent: Instance, props: { [string]: any }): TextLabel
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1
+	t.TextColor3 = LOOK.Ink
+	t.FontFace = LOOK.HandFont
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.TextTruncate = Enum.TextTruncate.AtEnd
+	t.Interactable = false
+	for k, v in props do
+		(t :: any)[k] = v
+	end
+	t.Parent = parent
+	return t
+end
+
+local function newImage(parent: Instance, id: string, position: Vector2, size: Vector2): ImageLabel
+	local img = Instance.new("ImageLabel")
+	img.BackgroundTransparency = 1
+	img.Image = id
+	img.ScaleType = Enum.ScaleType.Stretch
+	img.Position = UDim2.fromOffset(position.X, position.Y)
+	img.Size = UDim2.fromOffset(size.X, size.Y)
+	img.Interactable = false
+	img.Parent = parent
+	return img
+end
+
+local function claim(r: Row, rowButton: TextButton)
+	local rows = readRows()
+	local mine = myActive(rows)
+	if mine and not mine.done then
+		-- đang cầm việc chưa xong: dòng nháy đỏ
+		rowButton.BackgroundColor3 = LOOK.Flash
+		rowButton.BackgroundTransparency = 0.7
+		tween(rowButton, 0.6, { BackgroundTransparency = 1 })
+		warnUntil = os.clock() + 1.6
+		dirty = true
+		return
+	end
+	if demoRows and rows == demoRows then
+		r.owner = player.DisplayName
+		r.ownerId = player.UserId
+		dirty = true
+		return
+	end
+	Net.Fire("ClaimTask", r.id)
+end
+
+-- Vẽ một tờ giấy: đầu tờ, n mảnh dòng, chân tờ; trả về chiều cao
+local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: number, isFirst: boolean, busy: boolean)
+	sheet:ClearAllChildren()
+	local s = LOOK.Sheet
+	local h = s.Top + rowCount * s.Row + s.Bottom
+	sheet.Size = UDim2.fromOffset(s.W, h)
+	newImage(sheet, LOOK.TopImage, Vector2.zero, Vector2.new(s.W, s.Top))
+	for k = 1, rowCount do
+		newImage(sheet, LOOK.RowImage, Vector2.new(0, s.Top + (k - 1) * s.Row), Vector2.new(s.W, s.Row))
+	end
+	newImage(sheet, LOOK.BottomImage, Vector2.new(LOOK.BottomX, s.Top + rowCount * s.Row), Vector2.new(LOOK.BottomW, s.Bottom))
+
+	newLabel(sheet, {
+		Text = if isFirst then "BẢNG GIAO CA" else "(TIẾP)",
+		FontFace = LOOK.TitleFont,
+		TextSize = 30,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(20, 14),
+		Size = UDim2.fromOffset(s.W - 40, 38),
+		ZIndex = 2,
+	})
+	if isFirst then
+		newLabel(sheet, {
+			Text = "Mỗi người một việc · xong mới nhận tiếp",
+			FontFace = LOOK.TitleFont,
+			TextSize = 15,
+			TextTransparency = 0.3,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(20, 52),
+			Size = UDim2.fromOffset(s.W - 40, 20),
+			ZIndex = 2,
+		})
+	end
+
+	for k, r in list do
+		local y = s.Top + (k - 1) * s.Row
+		local mine = r.ownerId == player.UserId and r.ownerId ~= 0
+		local taken = r.owner ~= "" and not mine and not r.done
+		local free = r.owner == "" and not r.done
+		local fade = if r.done or taken then LOOK.TakenTransparency else 0
+
+		local button = Instance.new("TextButton")
+		button.Name = "Row" .. (offset + k)
+		button.Text = ""
+		button.AutoButtonColor = false
+		button.BackgroundColor3 = LOOK.Hover
+		button.BackgroundTransparency = 1
+		button.BorderSizePixel = 0
+		button.Position = UDim2.fromOffset(18, y)
+		button.Size = UDim2.fromOffset(s.W - 36, s.Row - 3)
+		button.ZIndex = 2
+		button.Parent = sheet
+		if free then
+			button.MouseEnter:Connect(function()
+				if not busy then
+					button.BackgroundTransparency = 0.55
+				end
+			end)
+			button.MouseLeave:Connect(function()
+				button.BackgroundTransparency = 1
+			end)
+			button.Activated:Connect(function()
+				claim(r, button)
+			end)
+		end
+
+		if mine and not r.done then
+			newImage(sheet, LOOK.RingImage, Vector2.new(16, y + 4), Vector2.new(s.W - 36 - 100, s.Row - 8)).ZIndex = 4
+		end
+		newLabel(sheet, {
+			Text = string.format("%d.", offset + k),
+			FontFace = LOOK.TitleFont,
+			TextSize = 20,
+			TextTransparency = math.max(fade, 0.3),
+			Position = UDim2.fromOffset(24, y + 12),
+			Size = UDim2.fromOffset(34, 28),
+			ZIndex = 3,
+		})
+		local title = newLabel(sheet, {
+			Text = r.title,
+			TextSize = 27,
+			TextTransparency = fade,
+			Position = UDim2.fromOffset(58, y + 1),
+			Size = UDim2.fromOffset(s.W - 58 - 118, 30),
+			ZIndex = 3,
+		})
+		if r.done then
+			-- gạch ngang việc đã xong
+			local strike = plainFrame("Strike", Vector2.new(0, 2), Vector2.new(58, y + 17), sheet)
+			strike.BackgroundTransparency = 0.4
+			strike.BackgroundColor3 = LOOK.Ink
+			strike.ZIndex = 4
+			local function fit()
+				local design, screen = title.Size.X.Offset, title.AbsoluteSize.X
+				local k2 = if design > 0 and screen > 0 then screen / design else 1
+				strike.Size = UDim2.fromOffset(math.min(title.TextBounds.X / k2, design), 2)
+			end
+			fit()
+			title:GetPropertyChangedSignal("TextBounds"):Connect(fit)
+		end
+		newImage(sheet, LOOK.PinImage, Vector2.new(58, y + 33), Vector2.new(12, 15)).ImageTransparency = fade
+		newLabel(sheet, {
+			Text = r.place,
+			TextSize = 19,
+			TextTransparency = math.max(fade, 0.28),
+			Position = UDim2.fromOffset(74, y + 30),
+			Size = UDim2.fromOffset(s.W - 74 - 118, 22),
+			ZIndex = 3,
+		})
+
+		-- cột trạng thái bên phải
+		local right = s.W - 26
+		if free then
+			newLabel(sheet, {
+				Text = "CÒN TRỐNG",
+				FontFace = LOOK.TitleFont,
+				TextSize = 15,
+				TextTransparency = if busy then 0.65 else 0.35,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.fromOffset(right - 110, y + 15),
+				Size = UDim2.fromOffset(110, 22),
+				ZIndex = 3,
+			})
+		else
+			local nameColor = if r.done then LOOK.GreenInk elseif mine then LOOK.RedInk else LOOK.BlueInk
+			newLabel(sheet, {
+				Text = r.owner,
+				TextSize = 25,
+				TextColor3 = nameColor,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Rotation = -4,
+				Position = UDim2.fromOffset(right - 110, y + 1),
+				Size = UDim2.fromOffset(110, 30),
+				ZIndex = 3,
+			})
+			newLabel(sheet, {
+				Text = if r.done then "đã xong" elseif mine then "việc của bạn" else "đã nhận",
+				TextSize = 15,
+				TextTransparency = 0.35,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.fromOffset(right - 110, y + 31),
+				Size = UDim2.fromOffset(110, 18),
+				ZIndex = 3,
+			})
+		end
+	end
+end
+
+local function render()
+	dirty = false
+	local rows = readRows()
+	local mine = myActive(rows)
+	local busy = mine ~= nil and not mine.done
+	local left = math.ceil(#rows / 2)
+	local parts = { {}, {} } :: { { Row } }
+	for i, r in rows do
+		table.insert(parts[if i <= left then 1 else 2], r)
+	end
+	local rowCount = math.clamp(math.max(#parts[1], #parts[2]), LOOK.MinRows, math.ceil(LOOK.MaxTasks / 2))
+	drawSheet(sheets[1], parts[1], 0, rowCount, true, busy)
+	drawSheet(sheets[2], parts[2], left, rowCount, false, busy)
+
+	local message
+	if os.clock() < warnUntil and mine then
+		message = `Làm xong <b>{mine.title}</b> đã rồi mới nhận việc mới.`
+	elseif busy and mine then
+		message = `Bạn đang cầm: <b>{mine.title}</b> — làm xong mới nhận việc mới.`
+	elseif mine and mine.done then
+		message = `Đã xong <b>{mine.title}</b>. Chọn việc tiếp theo.`
+	elseif #rows == 0 then
+		message = "Chưa có việc nào được giao."
+	elseif demoRows and rows == demoRows and not (busy or (mine and mine.done)) then
+		message = "Bản thử: đêm chưa có việc thật, đây là 7 việc mẫu."
+	else
+		local anyFree = false
+		for _, r in rows do
+			anyFree = anyFree or (r.owner == "" and not r.done)
+		end
+		message = if anyFree then "Chọn một việc còn trống." else "Đã hết việc trống."
+	end
+	noteText.Text = message
+	noteText.TextColor3 = if busy or os.clock() < warnUntil then LOOK.RedInk else LOOK.Ink
+end
+
+local function setOpen(open: boolean)
+	if isOpen == open then
+		return
+	end
+	isOpen = open
+	modal.Modal = open -- góc nhìn thứ nhất khoá chuột; Modal thả chuột ra để bấm chọn việc
+	if open then
+		render()
+		holder.Visible = true
+		local content = holder:FindFirstChild("Content") :: Frame
+		content.Position = UDim2.fromOffset(0, 24)
+		tween(content, 0.2, { Position = UDim2.fromOffset(0, 0) }, 0, Enum.EasingStyle.Back)
+	else
+		holder.Visible = false
+	end
+end
+
+local function updateScale()
+	local camera = workspace.CurrentCamera
+	if camera == nil then
+		return
+	end
+	local view = camera.ViewportSize
+	local fit = math.min(view.X / Util.DesignSize.X, view.Y / Util.DesignSize.Y)
+	for _, item in scaled do
+		local k = math.clamp(fit, item.minScale, Util.MaxScale) * (item.size or 1)
+		item.scale.Scale = k
+		item.frame.Position = UDim2.new(item.screenPoint.X, item.offset.X * k, item.screenPoint.Y, item.offset.Y * k)
+	end
+end
+
+local function build()
+	local look = LOOK
+	gui = Instance.new("ScreenGui")
+	gui.Name = "TaskBoardUI"
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 6
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	holder = plainFrame("Board", look.Size, Vector2.zero, gui)
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Visible = false
+	local s = Instance.new("UIScale")
+	s.Parent = holder
+	table.insert(scaled, { frame = holder, scale = s, screenPoint = Vector2.new(0.5, 0.5), offset = Vector2.zero, minScale = look.MinScale, size = look.Scale })
+
+	local content = plainFrame("Content", look.Size, Vector2.zero, holder)
+	modal = Instance.new("TextButton")
+	modal.Name = "ModalArea"
+	modal.Text = ""
+	modal.AutoButtonColor = false
+	modal.BackgroundTransparency = 1
+	modal.Size = UDim2.fromScale(1, 1)
+	modal.ZIndex = 0
+	modal.Parent = content
+	newImage(content, look.BoardImage, Vector2.zero, look.Size)
+
+	local sw = look.Sheet
+	local side = (look.Size.X - sw.W * 2 - sw.Gap) / 2
+	for k = 1, 2 do
+		local sheet = plainFrame("Sheet" .. k, Vector2.new(sw.W, 400), Vector2.new(side + (k - 1) * (sw.W + sw.Gap), sw.Y), content)
+		sheet.ZIndex = 2
+		sheets[k] = sheet
+	end
+
+	local n = look.Note
+	note = newImage(content, look.NoteImage, Vector2.new((look.Size.X - n.W) / 2, n.Y), Vector2.new(n.W, n.H))
+	note.ScaleType = Enum.ScaleType.Slice
+	note.SliceCenter = n.Slice
+	note.SliceScale = 0.5
+	note.ZIndex = 3
+	noteText = newLabel(note, {
+		Text = "",
+		TextSize = 22,
+		RichText = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(40, 4),
+		Size = UDim2.fromOffset(n.W - 60, n.H - 4),
+		ZIndex = 4,
+	})
+	newLabel(content, {
+		Text = "[Q] Đóng",
+		FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold),
+		TextSize = 14,
+		TextColor3 = Color3.fromRGB(241, 241, 238),
+		TextTransparency = 0.4,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Position = UDim2.fromOffset(look.Size.X - 140, look.Size.Y - 34),
+		Size = UDim2.fromOffset(110, 18),
+		ZIndex = 3,
+	})
+end
+
+
+local function watch(folder: Instance)
+	local function hook(row: Instance)
+		row.AttributeChanged:Connect(function()
+			dirty = true
+		end)
+	end
+	for _, row in folder:GetChildren() do
+		hook(row)
+	end
+	folder.ChildAdded:Connect(function(row)
+		hook(row)
+		dirty = true
+	end)
+	folder.ChildRemoved:Connect(function()
+		dirty = true
+	end)
+end
+
+function TaskBoardUI.Init(controllers: { [string]: any })
+	input = controllers.Input
+	build()
+end
+
+function TaskBoardUI.Start()
+	gui.Parent = player:WaitForChild("PlayerGui")
+	updateScale()
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+	end
+
+	Net.OnClient("OpenTaskBoard", function()
+		setOpen(true)
+	end)
+	if input then
+		input.Pressed:Connect(function(action: string)
+			if action == "MinigameExit" then
+				setOpen(false)
+			end
+		end)
+	end
+	player:GetAttributeChangedSignal("ActiveTask"):Connect(function()
+		dirty = true
+	end)
+
+	local function trackHumanoid(character: Model?)
+		humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	end
+	trackHumanoid(player.Character)
+	player.CharacterAdded:Connect(function(character)
+		character:WaitForChild("Humanoid", 5)
+		trackHumanoid(character)
+	end)
+
+	task.spawn(function()
+		local state = ReplicatedStorage:WaitForChild("NightState")
+		nightState = state
+		local folder = state:FindFirstChild("Tasks")
+		if folder then
+			watch(folder)
+		end
+		state.ChildAdded:Connect(function(child)
+			if child.Name == "Tasks" then
+				watch(child)
+				dirty = true
+			end
+		end)
+	end)
+
+	local wasWarning = false
+	RunService.RenderStepped:Connect(function()
+		if not isOpen then
+			return
+		end
+		local h = humanoid
+		if h and h.MoveDirection.Magnitude > 0.1 then
+			setOpen(false) -- đi lại thì đóng bảng
+			return
+		end
+		local warning = os.clock() < warnUntil
+		if dirty or warning ~= wasWarning then
+			wasWarning = warning
+			render()
+		end
+	end)
+
+	if LOOK.Demo then
+		local command = Instance.new("TextChatCommand")
+		command.Name = "TaskBoardDemoCommand"
+		command.PrimaryAlias = "/bang"
+		command.Triggered:Connect(function(_source: TextSource, message: string)
+			local arg = string.lower(string.match(message, "^%S+%s+(%S+)") or "")
+			local folder = tasksFolder()
+			local hasReal = folder ~= nil and #folder:GetChildren() > 0
+			if not hasReal and (demoRows == nil or arg == "moi") then
+				demoRows = demoList()
+			end
+			if arg == "xong" and demoRows then
+				-- bản thử: xong việc của mình
+				for _, r in demoRows do
+					if r.ownerId == player.UserId then
+						r.done = true
+					end
+				end
+			end
+			dirty = true
+			setOpen(not isOpen or arg ~= "")
+		end)
+		command.Parent = TextChatService
+	end
+end
+
+return TaskBoardUI

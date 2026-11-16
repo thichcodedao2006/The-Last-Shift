@@ -3,7 +3,7 @@
 -- Bảng giao task trong nhà bảo vệ 41: liệt kê task của đêm để người chơi đọc lúc vào ca (C1.1).
 --   Bảng là Part có tag "TaskBoard", trong có SurfaceGui và TextLabel tiêu đề (giữ nguyên chữ của Builder).
 --   Code thu tiêu đề lên phần trên, thêm TextLabel "TaskList" phía dưới. Chỉ đổi trên client, không gửi gì lên server.
---   Đọc NightState.Tasks/<mã> (Title, Building, Main, Order, Done) và NightState (Phase, TasksDone, TasksMin), giống HUD/Tasks.
+--   Đọc NightState.Tasks/<mã> (Title, Building, Main, Order, Done) và NightState (Phase, TasksDone, TasksMin), giống sổ giao ca (Presentation/Notebook).
 --   Thứ tự: task chính trước, task phụ sau, cùng nhóm theo Order. Task xong gạch ngang, chữ xanh.
 --   StreamingEnabled: ở xa bảng có thể bị gỡ rồi tới lại thành instance mới, nên dựng lại mỗi lần tag xuất hiện.
 local CollectionService = game:GetService("CollectionService")
