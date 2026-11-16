@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bảng giao ca</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Special+Elite&family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0f12;
+    --text: #f1f1ee;
+    --muted: rgba(241, 241, 238, 0.6);
+    --paper: #d8c7a0;
+    --ink: #2b2219;
+    --red-ink: #8e2a22;
+    --hand: "Patrick Hand", "Segoe Print", "Comic Sans MS", cursive;
+    --type: "Special Elite", "Courier New", monospace;
+    --mono: "Roboto Mono", ui-monospace, Menlo, Consolas, monospace;
+    --row: 54px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); overflow: hidden; }
+  .scene { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 40%, rgba(255, 220, 160, .07), transparent 60%), linear-gradient(180deg, #171310 0%, #0b0907 100%); }
+  .hint-top { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--muted); text-align: center; width: 100%; padding: 0 16px; z-index: 5; }
+  .key { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 5px; border: 1.5px solid rgba(255,255,255,.5); border-radius: 4px; font-size: 11px; font-weight: 700; background: rgba(0,0,0,.4); color: #fff; }
+
+  /* bảng gỗ nằm ngang, 2 tờ giấy cạnh nhau; cả bảng co cho vừa màn hình */
+  .board { position: fixed; left: 50%; top: 50%; transform-origin: center; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 10; }
+  .board.open { opacity: 1; pointer-events: auto; }
+  .wood { position: absolute; inset: 0; border-radius: 6px;
+    background:
+      repeating-linear-gradient(92deg, rgba(0,0,0,.18) 0 2px, transparent 2px 23px),
+      repeating-linear-gradient(88deg, rgba(255,220,170,.05) 0 1px, transparent 1px 41px),
+      linear-gradient(160deg, #4a3221, #2c1d12 60%, #22160d);
+    box-shadow: 0 24px 50px rgba(0,0,0,.7), inset 0 0 0 10px #1c120b, inset 0 0 0 12px rgba(255,210,150,.08), inset 0 0 60px rgba(0,0,0,.6); }
+  .sheet { position: absolute; width: 390px;
+    background:
+      radial-gradient(ellipse at 100% 100%, rgba(60, 35, 15, .45), transparent 32%),
+      radial-gradient(ellipse at 0% 100%, rgba(60, 35, 15, .35), transparent 28%),
+      radial-gradient(ellipse at 100% 0%, rgba(60, 35, 15, .3), transparent 26%),
+      radial-gradient(ellipse at 55% 35%, rgba(255, 245, 220, .22), transparent 50%),
+      var(--paper);
+    box-shadow: 0 6px 14px rgba(0,0,0,.55), inset 0 0 30px rgba(70, 45, 20, .35); transition: height .25s; }
+  .sheet .grain { position: absolute; inset: 0; mix-blend-mode: multiply; opacity: .5; pointer-events: none; }
+  .pin { position: absolute; top: 12px; width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #e05a4a, #8e2018 60%, #4a0c08); box-shadow: 2px 3px 3px rgba(0,0,0,.5); z-index: 3; }
+  .tape { position: absolute; bottom: 26px; width: 64px; height: 20px; background: rgba(230, 215, 170, .55); box-shadow: 0 1px 2px rgba(0,0,0,.2); z-index: 3; }
+
+  .head { position: absolute; left: 26px; right: 26px; top: 26px; text-align: center; color: var(--ink); }
+  .head h1 { margin: 0; font-family: var(--type); font-weight: 400; font-size: 24px; letter-spacing: 3px; }
+  .head .sub { font-family: var(--type); font-size: 12px; letter-spacing: .5px; opacity: .7; margin-top: 4px; }
+  .head .rule { height: 2px; background: rgba(43,34,25,.55); margin-top: 9px; }
+
+  .rows { position: absolute; left: 18px; right: 18px; top: 94px; list-style: none; margin: 0; padding: 0; }
+  .row { position: relative; display: flex; align-items: center; gap: 10px; height: var(--row); padding: 0 8px; border-bottom: 1.5px dashed rgba(43,34,25,.28); color: var(--ink); cursor: pointer; transition: background .15s; }
+  .row .no { flex: none; width: 30px; font-family: var(--type); font-size: 17px; opacity: .7; }
+  .row .main { flex: 1; min-width: 0; }
+  .row .title { font-family: var(--hand); font-size: 23px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .place { font-family: var(--hand); font-size: 16px; opacity: .72; display: flex; align-items: center; gap: 5px; margin-top: 3px; white-space: nowrap; overflow: hidden; }
+  .row .state { flex: none; width: 96px; text-align: right; font-family: var(--hand); font-size: 17px; }
+  .row .state .free { font-family: var(--type); font-size: 12px; opacity: .6; letter-spacing: .5px; }
+  .row .state .sig { display: block; font-size: 21px; color: #1f3550; transform: rotate(-4deg); line-height: 1; }
+  .row .state .lbl { display: block; font-size: 13px; opacity: .65; }
+  .row.free:hover { background: rgba(255, 245, 210, .45); }
+  .row.free:hover .free { opacity: 1; color: var(--red-ink); }
+  .row.free:hover .free::before { content: "→ "; }
+  .row.taken, .row.done { cursor: default; }
+  .row.taken .main, .row.taken .no { opacity: .38; }
+  .row.done .main, .row.done .no { opacity: .35; }
+  .row.done .title { text-decoration: line-through; text-decoration-thickness: 2px; }
+  .row.mine { cursor: default; background: rgba(142, 42, 34, .07); }
+  .row.mine .ring { position: absolute; left: 0; right: 104px; top: 5px; bottom: 5px; border: 2.5px solid rgba(142, 42, 34, .7); border-radius: 50% / 45%; transform: rotate(-1.2deg); pointer-events: none; }
+  .row.mine .state .sig { color: var(--red-ink); }
+  .row.locked { cursor: not-allowed; }
+  .row.flash { animation: flash .6s; }
+
+  /* dòng trạng thái ghi trên mẩu giấy nhỏ dưới bảng */
+  .note { position: absolute; left: 50%; transform: translateX(-50%) rotate(.6deg); padding: 6px 18px; background: #cfbd93; color: var(--ink); font-family: var(--hand); font-size: 19px; white-space: nowrap; box-shadow: 0 4px 8px rgba(0,0,0,.45); z-index: 4; }
+  .note .warn { color: var(--red-ink); }
+  .close { position: absolute; right: 22px; bottom: 14px; font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; cursor: pointer; z-index: 4; }
+
+  .toast { position: fixed; left: 50%; top: 40px; transform: translateX(-50%); font-size: 18px; font-weight: 700; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .3s; pointer-events: none; text-align: center; width: 100%; padding: 0 16px; z-index: 12; }
+  .toast.show { opacity: 1; }
+
+  .dev { position: fixed; left: 16px; top: 44px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; z-index: 20; max-width: 280px; }
+  .dev .grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .dev button, .dev select { font: inherit; font-size: 12px; color: var(--text); background: #1b1e23; border: 1px solid #2c3036; border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+  .dev .lbl { color: var(--muted); }
+  @keyframes flash { 0% { background: rgba(255, 74, 58, .25); } 100% { background: transparent; } }
+</style>
+</head>
+<body>
+<div class="scene"></div>
+<div class="hint-top">Bản thử bảng giao ca · <span class="key">E</span> mở bảng · bấm một việc còn trống để nhận · <span class="key">Q</span> đóng</div>
+
+<div class="dev">
+  <span class="lbl">Bạn là: <b style="color:#fff">Tâm</b></span>
+  <div class="grp"><span class="lbl">Số việc trong đêm:</span>
+    <select id="selCount"></select>
+  </div>
+  <div class="grp">
+    <button id="btnOther">Người khác nhận 1 việc</button>
+    <button id="btnDone">Xong việc của tôi</button>
+    <button id="btnReset">Đêm mới</button>
+  </div>
+  <span class="lbl">Việc 8 trở đi là tên giả, chỉ để xem bảng giãn ra.</span>
+</div>
+
+<div class="board" id="board">
+  <div class="wood"></div>
+  <div class="sheet" id="sheetA"></div>
+  <div class="sheet" id="sheetB"></div>
+  <div class="note" id="note"></div>
+  <div class="close" id="btnClose"><span class="key">Q</span> Đóng</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const ME = "Tâm";
+  const OTHERS = ["Hùng", "Lan", "Minh"];
+  // 7 việc Đêm 1 (TaskDefs) + tên giả cho Đêm 2–3 để xem bảng giãn
+  const POOL = [
+    ["Thu chìa xe", "Bãi xe 44"], ["Khoá vòi", "Nhà vệ sinh 37"], ["Dọn lớp", "Nhà học nhỏ 02"],
+    ["Tắt đèn pha", "Sân ném 43"], ["Đóng khối nhà", "Dãy nhà 01"], ["Cất hồ sơ", "Văn phòng GV 07"],
+    ["Tắt loa", "Hội trường 12"], ["Kiểm tra nhà kho", "Nhà kho 27"], ["Khoá cổng KTX", "KTX B2 17"],
+    ["Tắt máy bơm", "Trạm điện 24"], ["Đóng cửa nhà ăn", "Nhà ăn 21"], ["Cất quân trang", "Kho quân trang 30"],
+    ["Gom ghế căng tin", "Căng tin 33"], ["Tuần tra trạm gác", "Trạm gác 42"], ["Tắt đèn sân", "Sân tập trung 26"],
+    ["Khoá nhà công vụ", "Nhà công vụ 31"],
+  ];
+  // Bảng gỗ cố định, đủ chỗ cho MAX_TASKS việc; hai tờ giấy nhỏ hơn bảng và chỉ dài ra theo số việc
+  const MAX_TASKS = 16;
+  const ROW = 54, HEAD = 94, PAD = 50, SHEET_W = 390, GAP = 60, TOP = 40, NOTE_H = 86;
+  const MAX_SHEET_H = HEAD + Math.ceil(MAX_TASKS / 2) * ROW + PAD;
+  const BOARD_W = 1000, BOARD_H = TOP + MAX_SHEET_H + NOTE_H;
+  const SIDE = (BOARD_W - SHEET_W * 2 - GAP) / 2;
+  const $ = id => document.getElementById(id);
+  for (let n = 5; n <= 16; n++) $("selCount").insertAdjacentHTML("beforeend", `<option ${n === 7 ? "selected" : ""}>${n}</option>`);
+
+  let open = false, count = 7, tasks = [], state = {};
+  const pin = '<svg width="12" height="15" viewBox="0 0 16 20"><path d="M8 19 C3 12 2 9 2 7 a6 6 0 0 1 12 0 c0 2 -1 5 -6 12z" stroke="#2b2219" stroke-width="2" fill="none"/><circle cx="8" cy="7" r="2" fill="#2b2219"/></svg>';
+  const grain = '<svg class="grain" width="100%" height="100%"><filter id="pn"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3" seed="11"/><feColorMatrix values="0 0 0 0 .35  0 0 0 0 .25  0 0 0 0 .12  0 0 0 .5 0"/></filter><rect width="100%" height="100%" filter="url(#pn)"/></svg>';
+
+  function myTask() { return tasks.find(t => state[t.id].owner === ME); }
+  function busy() { const t = myTask(); return t && !state[t.id].done; }
+
+  function rowHtml(t, i, isBusy) {
+    const s = state[t.id];
+    let cls = "row", right;
+    if (s.done) { cls += " done"; right = `<span class="sig" style="color:#3d5a2a">${s.owner || ""}</span><span class="lbl">đã xong</span>`; }
+    else if (s.owner === ME) { cls += " mine"; right = `<span class="sig">${ME}</span><span class="lbl">việc của bạn</span>`; }
+    else if (s.owner) { cls += " taken"; right = `<span class="sig">${s.owner}</span><span class="lbl">đã nhận</span>`; }
+    else { cls += isBusy ? " locked" : " free"; right = `<span class="free">CÒN TRỐNG</span>`; }
+    return `<li class="${cls}" data-id="${t.id}">${s.owner === ME && !s.done ? '<span class="ring"></span>' : ""}
+      <span class="no">${i + 1}.</span>
+      <div class="main"><div class="title">${t.title}</div><div class="place">${pin}${t.place}</div></div>
+      <div class="state">${right}</div></li>`;
+  }
+
+  // Chia đôi theo thứ tự: tờ trái nhận nửa đầu (làm tròn lên), tờ phải nửa sau; số thứ tự chạy liền 1 → n
+  function render() {
+    const isBusy = busy(), mine = myTask();
+    const left = Math.ceil(tasks.length / 2);
+    const parts = [tasks.slice(0, left), tasks.slice(left)];
+    const maxRows = Math.max(parts[0].length, parts[1].length);
+    const sheetH = HEAD + Math.max(maxRows, 3) * ROW + PAD; // hai tờ cao bằng nhau, dài ra theo số việc (không vượt bảng)
+    const board = $("board");
+    board.style.width = BOARD_W + "px"; board.style.height = BOARD_H + "px";
+    ["sheetA", "sheetB"].forEach((sid, k) => {
+      const el = $(sid);
+      el.style.left = (SIDE + k * (SHEET_W + GAP)) + "px"; el.style.top = TOP + "px"; el.style.height = sheetH + "px";
+      el.style.transform = `rotate(${k ? 0.7 : -0.8}deg)`;
+      const offset = k ? left : 0;
+      el.innerHTML = grain + `<div class="pin" style="left:22px"></div><div class="pin" style="right:22px"></div>
+        <div class="tape" style="left:-16px;transform:rotate(-38deg)"></div><div class="tape" style="right:-18px;transform:rotate(34deg)"></div>
+        <div class="head"><h1>${k ? "(TIẾP)" : "BẢNG GIAO CA"}</h1><div class="sub">${k ? "&nbsp;" : "Mỗi người một việc · xong mới nhận tiếp"}</div><div class="rule"></div></div>
+        <ol class="rows">${parts[k].map((t, i) => rowHtml(t, offset + i, isBusy)).join("")}</ol>`;
+    });
+    const note = $("note");
+    note.style.top = (BOARD_H - 62) + "px"; // mẩu giấy ghim cố định ở mép dưới bảng
+    note.innerHTML = isBusy ? `<span class="warn">Bạn đang cầm: <b>${mine.title}</b> — làm xong mới nhận việc mới.</span>`
+      : mine && state[mine.id].done ? `Đã xong <b>${mine.title}</b>. Chọn việc tiếp theo.`
+      : tasks.some(t => !state[t.id].owner) ? "Chọn một việc còn trống." : "Đã hết việc trống.";
+    fit();
+  }
+
+  function fit() {
+    const b = $("board"), w = parseFloat(b.style.width), h = parseFloat(b.style.height);
+    const k = Math.min(1, (innerWidth - 32) / w, (innerHeight - 80) / h);
+    b.style.transform = `translate(-50%, -50%) scale(${k})`;
+  }
+  addEventListener("resize", fit);
+
+  function toast(msg, color) { const t = $("toast"); t.textContent = msg; t.style.color = color || "#fff"; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1600); }
+
+  $("board").addEventListener("click", e => {
+    const row = e.target.closest(".row"); if (!row) return;
+    const id = row.dataset.id, s = state[id], t = tasks.find(x => x.id === id);
+    if (s.owner || s.done) return;
+    if (busy()) { row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); toast("Làm xong việc đang cầm đã", "#ff8a7a"); return; }
+    s.owner = ME; render(); toast(`Đã nhận: ${t.title}`, "#9dffb4");
+  });
+
+  function setOpen(v) { open = v; $("board").classList.toggle("open", v); }
+  document.addEventListener("keydown", e => {
+    if (e.repeat || e.target.tagName === "SELECT") return;
+    if (e.code === "KeyE" && !open) setOpen(true);
+    else if ((e.code === "KeyQ" || e.code === "Escape") && open) setOpen(false);
+  });
+  $("btnClose").onclick = () => setOpen(false);
+  $("btnOther").onclick = () => {
+    const free = tasks.filter(t => !state[t.id].owner);
+    const busyOthers = new Set(tasks.filter(t => state[t.id].owner && state[t.id].owner !== ME && !state[t.id].done).map(t => state[t.id].owner));
+    const who = OTHERS.find(n => !busyOthers.has(n));
+    if (!free.length || !who) { toast("Không còn việc trống hoặc người rảnh", "#ff8a7a"); return; }
+    const t = free[Math.floor(Math.random() * free.length)];
+    state[t.id].owner = who; render(); toast(`${who} đã nhận: ${t.title}`);
+  };
+  $("btnDone").onclick = () => { const t = myTask(); if (t && !state[t.id].done) { state[t.id].done = true; render(); toast(`Xong: ${t.title}`, "#9dffb4"); } };
+  function reset() {
+    tasks = POOL.slice(0, count).map(([title, place], i) => ({ id: "t" + i, title, place }));
+    state = {}; tasks.forEach(t => state[t.id] = { owner: null, done: false });
+    state.t1.owner = "Hùng";
+  }
+  $("btnReset").onclick = () => { reset(); render(); };
+  $("selCount").onchange = e => { count = +e.target.value; reset(); render(); };
+  reset(); render(); setOpen(true);
+})();
+</script>
+</body>
+</html>
