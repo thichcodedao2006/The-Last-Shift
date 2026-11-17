@@ -14,6 +14,7 @@
 --   ItemService (K3) còn là stub nên LOOK.DemoItems = true cho 2 ô đồ chạy dữ liệu giả; đèn pin luôn đọc dữ liệu thật.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(script.Parent.Util)
@@ -34,7 +35,8 @@ local LOOK = {
 	ScreenPoint = Vector2.new(0.5, 1),
 	Offset = Vector2.new(0, -40),
 	MinScale = 0.5,
-	Scale = 1.2, -- phóng cả hàng ô đèn pin + vật phẩm
+	Scale = 1.5, -- phóng cả hàng ô đèn pin + vật phẩm (ô khoảng 84 px ở 1080p)
+	SizeCommand = false, -- true: bật lệnh chat /hotbar <hệ số> để thử cỡ trong lúc chơi
 	SlotSize = 56,
 	SlotGap = 10, -- giữa 2 ô đồ
 	FlashlightGap = 22, -- ô đèn pin đứng tách ra bên trái
@@ -483,6 +485,24 @@ local function runDemoItems()
 	end)
 end
 
+-- Thử cỡ hotbar ngay trong lúc chơi: /hotbar 1.45 (chỉ đổi trong lượt chơi này, chốt số rồi ghi vào LOOK.Scale)
+local scaledItem: Util.ScaledItem? = nil
+
+local function applySize(size: number)
+	local item = scaledItem
+	local camera = workspace.CurrentCamera
+	if item == nil or camera == nil then
+		return
+	end
+	item.size = size
+	-- tính giống HUD/init.updateScale để đổi ngay, không chờ đổi cỡ cửa sổ
+	local view = camera.ViewportSize
+	local fit = math.min(view.X / Util.DesignSize.X, view.Y / Util.DesignSize.Y)
+	local k = math.clamp(fit, item.minScale, Util.MaxScale) * size
+	item.scale.Scale = k
+	item.frame.Position = UDim2.new(item.screenPoint.X, item.offset.X * k, item.screenPoint.Y, item.offset.Y * k)
+end
+
 function Hotbar.Build(ctx: Util.Context)
 	local look = LOOK
 	local width = look.SlotSize * 3 + look.SlotGap + look.FlashlightGap
@@ -492,7 +512,8 @@ function Hotbar.Build(ctx: Util.Context)
 	root.Position = UDim2.new(look.ScreenPoint.X, look.Offset.X, look.ScreenPoint.Y, look.Offset.Y)
 	local scale = Instance.new("UIScale")
 	scale.Parent = root
-	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale })
+	scaledItem = { frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale }
+	ctx.addScaled(scaledItem :: Util.ScaledItem)
 
 	buildFlashlight(0)
 	local itemX = look.SlotSize + look.FlashlightGap
@@ -520,6 +541,23 @@ end
 function Hotbar.Start(_ctx: Util.Context)
 	if LOOK.DemoItems then
 		runDemoItems()
+	end
+	if LOOK.SizeCommand then
+		local command = Instance.new("TextChatCommand")
+		command.Name = "HotbarSizeCommand"
+		command.PrimaryAlias = "/hotbar"
+		command.Triggered:Connect(function(_source: TextSource, message: string)
+			local value = tonumber(string.match(message, "^%S+%s+([%d%.]+)") or "")
+			if value == nil or value <= 0 or value > 4 then
+				print(`[Hotbar] Dùng: /hotbar <hệ số>, ví dụ /hotbar 1.45 · hiện tại {scaledItem and scaledItem.size or LOOK.Scale}`)
+				return
+			end
+			applySize(value)
+			local camera = workspace.CurrentCamera
+			local view = if camera then camera.ViewportSize else Vector2.zero
+			print(string.format("[Hotbar] Scale = %s → ô khoảng %d px ở 1080p (màn hiện tại %dx%d)", tostring(value), math.floor(LOOK.SlotSize * value + 0.5), view.X, view.Y))
+		end)
+		command.Parent = TextChatService
 	end
 end
 
