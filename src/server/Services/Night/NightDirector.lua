@@ -202,6 +202,43 @@ end
 
 -- Bắt đầu đêm ---------------------------------------------------------------
 
+-- Chặn 2 khung cửa nhà bảo vệ 41 lúc chờ đủ người
+local DOORWAY_NAMES = { "CuaChinh", "CuaSau_Moi" }
+local doorBlockers: { BasePart } = {}
+
+local function blockGuardHouseDoors()
+	local house = workspace:FindFirstChild("41_NhaBaoVe", true)
+	local doors = house and house:FindFirstChild("Cua")
+	if doors == nil then
+		warn("[NightDirector] Không tìm thấy 41_NhaBaoVe/Cua để chặn cửa lúc chờ")
+		return
+	end
+	for _, name in DOORWAY_NAMES do
+		local frame = doors:FindFirstChild(name)
+		if frame and frame:IsA("Model") then
+			local cf, size = frame:GetBoundingBox()
+			local blocker = Instance.new("Part")
+			blocker.Name = "ChanCuaLucCho"
+			blocker.Anchored = true
+			blocker.CanCollide = true
+			blocker.CanQuery = false -- không chặn tia nhìn và tương tác
+			blocker.CanTouch = false
+			blocker.Transparency = 1
+			blocker.CFrame = cf
+			blocker.Size = Vector3.new(size.X, size.Y, math.max(size.Z, 2))
+			blocker.Parent = frame
+			table.insert(doorBlockers, blocker)
+		end
+	end
+end
+
+local function openGuardHouseDoors()
+	for _, blocker in doorBlockers do
+		blocker:Destroy()
+	end
+	table.clear(doorBlockers)
+end
+
 local function waitForPlayers()
 	local since = os.clock()
 	local announced = -1
@@ -277,6 +314,7 @@ local function beginNight()
 	if delay > 0 then
 		task.wait(delay)
 	end
+	openGuardHouseDoors()
 	if phase ~= "Night" then
 		return -- đêm đã kết thúc trong lúc chờ (mọi người rời)
 	end
@@ -366,6 +404,7 @@ function NightDirector.Start()
 		readJoinData(p)
 	end
 
+	blockGuardHouseDoors()
 	waitForPlayers()
 	beginNight()
 

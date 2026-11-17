@@ -419,6 +419,8 @@ function DoorService.Start()
 	services.InteractionService.Register(LEAF_TAG, {
 		HoldSeconds = Config.Door.HoldSeconds,
 		Text = "Đóng / mở cửa",
+		DoneSound = false,
+		Compact = true, -- chỉ "E" ở tâm màn hình + thanh tiến độ ngang
 		CanUse = function(_p: Player, target: Instance): boolean
 			local leaf = leaves[target]
 			return leaf ~= nil and not leaf.door.busy and not isLocked(leaf.door.model)
