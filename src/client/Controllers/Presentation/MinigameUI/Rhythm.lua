@@ -1,6 +1,6 @@
 --!strict
 -- Controllers/Presentation/MinigameUI/Rhythm (cụm K7 Trình bày, phía client)
--- Phần 7 · Mini game Canh nhịp (tắt tủ loa ở Hội trường 12, thay cầu chì ở trạm 24)
+-- Mini game Canh nhịp (tắt tủ loa ở Hội trường 12)
 --   Panel kim loại gỉ giữa phía dưới màn hình, trên hàng ô vật phẩm. Bên trong:
 --     dải "Đang làm" (tên task · toà — bước, [Q] Thoát) → mặt đồng hồ VU có ô xanh và kim quét
 --     → chấm chuỗi trúng + tốc độ + gợi ý [Space] → thanh tiến độ, %, thời gian còn lại ước tính.

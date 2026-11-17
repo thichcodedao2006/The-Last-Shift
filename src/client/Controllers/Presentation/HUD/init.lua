@@ -5,10 +5,9 @@
 --   Clock   · đồng hồ LED giữa mép trên
 --   Sanity  · ECG + số sanity góc trên phải
 --   Stamina · thanh con suốt ở mép dưới
---   Tasks   · bảng task ở mép phải
---   Notebook · sổ tay nhiệm vụ giữa màn hình (phím J), mỗi trang một nhiệm vụ, lật trang bằng Q / E
 --   Teammates · avatar đồng đội dưới thanh Sanity, viền theo sanity, đếm ngược khi ngất
 --   Hotbar  · ô đèn pin + 2 ô vật phẩm giữa mép dưới
+-- Task không còn nằm trên HUD: xem trong sổ giao ca (controller Presentation/Notebook, phím J).
 -- Mỗi phần có LOOK riêng ở đầu file (thông số hình ảnh) và các hàm Build(ctx), Start(ctx)?, Render(dt, now), Rescale(fit)?.
 -- Rojo dựng thư mục có init.lua thành một ModuleScript tên HUD, các file khác là con của nó,
 -- nên Main chỉ nạp HUD làm controller; các phần con không bị nạp riêng.
@@ -30,10 +29,8 @@ local PARTS: { Part } = {
 	require(script.Clock) :: any,
 	require(script.Sanity) :: any,
 	require(script.Stamina) :: any,
-	require(script.Tasks) :: any,
 	require(script.Teammates) :: any,
 	require(script.Hotbar) :: any,
-	require(script.Notebook) :: any, -- vẽ sau cùng: sổ mở thì nằm trên các phần khác
 }
 
 local HUD = {}

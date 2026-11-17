@@ -3,17 +3,14 @@
 -- Phần 2 · Sanity dạng ECG (góc trên phải, không khung)
 --   Dải sóng là ảnh vẽ trong Figma (một nhịp 76×32, nối liền hai đầu), code cho trượt theo nhịp tim.
 --   Đọc Attribute của người chơi: Sanity, MaxSanity, State (Downed/Dead), InSafeZone.
---   Màu theo mốc Config.Sanity.Tiers (≥70 xanh, 30–69 vàng, <30 đỏ + sóng loạn). Số thật hiện bằng LED 3 chữ số.
+--   Màu theo mốc Config.Sanity.Tiers (≥70 xanh, 30–69 vàng, <30 đỏ + sóng loạn). Số thật hiện bằng font Special Elite.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(script.Parent.Util)
 
-local corner = Util.corner
 local plainFrame = Util.plainFrame
-local DIGIT_SEGMENTS = Util.DIGIT_SEGMENTS
-type Segment = Util.Segment
 
 local player = Players.LocalPlayer
 
@@ -35,10 +32,9 @@ local LOOK = {
 	ShadowTransparency = 0.45,
 	FlatlineY = 18, -- đường thẳng khi chết, khớp đường nền của sóng
 	FlatlineThickness = 4,
-	Digit = { W = 14, H = 24, Thickness = 3 },
-	DigitX = { 84, 101, 118 },
-	DigitY = 8,
-	DigitStrokeTransparency = 0.25, -- viền đen quanh số để đọc được trên nền sáng
+	Font = Font.new("rbxasset://fonts/families/SpecialElite.json"), -- font máy đánh chữ cũ, giống đồng hồ
+	Number = { X = 78, Y = 2, W = 54, H = 36, Size = 30 }, -- số thật, căn phải sát dấu +
+	NumberStrokeTransparency = 0.35, -- viền tối quanh số để đọc được trên nền sáng
 	PlusX = 134,
 	PlusY = 2,
 	PlusSize = 14,
@@ -63,7 +59,8 @@ local waveStrip: Strip
 local shadowStrip: Strip
 local flatline: Frame
 local flatShadow: Frame
-local sanityDigits: { { [string]: Segment } } = {}
+local numberText: TextLabel
+local numberShadow: TextLabel
 local plusLabel: TextLabel
 local wavePhase = 0 -- 0–1 trong một nhịp
 local currentWave = ""
@@ -71,33 +68,29 @@ local lastSanity: number? = nil
 local flashColor = Color3.new(1, 1, 1)
 local flashUntil = 0
 
--- Một chữ số LED 7 đoạn; viền dùng làm bóng đen (sanity) thay vì ánh phát sáng
-local function sevenSegment(parent: Instance, name: string, d: { W: number, H: number, Thickness: number }, position: Vector2): { [string]: Segment }
-	local holder = plainFrame(name, Vector2.new(d.W, d.H), position, parent)
-	local t = d.Thickness
-	local half = d.H / 2
-	local rects: { [string]: { number } } = {
-		a = { 2, 0, d.W - 4, t },
-		b = { d.W - t, 2, t, half - 3 },
-		c = { d.W - t, half + 1, t, half - 3 },
-		d = { 2, d.H - t, d.W - 4, t },
-		e = { 0, half + 1, t, half - 3 },
-		f = { 0, 2, t, half - 3 },
-		g = { 2, half - t / 2, d.W - 4, t },
-	}
-	local segments: { [string]: Segment } = {}
-	for segName, r in rects do
-		local bar = plainFrame(segName, Vector2.new(r[3], r[4]), Vector2.new(r[1], r[2]), holder)
-		bar.BackgroundTransparency = 0
-		corner(bar, 1)
-		local outline = Instance.new("UIStroke")
-		outline.Color = Color3.new(0, 0, 0)
-		outline.Thickness = 1.5
-		outline.Transparency = LOOK.DigitStrokeTransparency
-		outline.Parent = bar
-		segments[segName] = { bar = bar, glow = outline }
+-- Số sanity: bóng đen lệch xuống dưới phải, chữ chính phía trên (font máy đánh chữ cũ, giống đồng hồ)
+local function numberLabel(parent: Instance, isShadow: boolean): TextLabel
+	local look = LOOK
+	local n = look.Number
+	local t = Instance.new("TextLabel")
+	t.Name = if isShadow then "NumberShadow" else "Number"
+	t.BackgroundTransparency = 1
+	t.FontFace = look.Font
+	t.TextSize = n.Size
+	t.TextXAlignment = Enum.TextXAlignment.Right
+	local offset = if isShadow then look.ShadowOffset else Vector2.zero
+	t.Position = UDim2.fromOffset(n.X + offset.X, n.Y + offset.Y)
+	t.Size = UDim2.fromOffset(n.W, n.H)
+	if isShadow then
+		t.TextColor3 = Color3.new(0, 0, 0)
+		t.TextTransparency = look.ShadowTransparency
+	else
+		t.TextStrokeColor3 = Color3.fromRGB(20, 12, 8)
+		t.TextStrokeTransparency = look.NumberStrokeTransparency
+		t.ZIndex = 2
 	end
-	return segments
+	t.Parent = parent
+	return t
 end
 
 -- Dải 3 ô ảnh sóng đặt liền nhau; trượt sang trái một ô rồi quay lại nên trông như chạy mãi
@@ -155,9 +148,8 @@ local function build(ctx: Util.Context)
 	flatline = plainFrame("Flatline", Vector2.new(w.W, look.FlatlineThickness), Vector2.new(0, look.FlatlineY), waveGroup)
 	flatline.BackgroundTransparency = 0
 
-	for i, x in look.DigitX do
-		sanityDigits[i] = sevenSegment(root, "Digit" .. i, look.Digit, Vector2.new(x, look.DigitY))
-	end
+	numberShadow = numberLabel(root, true)
+	numberText = numberLabel(root, false)
 
 	plusLabel = Instance.new("TextLabel")
 	plusLabel.Name = "SafeZone"
@@ -242,18 +234,13 @@ local function render(dt: number, now: number)
 		end
 	end
 
-	-- Số thật, 3 chữ số, không có số 0 ở đầu
-	local text = string.format("%3d", math.clamp(math.floor(sanity + 0.5), 0, 999))
-	for i = 1, 3 do
-		local ch = string.sub(text, i, i)
-		local lit = if ch == " " then "" else DIGIT_SEGMENTS[tonumber(ch) or 0]
-		for segName, segment in sanityDigits[i] do
-			local on = string.find(lit, segName, 1, true) ~= nil
-			segment.bar.BackgroundColor3 = numberColor
-			segment.bar.BackgroundTransparency = if on then (if downed then look.DownedTransparency else 0) else 1
-			segment.glow.Enabled = on
-		end
-	end
+	-- Số thật, không có số 0 ở đầu
+	local text = tostring(math.clamp(math.floor(sanity + 0.5), 0, 999))
+	numberText.Text = text
+	numberShadow.Text = text
+	numberText.TextColor3 = numberColor
+	numberText.TextTransparency = if downed then look.DownedTransparency else 0
+	numberShadow.TextTransparency = if downed then 1 else look.ShadowTransparency
 
 	-- Dấu + khi đang hồi sanity trong khu an toàn
 	plusLabel.Visible = safe and not dead

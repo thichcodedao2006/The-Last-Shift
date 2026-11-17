@@ -39,7 +39,7 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	MinigameExit = { Enum.KeyCode.Q }, -- thoát mini game, giữ tiến độ
 }
 
--- Phím khi sổ tay nhiệm vụ đang mở (HUD/Notebook). Context này ưu tiên cao hơn và Sink, nên Q/E/J không tới
+-- Phím khi sổ tay nhiệm vụ đang mở (Presentation/Notebook, sổ một trang nên Q/E chỉ bị chặn). Context này ưu tiên cao hơn và Sink, nên Q/E/J không tới
 -- PlayerActions: E lật trang chứ không tương tác. Chỉ bật khi sổ mở (Input.SetNotebookOpen).
 local NOTEBOOK_BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	PagePrev = { Enum.KeyCode.Q },
