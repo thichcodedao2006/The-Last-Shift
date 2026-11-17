@@ -235,10 +235,10 @@ function FlashlightService.Start()
 		aimLight(state)
 	end)
 
-	-- Chết thì tắt đèn
+	-- Chết/ Nằm bò cũng Tắt đèn
 	Services.PlayerState.Changed:Connect(function(p: Player, _old: string, new: string)
 		local state = states[p]
-		if state and new == "Dead" then
+		if state and (new == "Downed" or new == "Dead") then
 			setOn(p, state, false)
 		end
 	end)

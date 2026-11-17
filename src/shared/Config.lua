@@ -140,6 +140,7 @@ Config.Monster = {
 	PatrolSpeed = 16,
 	ChaseSpeed = 23,
 	ChaseRampSeconds = 4,         -- tăng tốc 16 → 23 trong 4 giây
+	StartAcceleration = 16, 	  -- đứng yên thì tăng từ 0 -> 16 trong 1s
 	LoseTrackSeconds = 8,
 	CooldownSeconds = 30,         -- yên 30 giây sau mỗi lần bắt hoặc mất dấu
 	BreachSeconds = 2,            -- quái mở cửa đã đóng mất 2 giây

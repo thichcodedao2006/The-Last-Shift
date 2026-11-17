@@ -70,6 +70,7 @@ local SUPPRESSED_FOLDER = "MonstersSuppressed" -- ServerStorage: chỗ cất qu�
 local PERF_WINDOW = 5 -- giây: /debug monster perf tính trung bình trong khoảng này
 local SIGHT_MAX_HOPS = 8 -- số vật nhìn xuyên tối đa trên một tia
 local SAFE_WARN_SECONDS = 5 -- in cảnh báo "mép khu an toàn" tối đa mỗi bấy nhiêu giây cho mỗi quái
+local SPEED_SLACK = 2 -- stud/giây: tốc độ đặt cho quái không vượt tốc độ thật quá bấy nhiêu (dừng, kẹt thì tăng tốc lại từ đầu)
 
 type Monster = {
 	model: Model,
@@ -107,6 +108,8 @@ type Monster = {
 	chaseGoal: Vector3?, -- Chase: chỗ đã gửi MoveTo lần gần nhất
 	repathAt: number, -- Chase: trước mốc này không tính lại đường
 	chaseStartedAt: number, -- os.clock() lúc bắt đầu dí, để tăng tốc dần
+	speed: number, -- WalkSpeed đang đặt, tăng dần đều (stepSpeed)
+	lunging: boolean, -- Hunt lunge: tăng tốc theo StartAcceleration thẳng tới ChaseSpeed
 	lastSeenPlayer: Player?, -- người thấy gần nhất (kể cả khi không dí)
 	stunnedUntil: number, -- Stun: trước mốc này đứng im
 	breaching: boolean, -- đang phá cửa (DoorService.Breach đang chờ)
@@ -367,6 +370,7 @@ local function startChase(monster: Monster, p: Player)
 	monster.quietAfterSearch = false
 	monster.noisePos = nil
 	monster.chaseStartedAt = os.clock()
+	monster.lunging = false
 	setState(monster, "Chase")
 	monster.model:SetAttribute("ChaseTarget", p.Name)
 	refreshChasedBy(p)
@@ -382,7 +386,8 @@ local function endChase(monster: Monster)
 	end
 	monster.target = nil
 	monster.chaseGoal = nil
-	monster.humanoid.WalkSpeed = Config.Monster.PatrolSpeed
+	--monster.humanoid.WalkSpeed = Config.Monster.PatrolSpeed\
+	monster.lunging = false -- tốc độ giảm dần về PatrolSpeed ở stepSpeed
 	monster.model:SetAttribute("ChaseTarget", nil)
 	refreshChasedBy(target)
 	MonsterAI.ChaseEnded:Fire(monster.model)
@@ -806,10 +811,12 @@ local function breachAhead(monster: Monster, direction: Vector3): boolean
 		return true
 	end
 	monster.breaching = true
+	monster.model:SetAttribute("Breaching", true)
 	print(`[MonsterAI] {monster.model.Name} phá cửa {door.Name}`)
 	task.spawn(function()
 		local ok = services.DoorService.Breach(door)
 		monster.breaching = false
+		monster.model:SetAttribute("Breaching", nil)
 		monster.lastProgressPos = monster.root.Position
 		monster.stuckTime = 0
 		monster.approachTime = 0
@@ -827,6 +834,24 @@ end
 
 local function flatDistance(a: Vector3, b: Vector3): number
 	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
+end
+
+local function stepSpeed(monster: Monster, dt: number)
+	local m = Config.Monster
+	local velocity = monster.root.AssemblyLinearVelocity
+	local actual = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+	local speed = math.min(monster.speed, actual + SPEED_SLACK)
+	local top = if monster.state == "Chase" then m.ChaseSpeed else m.PatrolSpeed
+	if speed < top then
+		local accel = if speed < m.PatrolSpeed or monster.lunging
+			then m.StartAcceleration
+			else (m.ChaseSpeed - m.PatrolSpeed) / m.ChaseRampSeconds
+		speed = math.min(speed + accel * dt, top)
+	else
+		speed = math.max(speed - m.StartAcceleration * dt, top)
+	end
+	monster.speed = speed
+	monster.humanoid.WalkSpeed = speed
 end
 
 -- Mỗi frame: nhắm điểm phía trước trên đường (cách LookAheadDistance), đi bằng Humanoid:Move và
@@ -1119,6 +1144,8 @@ local function register(model: Model, kind: string): Monster?
 		chaseGoal = nil,
 		repathAt = 0,
 		chaseStartedAt = 0,
+		speed = 0,
+		lunging = false,
 		lastSeenPlayer = nil,
 		stunnedUntil = 0,
 		breaching = false,
@@ -1133,7 +1160,8 @@ local function register(model: Model, kind: string): Monster?
 			end
 		end)
 	end
-	humanoid.WalkSpeed = m.PatrolSpeed
+	--humanoid.WalkSpeed = m.PatrolSpeed
+	humanoid.WalkSpeed = 0 -- stepSpeed tăng dần lên PatrolSpeed
 	model:SetAttribute("Kind", kind)
 	model:SetAttribute("AIState", "Patrol")
 	monsters[model] = monster
@@ -1257,9 +1285,7 @@ function MonsterAI.Hunt(model: Model, p: Player, lunge: boolean?): boolean
 	startChase(monster, p)
 	monster.lastSeenPos = root.Position -- chưa chắc thấy (bị chiếu đèn từ sau lưng): tới chỗ người đó trước
 	monster.lastSeenAt = os.clock()
-	if lunge then
-		monster.chaseStartedAt = os.clock() - Config.Monster.ChaseRampSeconds
-	end
+	monster.lunging = lunge == true
 	return true
 end
 
@@ -1417,10 +1443,7 @@ function MonsterAI.Start()
 				continue
 			end
 			-- Dí: tăng tốc dần PatrolSpeed → ChaseSpeed trong ChaseRampSeconds (bẻ góc không mất tốc)
-			if monster.state == "Chase" then
-				local t = math.clamp((now - monster.chaseStartedAt) / m.ChaseRampSeconds, 0, 1)
-				monster.humanoid.WalkSpeed = m.PatrolSpeed + (m.ChaseSpeed - m.PatrolSpeed) * t
-			end
+			stepSpeed(monster, dt) -- tăng tốc dần đều, bẻ góc không mất tốc
 			checkCatch(monster)
 			stepMovement(monster, dt)
 			stepLookAround(monster)

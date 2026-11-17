@@ -33,6 +33,8 @@ export type Spec = {
 	Minigame: ((p: Player, target: Instance) -> (string?, number?, number?))?, -- loại mini game, số giây tối thiểu, tối đa; nil thì giữ E
 	ShouldStop: ((p: Player, target: Instance, minigame: string?) -> string?)?, -- kiểm mỗi frame khi đang giữ; trả về lý do thì huỷ
 	RequireSight: boolean?, 
+	DoneSound: boolean?,
+	Compact: boolean?,
 }
 
 type Target = { instance: Instance, tag: string }
@@ -201,6 +203,8 @@ local function addTarget(tag: string, instance: Instance)
 	instance:SetAttribute("InteractRange", rangeOf(spec))
 	instance:SetAttribute("InteractSight", spec.RequireSight ~= false)
 	instance:SetAttribute("InteractStates", table.concat(spec.States or { "Alive" }, ",")) -- client ẩn "E" khi State không hợp
+	instance:SetAttribute("InteractDoneSound", spec.DoneSound ~= false)
+	instance:SetAttribute("InteractCompact", spec.Compact == true)
 	CollectionService:AddTag(instance, INTERACTABLE_TAG)
 end
 
@@ -216,6 +220,8 @@ local function removeTarget(instance: Instance)
 		instance:SetAttribute("InteractRange", nil)
 		instance:SetAttribute("InteractSight", nil)
 		instance:SetAttribute("InteractStates", nil)
+		instance:SetAttribute("InteractDoneSound", nil)
+		instance:SetAttribute("InteractCompact", nil)
 		CollectionService:RemoveTag(instance, INTERACTABLE_TAG)
 	end
 end
