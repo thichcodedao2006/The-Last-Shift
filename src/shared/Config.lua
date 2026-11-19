@@ -175,6 +175,15 @@ Config.Monster = {
 
 	CatchRange = 3.5,          -- stud: cách người chơi bấy nhiêu thì tính là bắt
 	CatchScareSeconds = 3,     -- tạm: bị bắt thì đứng im, camera nhìn quái bấy nhiêu giây rồi mới phát Caught (sau này là animation hù)
+	-- Đèn nhẹ đi theo quái để thấy chi tiết thân quái trong bóng tối. Đèn đặt NGOÀI thân (trước và sau),
+	-- vì đèn nằm trong thân chỉ sáng xung quanh, mặt ngoài thân vẫn tối. Brightness = 0 thì không gắn
+	GlowBrightness = 1,
+	GlowRange = 7,                                -- stud: đủ phủ thân quái, ít tràn ra xung quanh
+	GlowColor = Color3.fromRGB(255, 150, 100),    -- đỏ cam nhạt như đèn dầu cũ
+	GlowOffsets = {                               -- vị trí đèn so với tâm quái (Z âm là phía trước mặt)
+		Vector3.new(0, 1.5, -3),                  -- trước mặt, ngang ngực
+		Vector3.new(0, 1.5, 3),                   -- sau lưng
+	} :: { Vector3 },
 	ChaseRepathSeconds = 0.4,  -- lúc dí, tính lại đường tối đa mỗi bấy nhiêu giây
 	RepathMinMove = 2,         -- người chơi dịch ít hơn bấy nhiêu stud thì không tính lại đường
 }
