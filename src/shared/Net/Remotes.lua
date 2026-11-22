@@ -30,6 +30,7 @@ local Remotes: { [string]: RemoteSpec } = {
 	Fx = { kind = "RemoteEvent", args = {}, perSecond = 0 },        -- loại, tham số
 	Announce = { kind = "RemoteEvent", args = {}, perSecond = 0 },  -- khóa chữ, tham số
 	OpenTaskBoard = { kind = "RemoteEvent", args = {}, perSecond = 0 }, -- giữ E xong ở bảng giao ca: mở UI chọn việc
+	LobbyNotice = { kind = "RemoteEvent", args = {}, perSecond = 0 }, -- lobby: câu thông báo ngắn (chưa mở đêm, xe đủ người...)
 }
 
 return table.freeze(Remotes)
