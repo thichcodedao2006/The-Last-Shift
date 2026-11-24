@@ -280,7 +280,7 @@ local function gatherAtGuardHouse()
 	end
 end
 
--- Mỗi khu có task một con quái của đêm (C1.4)
+-- Mỗi khu có task: mỗi tuyến tuần tra của đêm trong khu đó một con quái (C1.4)
 local function spawnMonsters()
 	local kind = Config.Night.MonsterByNight[night]
 	if kind == nil then
@@ -294,8 +294,12 @@ local function spawnMonsters()
 	end
 	local list = {}
 	for zone in zones do
-		local model = services.MonsterAI.Spawn(kind, zone)
-		table.insert(list, `khu {zone}{if model then "" else " (lỗi)"}`)
+		-- Mỗi tuyến của đêm trong khu một con (khu 1 Đêm 1 có 2 tuyến thì 2 con); khu chưa có tuyến vẫn thả 1 con
+		for _ = 1, math.max(1, services.MonsterAI.RouteCount(zone)) do
+			local model = services.MonsterAI.Spawn(kind, zone)
+			local route = if model then model:GetAttribute("Route") else nil
+			table.insert(list, `khu {zone}{if model then ` ({route or "?"})` else " (lỗi)"}`)
+		end
 	end
 	table.sort(list)
 	print(`[NightDirector] Thả {kind}: {if #list > 0 then table.concat(list, ", ") else "không khu nào có task"}`)

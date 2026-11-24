@@ -65,6 +65,7 @@ local SAW_HIDE_SECONDS = 1 -- thấy người trong bấy nhiêu giây trước 
 -- Gặp cửa khóa thì bỏ đích hiện tại (đi tuần: sang điểm kế). Cánh cửa mỏng nên Pathfinding vẫn có thể
 -- vẽ đường xuyên qua cửa khóa; nhớ cửa này một lúc để không lặp lại phá cửa liên tục.
 local LOCKED_DOOR_MEMORY = 10
+local BREACH_REPATH_DELAY = 0.4 -- giây: phá cửa xong chờ bấy nhiêu rồi tính lại đường (cánh mở chắn đường cũ)
 local DEBUG_SPAWN_DISTANCE = 25 -- /debug monster spawn: đặt quái trước mặt người gõ bấy nhiêu stud
 local SUPPRESSED_FOLDER = "MonstersSuppressed" -- ServerStorage: chỗ cất quái lúc Suppressed
 local PERF_WINDOW = 5 -- giây: /debug monster perf tính trung bình trong khoảng này
@@ -189,13 +190,16 @@ local function runsOnNight(point: Instance, night: number): boolean
 	return false
 end
 
--- Các điểm của tuyến chạy đêm `night` trong khu `zone`, sắp theo Order.
--- Khu có nhiều tuyến hợp đêm thì lấy tuyến đầu theo tên; không tuyến nào hợp thì dùng tạm tuyến bất kỳ.
-local function routeOf(zone: number, night: number): ({ Vector3 }, string?)
+type Route = { name: string, points: { Vector3 } }
+
+-- Các tuyến chạy đêm `night` trong khu `zone` (mỗi tuyến đã sắp theo Order), sắp theo tên.
+-- Không tuyến nào hợp đêm thì dùng tạm các tuyến khác của khu. Chỉ đọc điểm nằm trong Workspace
+-- (bản sao lưu cất trong ServerStorage còn tag PatrolZone thì bỏ qua).
+local function routesOf(zone: number, night: number): { Route }
 	local matching: { [string]: { BasePart } } = {}
 	local others: { [string]: { BasePart } } = {}
 	for _, point in services.WorldService.Tagged(PATROL_TAG) do
-		if point:IsA("BasePart") and point:GetAttribute("Zone") == zone
+		if point:IsA("BasePart") and point:IsDescendantOf(workspace) and point:GetAttribute("Zone") == zone
 			and typeof(point:GetAttribute("Order")) == "number" then
 			local route = point:GetAttribute("Route")
 			local name = if typeof(route) == "string" then route else `Khu{zone}`
@@ -207,25 +211,58 @@ local function routeOf(zone: number, night: number): ({ Vector3 }, string?)
 	local pool = matching
 	if next(matching) == nil then
 		if next(others) == nil then
-			return {}, nil
+			return {}
 		end
 		warn(`[MonsterAI] Khu {zone} không có tuyến cho đêm {night}, dùng tạm tuyến khác`)
 		pool = others
 	end
-	local names = {}
-	for name in pool do
-		table.insert(names, name)
+	local list: { Route } = {}
+	for name, points in pool do
+		table.sort(points, function(a, b)
+			return (a:GetAttribute("Order") :: number) < (b:GetAttribute("Order") :: number)
+		end)
+		local positions = {}
+		for _, point in points do
+			table.insert(positions, point.Position)
+		end
+		table.insert(list, { name = name, points = positions })
 	end
-	table.sort(names)
-	local points = pool[names[1]]
-	table.sort(points, function(a, b)
-		return (a:GetAttribute("Order") :: number) < (b:GetAttribute("Order") :: number)
+	table.sort(list, function(a, b)
+		return a.name < b.name
 	end)
-	local route = {}
-	for _, point in points do
-		table.insert(route, point.Position)
+	return list
+end
+
+-- Số quái đang chạy tuyến `name`
+local function routeUsers(name: string): number
+	local count = 0
+	for model in monsters do
+		if model:GetAttribute("Route") == name then
+			count += 1
+		end
 	end
-	return route, names[1]
+	return count
+end
+
+-- Chọn tuyến cho một con quái mới trong khu: tuyến ít quái nhất (khu có 2 tuyến thì 2 con chia nhau);
+-- hòa thì lấy tuyến có điểm gần `near` nhất, không có `near` thì theo tên.
+local function pickRoute(zone: number, near: Vector3?): Route?
+	local best: Route? = nil
+	local bestUsers, bestDistance = math.huge, math.huge
+	for _, route in routesOf(zone, currentNight()) do
+		local users = routeUsers(route.name)
+		local distance = 0
+		if near then
+			distance = math.huge
+			for _, point in route.points do
+				distance = math.min(distance, (point - near).Magnitude)
+			end
+		end
+		if users < bestUsers or (users == bestUsers and distance < bestDistance) then
+			best, bestUsers, bestDistance = route, users, distance
+		end
+	end
+	return best
 end
 
 -- Khu của điểm tuần tra gần nhất (dùng khi spawn bằng lệnh debug, không biết khu)
@@ -278,8 +315,10 @@ local function leaveRouteIndex(monster: Monster, catchPos: Vector3): number
 	return if best > 0 then best else farthest
 end
 
-local function assignRoute(monster: Monster, zone: number)
-	local route, name = routeOf(zone, currentNight())
+local function assignRoute(monster: Monster, zone: number, chosen: Route?)
+	local picked = chosen or pickRoute(zone, monster.root.Position)
+	local route = if picked then picked.points else {}
+	local name = if picked then picked.name else nil
 	monster.route = route
 	-- routeIndex là điểm vừa tới; đặt ngay trước điểm gần nhất để bước Patrol đầu tiên đi tới điểm đó
 	monster.routeIndex = math.max(nearestRouteIndex(monster) - 1, 0)
@@ -827,6 +866,13 @@ local function breachAhead(monster: Monster, direction: Vector3): boolean
 			monster.lockedDoorAt = os.clock()
 			warn(`[MonsterAI] {monster.model.Name} gặp cửa khóa {door.Name}, bỏ đích {monster.goal}`)
 			stop(monster)
+		elseif monster.goal then
+			-- Cửa vừa bật mở: cánh xoay ra có thể chắn ngay đường cũ. Chờ cánh mở xong và Pathfinding cập nhật
+			-- (cánh mở không còn PassThrough) rồi tính lại đường, để quái đi vòng cánh thay vì ủi vào.
+			task.wait(BREACH_REPATH_DELAY)
+			if monster.goal and monsters[monster.model] then
+				computePath(monster)
+			end
 		end
 	end)
 	return true
@@ -1186,7 +1232,7 @@ local function register(model: Model, kind: string): Monster?
 	return monster
 end
 
-local function spawnAt(kind: string, cframe: CFrame, zone: number?): Model?
+local function spawnAt(kind: string, cframe: CFrame, zone: number?, route: Route?): Model?
 	local folder = ServerStorage:FindFirstChild(TEMPLATE_FOLDER)
 	local template = folder and folder:FindFirstChild(kind)
 	if template == nil or not template:IsA("Model") then
@@ -1204,7 +1250,7 @@ local function spawnAt(kind: string, cframe: CFrame, zone: number?): Model?
 	monster.root:SetNetworkOwner(nil) -- server lo vật lý, quái không giật trên máy người chơi
 	local z = zone or zoneNear(monster.root.Position)
 	if z then
-		assignRoute(monster, z)
+		assignRoute(monster, z, route)
 	end
 	if mode == "Suppressed" then
 		setSuppressed(monster, true) -- đang điểm danh: cất ngay, hết Suppressed thì quái hiện ra ở chỗ spawn
@@ -1212,14 +1258,20 @@ local function spawnAt(kind: string, cframe: CFrame, zone: number?): Model?
 	return model
 end
 
--- Tạo quái ở điểm đầu của tuyến chạy đêm nay trong khu `zone`
+-- Tạo quái ở điểm đầu của một tuyến chạy đêm nay trong khu `zone`. Khu có nhiều tuyến thì mỗi lần gọi
+-- chọn tuyến đang ít quái nhất, nên gọi N lần là N con chia N tuyến (xem MonsterAI.RouteCount).
 function MonsterAI.Spawn(kind: string, zone: number): Model?
-	local route, name = routeOf(zone, currentNight())
-	if #route == 0 then
+	local route = pickRoute(zone)
+	if route == nil or #route.points == 0 then
 		warn(`[MonsterAI] Khu {zone} không có PatrolZone để đặt {kind}`)
 		return nil
 	end
-	return spawnAt(kind, CFrame.new(route[1] + Vector3.new(0, SPAWN_LIFT, 0)), zone)
+	return spawnAt(kind, CFrame.new(route.points[1] + Vector3.new(0, SPAWN_LIFT, 0)), zone, route)
+end
+
+-- Số tuyến chạy đêm nay trong khu `zone` (NightDirector thả mỗi tuyến một con)
+function MonsterAI.RouteCount(zone: number): number
+	return #routesOf(zone, currentNight())
 end
 
 function MonsterAI.All(): { Model }
