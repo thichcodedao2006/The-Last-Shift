@@ -46,6 +46,8 @@ local compact: Frame         -- ô phím E ở tâm màn hình (giao diện gọ
 local barTrack: Frame        -- nền thanh tiến độ ngang, chỉ hiện khi đang giữ E
 local barFill: Frame         -- phần đã đầy của thanh
 local highlight: Highlight   -- một Highlight dùng chung, đổi Adornee theo vật
+local ringGroup: Frame       -- vòng nền và vòng tiến độ (ẩn với vật mở mini game)
+local keyBox: Frame          -- ô nền cho chữ E khi vật mở mini game
 
 local function positionOf(instance: Instance): Vector3?
 	if instance:IsA("BasePart") then
@@ -54,6 +56,11 @@ local function positionOf(instance: Instance): Vector3?
 		return instance:GetPivot().Position
 	end
 	return nil
+end
+
+local function minigameOpen(): boolean
+	local kind = player:GetAttribute("InteractMinigame")
+	return typeof(kind) == "string" and kind ~= ""
 end
 
 -- Server ghi InteractStates ("Alive,Hiding") lên vật: State của mình không có trong đó thì không hiện "E"
@@ -169,12 +176,37 @@ local function buildUI()
 	prompt.Visible = false
 	prompt.Parent = gui
 
-	-- Vòng nền mờ, luôn hiện khi nhắm vào vật
-	makeRing(prompt, Color3.new(0, 0, 0), 0.5)
+	-- Vòng nền và hai nửa vòng tiến độ gom vào một khung để ẩn cả cụm khi vật mở mini game
+	ringGroup = Instance.new("Frame")
+	ringGroup.Name = "Ring"
+	ringGroup.BackgroundTransparency = 1
+	ringGroup.Size = UDim2.fromScale(1, 1)
+	ringGroup.Parent = prompt
 
-	-- Hai nửa vòng tiến độ màu trắng
-	rightGradient = makeHalf(prompt, true)
-	leftGradient = makeHalf(prompt, false)
+	makeRing(ringGroup, Color3.new(0, 0, 0), 0.5)
+	rightGradient = makeHalf(ringGroup, true)
+	leftGradient = makeHalf(ringGroup, false)
+
+	-- Vật mở mini game: chỉ một ô phím E, bấm là mở, không giữ
+	keyBox = Instance.new("Frame")
+	keyBox.Name = "KeyBox"
+	keyBox.AnchorPoint = Vector2.new(0.5, 0.5)
+	keyBox.Position = UDim2.fromScale(0.5, 0.5)
+	keyBox.Size = UDim2.fromOffset(KEY_SIZE + 6, KEY_SIZE + 6)
+	keyBox.BackgroundColor3 = Color3.new(0, 0, 0)
+	keyBox.BackgroundTransparency = 0.5
+	keyBox.Visible = false
+	keyBox.Parent = prompt
+
+	local boxCorner = Instance.new("UICorner")
+	boxCorner.CornerRadius = UDim.new(0, 6)
+	boxCorner.Parent = keyBox
+
+	local boxStroke = Instance.new("UIStroke")
+	boxStroke.Color = Color3.new(1, 1, 1)
+	boxStroke.Thickness = 1.5
+	boxStroke.Transparency = 0.3
+	boxStroke.Parent = keyBox
 
 	-- Chữ E ở giữa vòng
 	local key = Instance.new("TextLabel")
@@ -275,13 +307,23 @@ end
 
 local function showPrompt(target: Instance?, visible: boolean, holding: boolean)
 	local isCompact = target ~= nil and target:GetAttribute("InteractCompact") == true
+	local isTap = target ~= nil and target:GetAttribute("InteractTap") == true
 	prompt.Visible = visible and not isCompact
 	compact.Visible = visible and isCompact
 	barTrack.Visible = visible and isCompact and holding
+	ringGroup.Visible = not isTap
+	keyBox.Visible = isTap
 end
 
 -- Mỗi frame: nếu server đang đếm thì vẽ tiến độ; nếu không thì tìm vật trước mặt
 local function render()
+	-- Mini game đang mở: panel đã thay chỗ prompt, không vẽ vòng hay viền
+	if minigameOpen() then
+		prompt.Visible = false
+		compact.Visible = false
+		highlight.Adornee = nil
+		return
+	end
 	local id = player:GetAttribute("InteractId")
 	if typeof(id) == "string" and id ~= "" then
 		local start = player:GetAttribute("InteractStart")

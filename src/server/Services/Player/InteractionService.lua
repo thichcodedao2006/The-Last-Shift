@@ -35,6 +35,7 @@ export type Spec = {
 	RequireSight: boolean?, 
 	DoneSound: boolean?,
 	Compact: boolean?,
+	Tap: ((target: Instance) -> boolean)?, -- true: bấm E một lần mở mini game, client không vẽ vòng giữ
 }
 
 type Target = { instance: Instance, tag: string }
@@ -205,6 +206,7 @@ local function addTarget(tag: string, instance: Instance)
 	instance:SetAttribute("InteractStates", table.concat(spec.States or { "Alive" }, ",")) -- client ẩn "E" khi State không hợp
 	instance:SetAttribute("InteractDoneSound", spec.DoneSound ~= false)
 	instance:SetAttribute("InteractCompact", spec.Compact == true)
+	instance:SetAttribute("InteractTap", spec.Tap ~= nil and spec.Tap(instance))
 	CollectionService:AddTag(instance, INTERACTABLE_TAG)
 end
 
@@ -222,6 +224,7 @@ local function removeTarget(instance: Instance)
 		instance:SetAttribute("InteractStates", nil)
 		instance:SetAttribute("InteractDoneSound", nil)
 		instance:SetAttribute("InteractCompact", nil)
+		instance:SetAttribute("InteractTap", nil)
 		CollectionService:RemoveTag(instance, INTERACTABLE_TAG)
 	end
 end

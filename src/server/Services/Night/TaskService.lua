@@ -779,7 +779,7 @@ local function taskCommand(p: Player, action: string?, value: string?)
 end
 
 -- Mini game: node có Kieu MG… thì InteractionService chờ client báo kết quả, sớm nhất sau MinSeconds giây
-local function minigameOf(_p: Player, node: Instance): (string?, number?, number?)
+local function minigameOf(_p: Player?, node: Instance): (string?, number?, number?)
 	local settings = Config.Task.Minigame
 	if not settings.Enabled then
 		return nil, nil, nil
@@ -924,6 +924,9 @@ function TaskService.Start()
 		end,
 		CanUse = canUse,
 		Minigame = minigameOf,
+		Tap = function(node: Instance): boolean
+			return (minigameOf(nil, node)) ~= nil
+		end,
 		ShouldStop = shouldStop,
 		OnCancel = onCancel,
 		OnComplete = function(p: Player, node: Instance)

@@ -197,6 +197,30 @@ Config.Guard = {
 	LightCheckSeconds = 0.1,  -- nhịp kiểm tra
 }
 
+-- Intruder 
+Config.Intruder = {
+	CountByNight = { [1] = 1, [2] = 2, [3] = 2 } :: { [number]: number },
+	RoamSeconds = { [1] = 45, [2] = 60, [3] = 60 } :: { [number]: number }, -- ở mỗi tòa bấy nhiêu giây
+	PauseSeconds = { 2, 4 } :: { number },  -- ✻ dừng ở mỗi IntruderPoint (ngẫu nhiên trong khoảng)
+	-- ✻ xác suất vào/ra tòa bằng cửa sổ IntruderPha (tòa có cửa sổ); Đêm 3 ưu tiên cửa sổ
+	WindowChance = { [1] = 0.25, [2] = 0.25, [3] = 0.8 } :: { [number]: number },
+	WindowBreakSeconds = 3,    -- phá cửa sổ
+	WindowStandOff = 3,        -- stud: chỗ đứng phá / chỗ đáp cách mặt kính
+	WindowSoundRange = 60,     -- stud: tiếng kính vỡ
+	GlassSoundId = "",         -- chưa có âm thanh kính vỡ
+	VaultSeconds = 2,          -- dự phòng khi chưa nạp được clip Jump
+	KnockSeconds = 1.6,        -- dự phòng khi chưa nạp được clip KnockDoor
+	KnockLoops = 1,            -- clip KnockDoor đã đủ 3 tiếng gõ thì 1; clip chỉ 1 tiếng thì 3
+	KnockMemory = 20,          -- ✻ giây: đã gõ cửa này thì không gõ lại trong bấy nhiêu giây
+	KnockSoundId = "",         -- chưa có âm thanh gõ cửa
+	KnockSoundRange = 40,      -- ✻ stud
+	NoiseMemory = 30,          -- ✻ giây: tiếng ồn task còn tính là "vừa có" khi chọn tòa
+	BuildingMargin = 6,        -- stud: nới hộp tòa khi tự tính từ IntruderPoint (tòa chưa có khối Building)
+	ArriveDistance = 3,        -- stud: cách đích bấy nhiêu là tới
+	MaxRetries = 4,            -- đi không tới bấy nhiêu lần thì đổi cách (cửa sổ → cửa, tòa khác)
+	RedOutlineRange = 80,      -- stud: client vẽ viền đỏ quanh tòa có Intruder trong tầm này
+}
+
 Config.Lighting = {
 	FlickerStepSeconds = 0.08,    -- nhịp đổi sáng/tắt khi đèn chập chờn
 	FlickerOnChance = 0.6,        -- xác suất đèn sáng ở mỗi nhịp chập chờn

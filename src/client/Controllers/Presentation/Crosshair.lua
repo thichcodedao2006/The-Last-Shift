@@ -18,6 +18,7 @@ local Crosshair = {}
 local player = Players.LocalPlayer
 local dot: Frame
 local wasLocked = false
+local cursor: any = nil
 
 -- Ô phím E gọn của cửa (Controllers/Player/Interaction, Frame tên "Compact") đang hiện không
 local function compactPromptVisible(): boolean
@@ -60,7 +61,9 @@ end
 -- Chạy sau camera và các UI khác (RenderPriority.Last): lúc chuột khóa ở tâm thì ở đây quyết định cuối cùng.
 -- Lúc chuột được thả thì chỉ trả con trỏ đúng một lần, sau đó để mini game tự lo (Wipe tự bật/tắt con trỏ).
 local function update()
-	local locked = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+	-- Hỏi Cursor trước: lúc thả bằng Modal, MouseBehavior có thể vẫn đọc ra LockCenter
+	local free = cursor ~= nil and cursor.IsFree()
+	local locked = not free and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
 	if locked then
 		UserInputService.MouseIconEnabled = false
 	elseif wasLocked then
@@ -69,6 +72,10 @@ local function update()
 	wasLocked = locked
 	local touchOnly = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 	dot.Visible = (locked or touchOnly) and not compactPromptVisible()
+end
+
+function Crosshair.Init(controllers: { [string]: any })
+	cursor = controllers.Cursor
 end
 
 function Crosshair.Start()

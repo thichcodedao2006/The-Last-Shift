@@ -114,6 +114,7 @@ type Monster = {
 	lastSeenPlayer: Player?, -- người thấy gần nhất (kể cả khi không dí)
 	stunnedUntil: number, -- Stun: trước mốc này đứng im
 	breaching: boolean, -- đang phá cửa (DoorService.Breach đang chờ)
+	held: boolean,
 	lockedDoor: Instance?, -- cửa khóa vừa gặp (phá không được); nhớ LOCKED_DOOR_MEMORY giây để không phá lại
 	lockedDoorAt: number,
 	suppressedAt: CFrame?, -- Suppressed: chỗ đứng lúc bị cất
@@ -122,6 +123,11 @@ type Monster = {
 
 local services: { [string]: any } = {}
 local monsters: { [Model]: Monster } = {}
+export type Behavior = {
+	roam: ((Model) -> Vector3?)?,
+	beforeDoor: ((Model, Instance) -> number)?,
+}
+local behaviors: { [string]: Behavior } = {}
 local mode: Types.MonsterMode = "Normal"
 local scaring: { [Player]: boolean } = {} -- đang trong cảnh bị bắt (CatchScareSeconds): quái khác không bắt lại
 local aiEnabled = true -- /debug monster off: mọi quái đứng im, bỏ qua mắt và tai
@@ -330,6 +336,16 @@ end
 -- Trạng thái
 
 local function patrol(monster: Monster)
+	local behavior = behaviors[monster.kind]
+	if behavior and behavior.roam then
+		if monster.goal == nil then
+			local goal = behavior.roam(monster.model)
+			if goal then
+				MonsterAI.MoveTo(monster.model, goal)
+			end
+		end
+		return
+	end
 	local route = monster.route
 	if #route == 0 or monster.goal ~= nil then
 		return -- chưa có tuyến, hoặc đang đi
@@ -850,9 +866,17 @@ local function breachAhead(monster: Monster, direction: Vector3): boolean
 		return true
 	end
 	monster.breaching = true
-	monster.model:SetAttribute("Breaching", true)
-	print(`[MonsterAI] {monster.model.Name} phá cửa {door.Name}`)
+	local behavior = behaviors[monster.kind]
+	local knock = if behavior and behavior.beforeDoor then behavior.beforeDoor(monster.model, door) else 0
 	task.spawn(function()
+		if knock > 0 then
+			monster.model:SetAttribute("Knocking", true)
+			print(`[MonsterAI] {monster.model.Name} gõ cửa {door.Name}`)
+			task.wait(knock)
+			monster.model:SetAttribute("Knocking", nil)
+		end
+		monster.model:SetAttribute("Breaching", true)
+		print(`[MonsterAI] {monster.model.Name} phá cửa {door.Name}`)
 		local ok = services.DoorService.Breach(door)
 		monster.breaching = false
 		monster.model:SetAttribute("Breaching", nil)
@@ -1195,6 +1219,7 @@ local function register(model: Model, kind: string): Monster?
 		lastSeenPlayer = nil,
 		stunnedUntil = 0,
 		breaching = false,
+		held = false,
 		lockedDoor = nil,
 		lockedDoorAt = 0,
 		suppressedAt = nil,
@@ -1326,7 +1351,8 @@ function MonsterAI.SetMode(newMode: Types.MonsterMode)
 	end
 end
 
--- Đứng im `sec` giây (pháo chuột), không nhìn, không nghe, không bắt
+-- Đứng im `sec` giây (pháo chuột), không nhìn, không nghe, không bắt.
+-- Ghi attribute Stunned để MonsterAnimation phát Shock.
 function MonsterAI.Stun(model: Model, sec: number)
 	local monster = monsters[model]
 	if monster == nil then
@@ -1334,6 +1360,13 @@ function MonsterAI.Stun(model: Model, sec: number)
 	end
 	monster.stunnedUntil = math.max(monster.stunnedUntil, os.clock() + sec)
 	stop(monster)
+	model:SetAttribute("Stunned", true)
+	task.delay(sec, function()
+		-- Bị choáng thêm trong lúc chờ thì để lần delay sau tắt; quái đã bị xoá thì thôi
+		if monsters[model] == monster and os.clock() >= monster.stunnedUntil - 0.05 then
+			model:SetAttribute("Stunned", nil)
+		end
+	end)
 	print(`[MonsterAI] {model.Name} bị choáng {sec} giây`)
 end
 
@@ -1357,6 +1390,29 @@ function MonsterAI.Hunt(model: Model, p: Player, lunge: boolean?): boolean
 end
 
 -- Lệnh debug
+
+-- Hành vi riêng cho một loại quái (xem type Behavior). Gọi trong Start của service hành vi, vd IntruderAI
+function MonsterAI.SetBehavior(kind: string, behavior: Behavior)
+	behaviors[kind] = behavior
+end
+
+-- Tạo quái ở chỗ bất kỳ (hành vi riêng tự lo đường đi). zone: khu để gán tuyến PatrolZone dự phòng
+function MonsterAI.SpawnAt(kind: string, cframe: CFrame, zone: number?): Model?
+	return spawnAt(kind, cframe, zone)
+end
+
+-- Giữ quái đứng im, tắt mắt và tai, để hành vi riêng tự điều khiển (vd Intruder phá và trèo cửa sổ)
+function MonsterAI.SetHeld(model: Model, on: boolean)
+	local monster = monsters[model]
+	if monster == nil then
+		return
+	end
+	monster.held = on
+	if on then
+		stop(monster)
+		monster.seen = nil
+	end
+end
 
 local function monsterCommand(p: Player, action: string?, arg: string?)
 	local root = rootOf(p)
@@ -1505,7 +1561,7 @@ function MonsterAI.Start()
 			if monster.suppressedAt then
 				continue
 			end
-			if not aiEnabled or now < monster.stunnedUntil or monster.breaching then
+			if not aiEnabled or now < monster.stunnedUntil or monster.breaching or monster.held then
 				monster.humanoid:Move(Vector3.zero)
 				continue
 			end
@@ -1519,7 +1575,7 @@ function MonsterAI.Start()
 			senseTimer = 0
 			local senseStarted = os.clock()
 			for _, monster in monsters do
-				if monster.suppressedAt or not aiEnabled or now < monster.stunnedUntil then
+				if monster.suppressedAt or not aiEnabled or now < monster.stunnedUntil or monster.held then
 					monster.seen = nil
 					continue
 				end

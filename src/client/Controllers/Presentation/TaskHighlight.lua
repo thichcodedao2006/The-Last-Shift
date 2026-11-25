@@ -55,11 +55,16 @@ local function refresh()
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local origin = if root then root.Position else workspace.CurrentCamera.CFrame.Position
 
+	-- Chỉ viền node thuộc việc mình đang cầm (Player.ActiveTask do TaskClaim ghi; "" là chưa nhận)
+	local active = player:GetAttribute("ActiveTask")
+	local mine = if typeof(active) == "string" then active else ""
+
 	local list: { { node: Instance, distance: number } } = {}
 	for node in nodes do
 		local position = positionOf(node)
-		if position and node:IsDescendantOf(workspace) then
-			table.insert(list, { node = node, distance = (position - origin).Magnitude })
+		if mine ~= "" and node:GetAttribute("TaskId") == mine
+			and position and node:IsDescendantOf(workspace) then
+				table.insert(list, { node = node, distance = (position - origin).Magnitude })
 		end
 	end
 	table.sort(list, function(a, b)
@@ -118,6 +123,10 @@ function TaskHighlight.Start()
 	for _, node in CollectionService:GetTagged(TAG) do
 		onAdded(node)
 	end
+	-- Nhận việc mới hoặc xong việc: vẽ lại ngay, không chờ nhịp RefreshSeconds
+	player:GetAttributeChangedSignal("ActiveTask"):Connect(function()
+		elapsed = LOOK.RefreshSeconds
+	end)
 
 	RunService.Heartbeat:Connect(function(dt: number)
 		elapsed += dt
