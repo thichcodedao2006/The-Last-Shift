@@ -121,6 +121,7 @@ local peek: TextLabel
 local footerTeam: TextLabel
 local guideLayer: Frame? = nil -- /so dong: vạch đỏ đánh dấu chỗ code đặt chữ, để căn với dòng kẻ trên ảnh
 local input: any = nil
+local cursor: any = nil
 local nightState: Instance? = nil
 local scaled: { Util.ScaledItem } = {}
 
@@ -595,6 +596,9 @@ local function setOpen(open: boolean)
 		return
 	end
 	isOpen = open
+	if cursor then
+		cursor.Set("Notebook", open)
+	end
 	if input and input.SetNotebookOpen then
 		input.SetNotebookOpen(open)
 	end
@@ -748,6 +752,7 @@ end
 
 function Notebook.Init(controllers: { [string]: any })
 	input = controllers.Input
+	cursor = controllers.Cursor
 	build()
 end
 

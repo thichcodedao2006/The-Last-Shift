@@ -16,7 +16,8 @@ local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 
-local FOLDER = "Animations"
+-- Tên thư mục animation trong model quái. "Animation" là tên đang dùng trên Intruder
+local FOLDERS = { "Animations", "Animation" }
 local FADE = 0.2                    -- giây chuyển giữa 2 animation
 local IDLE_BELOW = 1                -- stud/giây: chậm hơn thì coi như đứng yên
 local MIN_RATE, MAX_RATE = 0.5, 1.6 -- giới hạn tốc độ phát của Walk/Run/Chase
@@ -29,10 +30,41 @@ local CLIPS: { [string]: { looped: boolean, priority: Enum.AnimationPriority } }
 	Run = { looped = true, priority = Enum.AnimationPriority.Movement },
 	Chase = { looped = true, priority = Enum.AnimationPriority.Movement },
 	BreakDoor = { looped = true, priority = Enum.AnimationPriority.Action },
+	KnockDoor = { looped = true, priority = Enum.AnimationPriority.Action },
+	Shock = { looped = true, priority = Enum.AnimationPriority.Action },
+	Jump = { looped = false, priority = Enum.AnimationPriority.Action },
 	Scare = { looped = false, priority = Enum.AnimationPriority.Action },
+}
+-- Tên khác được nhận cho cùng một clip
+local ALIASES: { [string]: { string } } = {
+	Scare = { "JumpScare" },
 }
 -- Clip đi lại: tốc độ phát theo tốc độ thật
 local MOVING = { Walk = true, Run = true, Chase = true }
+
+local function findFolder(model: Model): Instance?
+	for _, name in FOLDERS do
+		local folder = model:FindFirstChild(name)
+		if folder then
+			return folder
+		end
+	end
+	return nil
+end
+
+local function findClip(folder: Instance, name: string): Animation?
+	local found = folder:FindFirstChild(name)
+	local aliases = ALIASES[name]
+	if found == nil and aliases then
+		for _, alt in aliases do
+			found = folder:FindFirstChild(alt)
+			if found then
+				break
+			end
+		end
+	end
+	return if found and found:IsA("Animation") then found else nil
+end
 
 local MonsterAnimation = {}
 
@@ -47,7 +79,7 @@ local rigs: { [Model]: Rig } = {}       -- quái đã nạp được animation
 local tried: { [Model]: boolean } = {}  -- đã thử nạp (kể cả không có animation), khỏi tìm lại
 
 local function load(model: Model): Rig?
-	local folder = model:FindFirstChild(FOLDER)
+	local folder = findFolder(model)
 	-- Rig nhập từ FBX có AnimationController riêng (bone nằm trong rig đó, chạy theo Scale của rig);
 	-- không có thì dùng Humanoid
 	local controller: Instance? = model:FindFirstChildWhichIsA("AnimationController", true)
@@ -65,8 +97,8 @@ local function load(model: Model): Rig?
 	local m = Config.Monster
 	local rig: Rig = { tracks = {}, baseSpeed = {}, current = nil }
 	for name, clip in CLIPS do
-		local animation = folder:FindFirstChild(name)
-		if animation and animation:IsA("Animation") and animation.AnimationId ~= "" then
+		local animation = findClip(folder :: Instance, name)
+		if animation and animation.AnimationId ~= "" then
 			local ok, track = pcall(function()
 				return (animator :: Animator):LoadAnimation(animation)
 			end)
@@ -97,8 +129,17 @@ local function pick(rig: Rig, model: Model, speed: number): string?
 	if state == "Catch" and t.Scare then
 		return "Scare"
 	end
+	if model:GetAttribute("Stunned") == true and t.Shock then
+		return "Shock"
+	end
+	if model:GetAttribute("Vaulting") == true and t.Jump then
+		return "Jump"
+	end
 	if model:GetAttribute("Breaching") == true and t.BreakDoor then
 		return "BreakDoor"
+	end
+	if model:GetAttribute("Knocking") == true and t.KnockDoor then
+		return "KnockDoor"
 	end
 	if speed < IDLE_BELOW then
 		return if t.Idle then "Idle" else nil
@@ -169,6 +210,17 @@ local function update()
 			track:AdjustSpeed(0) -- giữ khung cuối tới khi đổi trạng thái
 		end
 	end
+end
+
+-- Độ dài clip (giây) của một quái, để hành vi riêng (IntruderAI) canh giờ gõ cửa, trèo cửa sổ.
+-- nil nếu quái không có clip đó hoặc clip chưa nạp xong (khi đó bên gọi dùng số trong Config).
+function MonsterAnimation.Length(model: Model, name: string): number?
+	local rig = rigs[model]
+	local track = if rig then rig.tracks[name] else nil
+	if track and track.Length > 0 then
+		return track.Length
+	end
+	return nil
 end
 
 function MonsterAnimation.Init(s: { [string]: any })

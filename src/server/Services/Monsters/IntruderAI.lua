@@ -1,0 +1,902 @@
+--!strict
+-- Services/Monsters/IntruderAI (cụm K5 Quái vật) · Roadmap D4
+-- Hành vi riêng của Intruder (GDD v0.6 mục 4.10), dựng trên khung chung MonsterAI. MonsterAI vẫn lo mắt, tai,
+-- dí, bắt, mất dấu, phá cửa đóng trên đường; ở đây chỉ quyết định Intruder đi đâu (MonsterAI.SetBehavior):
+--   - Chọn tòa theo ưu tiên GDD: tòa vừa có tiếng ồn từ task → tòa có người → tòa còn task → ngẫu nhiên.
+--     Chỉ chọn tòa có IntruderPoint và không phải khu an toàn; mỗi tòa tối đa 1 con; hai con không chung khu
+--     (hết tòa hợp lệ mới cho chung khu). Khối Tây 01 (Khoi = "Tay") khoá trước Đêm 3.
+--   - Vào tòa qua cửa (đi tới điểm hành lang tầng 1 gần nhất, MonsterAI tự mở cửa đóng) hoặc phá cửa sổ
+--     IntruderPha: đứng ngoài, Breaching WindowBreakSeconds giây, kính vỡ, rồi trèo qua (Vaulting).
+--     Ra khỏi tòa cũng vậy. Đêm 3 ưu tiên cửa sổ (Config.Intruder.WindowChance).
+--   - Lảng vảng giữa các IntruderPoint của tòa trong RoamSeconds (45 / 60 / 60), dừng mỗi điểm PauseSeconds.
+--     Hết giờ và không đang dí thì chọn tòa kế.
+--   - Gõ cửa trước khi vào phòng: đang đi tới điểm Kieu = "Phong" mà gặp cửa đóng nằm giữa quái và điểm
+--     thì Knocking rồi mới mở. Đang dí hoặc đang đi xem tiếng ồn thì không gõ.
+--   - Tòa đang có Intruder: LightingService.SetRedLights(tòa, true) và NightState.IntruderBuildings = "07,12"
+--     (client đọc để vẽ viền đỏ quanh tòa trong Config.Intruder.RedOutlineRange stud).
+-- Chưa làm: chốt / chèn cửa (DoorService chưa có), đập cửa nhà ăn 21 (EventDirector), bỏ tòa đang có Event.
+-- Lệnh debug: /debug intruder              -- liệt kê Intruder: tòa, việc đang làm, còn bao lâu
+--             /debug intruder buildings    -- các tòa Intruder dùng được: khu, số điểm, số cửa sổ, mức ưu tiên
+--             /debug intruder spawn [tòa]  -- thả 1 Intruder vào tòa (bỏ trống thì tự chọn)
+--             /debug intruder go <tòa>     -- Intruder gần mình nhất sang tòa đó ngay
+--             /debug intruder window       -- lần vào tòa kế của mọi Intruder đi cửa sổ
+local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local KIND = "Intruder"
+local POINT_TAG = "IntruderPoint"
+local BUILDING_TAG = "Building"
+local WINDOW_TAG = "Window"
+local GROUND_PROBE = 12 -- stud: tìm sàn bên dưới trong khoảng này
+local VAULT_ARC = 1.5 -- stud: trèo cửa sổ nhô lên giữa đường bấy nhiêu
+local RECENT_POINTS = 2 -- không quay lại bấy nhiêu điểm vừa đứng
+local ARRIVE_HEIGHT = 6 -- stud: lệch độ cao tối đa khi tính là đã tới (HumanoidRootPart cao hơn sàn)
+
+type Point = { pos: Vector3, kieu: string, tang: number, khoi: string? }
+type Window = { part: BasePart, outside: Vector3, inside: Vector3, khoi: string? }
+type Building = {
+	id: string,
+	zone: number,
+	points: { Point },
+	windows: { Window },
+	cframe: CFrame,
+	size: Vector3,
+	center: Vector3,
+}
+type Phase = "Travel" | "WindowIn" | "WindowOut" | "Roam"
+type Intruder = {
+	model: Model,
+	building: Building?, -- tòa đang ở hoặc đang đi tới
+	nextBuilding: Building?, -- WindowOut: tòa đi tiếp sau khi trèo ra
+	phase: Phase,
+	goalPos: Vector3?, -- Travel / WindowIn / WindowOut: chỗ đang đi tới
+	window: Window?, -- WindowIn / WindowOut: cửa sổ đang dùng
+	target: Point?, -- Roam: điểm đang đi tới
+	recent: { Point }, -- Roam: các điểm vừa đứng
+	pauseUntil: number, -- Roam: đứng ở điểm tới mốc này; 0 = chưa tới điểm
+	leaveAt: number, -- Roam: hết giờ ở tòa
+	retries: number,
+	busy: boolean, -- đang phá hoặc trèo cửa sổ
+	forceWindow: boolean, -- /debug intruder window
+	knocked: { [Instance]: number }, -- cửa → os.clock() lúc gõ
+}
+
+local IntruderAI = {}
+
+local services: { [string]: any } = {}
+local catalog: { [string]: Building } = {}
+local built = false
+local intruders: { [Model]: Intruder } = {}
+local recentNoise: { [string]: number } = {} -- tòa → os.clock() lúc có tiếng ồn task
+
+-- Tiện ích
+
+local function night(): number
+	return services.NightDirector.Night()
+end
+
+local function byNight(list: { [number]: number }, fallback: number): number
+	return list[night()] or fallback
+end
+
+local function rootOf(model: Model): BasePart?
+	local root = model:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
+end
+
+local function playerRoot(p: Player): BasePart?
+	local character = p.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
+end
+
+local function flatDistance(a: Vector3, b: Vector3): number
+	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
+end
+
+-- Mặt sàn bên dưới pos (bỏ qua người chơi và quái)
+local function ground(pos: Vector3): Vector3?
+	local exclude: { Instance } = {}
+	for _, model in services.MonsterAI.All() do
+		table.insert(exclude, model)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	local hit = workspace:Raycast(pos, Vector3.new(0, -GROUND_PROBE, 0), params)
+	return if hit then hit.Position else nil
+end
+
+local function playSound(id: string, parent: Instance, range: number)
+	if id == "" then
+		return
+	end
+	local sound = Instance.new("Sound")
+	sound.SoundId = id
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMaxDistance = range
+	sound.Parent = parent
+	sound:Play()
+	Debris:AddItem(sound, 10)
+end
+
+-- Tòa
+
+local function inside(b: Building, pos: Vector3): boolean
+	local p = b.cframe:PointToObjectSpace(pos)
+	return math.abs(p.X) <= b.size.X / 2 and math.abs(p.Y) <= b.size.Y / 2 and math.abs(p.Z) <= b.size.Z / 2
+end
+
+local function buildingAt(pos: Vector3): Building?
+	for _, b in catalog do
+		if inside(b, pos) then
+			return b
+		end
+	end
+	return nil
+end
+
+-- Khối Tây 01 khoá trước Đêm 3 (GDD 4.3.2)
+local function allowed(b: Building, khoi: string?): boolean
+	return not (b.id == "01" and khoi == "Tay" and night() < 3)
+end
+
+local function allowedPoints(b: Building): { Point }
+	local list = {}
+	for _, point in b.points do
+		if allowed(b, point.khoi) then
+			table.insert(list, point)
+		end
+	end
+	return list
+end
+
+local function nearestPoint(points: { Point }, pos: Vector3): Point?
+	local best: Point? = nil
+	local bestDistance = math.huge
+	for _, point in points do
+		local distance = (point.pos - pos).Magnitude
+		if distance < bestDistance then
+			best, bestDistance = point, distance
+		end
+	end
+	return best
+end
+
+-- Pháp tuyến mặt kính: trục mỏng nhất của part cửa sổ
+local function thinAxis(part: BasePart): Vector3
+	local s = part.Size
+	if s.X <= s.Y and s.X <= s.Z then
+		return part.CFrame.RightVector
+	elseif s.Z <= s.Y then
+		return part.CFrame.LookVector
+	end
+	return part.CFrame.UpVector
+end
+
+local function buildCatalog()
+	table.clear(catalog)
+	local c = Config.Intruder
+	local boxes: { [string]: BasePart } = {}
+	for _, inst in CollectionService:GetTagged(BUILDING_TAG) do
+		local id = inst:GetAttribute("BuildingId")
+		if inst:IsA("BasePart") and id ~= nil then
+			boxes[tostring(id)] = inst
+		end
+	end
+	local grouped: { [string]: { Point } } = {}
+	for _, inst in CollectionService:GetTagged(POINT_TAG) do
+		local id = inst:GetAttribute("Building")
+		if inst:IsA("BasePart") and id ~= nil then
+			local kieu = inst:GetAttribute("Kieu")
+			local tang = inst:GetAttribute("Tang")
+			local khoi = inst:GetAttribute("Khoi")
+			local key = tostring(id)
+			grouped[key] = grouped[key] or {}
+			table.insert(grouped[key], {
+				pos = inst.Position,
+				kieu = if typeof(kieu) == "string" then kieu else "HanhLang",
+				tang = if typeof(tang) == "number" then tang else 1,
+				khoi = if typeof(khoi) == "string" then khoi else nil,
+			})
+		end
+	end
+	for id, points in grouped do
+		local box = boxes[id]
+		local cframe: CFrame = CFrame.identity
+		local size: Vector3 = Vector3.zero
+		if box then
+			cframe, size = box.CFrame, box.Size
+		else
+			-- Tòa chưa có khối tag Building (vd 10): lấy hộp bao các điểm, nới BuildingMargin
+			local lo, hi = points[1].pos, points[1].pos
+			for _, point in points do
+				lo = lo:Min(point.pos)
+				hi = hi:Max(point.pos)
+			end
+			local m = c.BuildingMargin
+			lo -= Vector3.new(m, 2, m)
+			hi += Vector3.new(m, 8, m)
+			cframe, size = CFrame.new((lo + hi) / 2), hi - lo
+			warn(`[IntruderAI] Tòa {id} chưa có khối tag Building, tạm dùng hộp bao các IntruderPoint`)
+		end
+		local center = cframe.Position
+		if services.WorldService.IsSafe(center) then
+			continue -- khu an toàn: Intruder không vào
+		end
+		local zoneAttribute = if box then box:GetAttribute("Zone") else nil
+		local zone = if typeof(zoneAttribute) == "number" then zoneAttribute else services.WorldService.ZoneOf(center)
+		catalog[id] = {
+			id = id,
+			zone = zone,
+			points = points,
+			windows = {},
+			cframe = cframe,
+			size = size,
+			center = center,
+		}
+	end
+	for _, inst in CollectionService:GetTagged(WINDOW_TAG) do
+		local id = inst:GetAttribute("Building")
+		local b = if id ~= nil then catalog[tostring(id)] else nil
+		if b == nil or not inst:IsA("BasePart") or inst:GetAttribute("IntruderPha") ~= true then
+			continue
+		end
+		local normal = thinAxis(inst)
+		normal = Vector3.new(normal.X, 0, normal.Z)
+		if normal.Magnitude < 0.01 then
+			continue
+		end
+		normal = normal.Unit * c.WindowStandOff
+		local sideA, sideB = inst.Position + normal, inst.Position - normal
+		local outside, inner = sideA, sideB
+		if flatDistance(sideA, b.center) < flatDistance(sideB, b.center) then
+			outside, inner = sideB, sideA -- phía gần tâm tòa là phía trong
+		end
+		local outGround, inGround = ground(outside), ground(inner)
+		if outGround == nil or inGround == nil then
+			warn(`[IntruderAI] Cửa sổ {inst:GetFullName()}: không thấy sàn ở chỗ đứng phá hoặc chỗ đáp, bỏ qua`)
+			continue
+		end
+		local near = nearestPoint(b.points, inGround)
+		table.insert(b.windows, {
+			part = inst,
+			outside = outGround,
+			inside = inGround,
+			khoi = if near then near.khoi else nil,
+		})
+	end
+	local count = 0
+	for _ in catalog do
+		count += 1
+	end
+	print(`[IntruderAI] Nạp {count} tòa có IntruderPoint`)
+end
+
+local function ensureCatalog()
+	if not built then
+		built = true
+		buildCatalog()
+	end
+end
+
+-- Chọn tòa
+
+local function playerInside(b: Building): boolean
+	for _, p in Players:GetPlayers() do
+		local state = services.PlayerState.Get(p)
+		local root = playerRoot(p)
+		if root and (state == "Alive" or state == "Hiding") and inside(b, root.Position) then
+			return true
+		end
+	end
+	return false
+end
+
+local function taskLeft(b: Building): boolean
+	for _, t in services.TaskService.Active() do
+		if not t.done and tostring(t.building) == b.id then
+			return true
+		end
+	end
+	return false
+end
+
+-- Mức ưu tiên (GDD 4.10): 1 vừa có tiếng ồn task, 2 có người, 3 còn task, 4 còn lại
+local function tierOf(b: Building, now: number): number
+	local heard = recentNoise[b.id]
+	if heard and now - heard <= Config.Intruder.NoiseMemory then
+		return 1
+	end
+	if playerInside(b) then
+		return 2
+	end
+	if taskLeft(b) then
+		return 3
+	end
+	return 4
+end
+
+-- Tòa kế cho `me` (nil khi spawn con mới): bỏ tòa đang ở, tòa con khác đang ở hoặc sắp tới, tòa hết điểm.
+-- Ưu tiên tòa không chung khu với con khác; hết thì mới lấy tòa chung khu.
+local function chooseBuilding(me: Intruder?): Building?
+	local now = os.clock()
+	local taken: { [string]: boolean } = {}
+	local otherZones: { [number]: boolean } = {}
+	local function mark(b: Building?)
+		if b then
+			taken[b.id] = true
+			otherZones[b.zone] = true
+		end
+	end
+	for _, other in intruders do
+		if other ~= me then
+			mark(other.building)
+			mark(other.nextBuilding)
+		end
+	end
+	local strict: { { Building } } = { {}, {}, {}, {} }
+	local loose: { { Building } } = { {}, {}, {}, {} }
+	for id, b in catalog do
+		if taken[id] or (me ~= nil and me.building == b) or #allowedPoints(b) == 0 then
+			continue
+		end
+		local tier = tierOf(b, now)
+		table.insert(if otherZones[b.zone] then loose[tier] else strict[tier], b)
+	end
+	for pass, pool in { strict, loose } do
+		for tier = 1, 4 do
+			local list = pool[tier]
+			if #list == 0 then
+				continue
+			end
+			if pass == 2 then
+				warn("[IntruderAI] Không còn tòa khác khu, chọn tòa chung khu với Intruder khác")
+			end
+			if tier == 1 then
+				table.sort(list, function(a, b)
+					return (recentNoise[a.id] or 0) > (recentNoise[b.id] or 0)
+				end)
+				return list[1]
+			end
+			return list[math.random(#list)]
+		end
+	end
+	return nil
+end
+
+-- Đèn đỏ và viền đỏ
+
+local function refreshRed()
+	local ids = {}
+	for _, it in intruders do
+		local b = it.building
+		if it.phase == "Roam" and b then
+			table.insert(ids, b.id)
+		end
+	end
+	table.sort(ids)
+	local nightState = ReplicatedStorage:FindFirstChild("NightState")
+	if nightState then
+		nightState:SetAttribute("IntruderBuildings", table.concat(ids, ","))
+	end
+end
+
+local function setRed(b: Building, on: boolean)
+	services.LightingService.SetRedLights(b.id, on)
+	refreshRed()
+end
+
+-- Đi giữa các tòa
+
+local function entryPoint(b: Building, pos: Vector3): Point?
+	local points = allowedPoints(b)
+	local hall, groundFloor = {}, {}
+	for _, point in points do
+		if point.tang == 1 then
+			table.insert(groundFloor, point)
+			if point.kieu == "HanhLang" then
+				table.insert(hall, point)
+			end
+		end
+	end
+	return nearestPoint(if #hall > 0 then hall elseif #groundFloor > 0 then groundFloor else points, pos)
+end
+
+local function nearestWindow(b: Building, pos: Vector3, side: "outside" | "inside"): Window?
+	local best: Window? = nil
+	local bestDistance = math.huge
+	for _, w in b.windows do
+		if allowed(b, w.khoi) then
+			local spot = if side == "outside" then w.outside else w.inside
+			local distance = (spot - pos).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = w, distance
+			end
+		end
+	end
+	return best
+end
+
+local function beginRoam(it: Intruder, b: Building)
+	it.building = b
+	it.nextBuilding = nil
+	it.phase = "Roam"
+	it.goalPos = nil
+	it.window = nil
+	it.target = nil
+	it.pauseUntil = 0
+	it.retries = 0
+	it.leaveAt = os.clock() + byNight(Config.Intruder.RoamSeconds, 60)
+	setRed(b, true)
+	print(`[IntruderAI] {it.model.Name} vào tòa {b.id} (khu {b.zone}), ở {byNight(Config.Intruder.RoamSeconds, 60)} giây`)
+end
+
+-- Đi tới tòa b: qua cửa (điểm hành lang tầng 1 gần nhất) hoặc tới chỗ đứng phá cửa sổ
+local function startTravel(it: Intruder, b: Building, pos: Vector3)
+	it.building = b
+	it.nextBuilding = nil
+	it.target = nil
+	it.retries = 0
+	local window = nearestWindow(b, pos, "outside")
+	local useWindow = window ~= nil
+		and (it.forceWindow or math.random() < byNight(Config.Intruder.WindowChance, 0))
+	it.forceWindow = false
+	if window and useWindow then
+		it.phase = "WindowIn"
+		it.window = window
+		it.goalPos = window.outside
+	else
+		local entry = entryPoint(b, pos)
+		it.phase = "Travel"
+		it.window = nil
+		it.goalPos = if entry then entry.pos else b.center
+	end
+	print(`[IntruderAI] {it.model.Name} đi tới tòa {b.id} bằng {if it.phase == "WindowIn" then "cửa sổ" else "cửa"}`)
+end
+
+-- Hết giờ ở tòa: chọn tòa kế, ra bằng cửa hoặc trèo cửa sổ
+local function leave(it: Intruder, pos: Vector3)
+	local old = it.building
+	local nextBuilding = chooseBuilding(it)
+	if nextBuilding == nil then
+		it.leaveAt = os.clock() + 10 -- chưa có tòa nào đi được: ở thêm
+		return
+	end
+	if old then
+		it.phase = "Travel" -- rời tòa: refreshRed bỏ tòa cũ
+		setRed(old, false)
+	end
+	local window = if old then nearestWindow(old, pos, "inside") else nil
+	if window and math.random() < byNight(Config.Intruder.WindowChance, 0) then
+		it.phase = "WindowOut"
+		it.window = window
+		it.nextBuilding = nextBuilding
+		it.goalPos = window.inside
+		it.target = nil
+		it.retries = 0
+		print(`[IntruderAI] {it.model.Name} rời tòa {if old then old.id else "?"} qua cửa sổ, sang {nextBuilding.id}`)
+	else
+		startTravel(it, nextBuilding, pos)
+	end
+end
+
+-- Cửa sổ: phá rồi trèo
+
+local function breakGlass(w: Window)
+	local part = w.part
+	part:SetAttribute("Vo", true)
+	part.Transparency = 1
+	part.CanCollide = false
+	part.CanQuery = false
+	playSound(Config.Intruder.GlassSoundId, part, Config.Intruder.WindowSoundRange)
+end
+
+local function vault(it: Intruder, root: BasePart, to: Vector3)
+	local model = it.model
+	local seconds = services.MonsterAnimation.Length(model, "Jump") or Config.Intruder.VaultSeconds
+	local floor = ground(root.Position + Vector3.new(0, 1, 0))
+	local lift = if floor then root.Position.Y - floor.Y else 3
+	local from = root.Position
+	local finish = to + Vector3.new(0, lift, 0)
+	local flat = Vector3.new(finish.X - from.X, 0, finish.Z - from.Z)
+	local rotation = if flat.Magnitude > 0.01 then CFrame.lookAt(Vector3.zero, flat).Rotation else root.CFrame.Rotation
+	root.Anchored = true
+	model:SetAttribute("Vaulting", true)
+	local elapsed = 0
+	while elapsed < seconds and model.Parent ~= nil do
+		elapsed += task.wait()
+		local alpha = math.min(elapsed / seconds, 1)
+		local pos = from:Lerp(finish, alpha) + Vector3.new(0, math.sin(alpha * math.pi) * VAULT_ARC, 0)
+		model:PivotTo(CFrame.new(pos) * rotation)
+	end
+	model:SetAttribute("Vaulting", nil)
+	root.Anchored = false
+	root.AssemblyLinearVelocity = Vector3.zero
+	if model.Parent == workspace then
+		pcall(function()
+			root:SetNetworkOwner(nil)
+		end)
+	end
+end
+
+local function crossWindow(it: Intruder, outward: boolean)
+	local model = it.model
+	local root = rootOf(model)
+	local w = it.window
+	if root == nil or w == nil then
+		return
+	end
+	it.busy = true
+	services.MonsterAI.SetHeld(model, true)
+	local glass = w.part.Position
+	local here = root.Position
+	root.CFrame = CFrame.lookAt(here, Vector3.new(glass.X, here.Y, glass.Z))
+	if w.part:GetAttribute("Vo") ~= true then
+		model:SetAttribute("Breaching", true)
+		task.wait(Config.Intruder.WindowBreakSeconds)
+		model:SetAttribute("Breaching", nil)
+		if model.Parent == nil then
+			return
+		end
+		breakGlass(w)
+		print(`[IntruderAI] {model.Name} phá cửa sổ {w.part:GetFullName()}`)
+	end
+	vault(it, root, if outward then w.outside else w.inside)
+	services.MonsterAI.SetHeld(model, false)
+	it.busy = false
+	if intruders[model] ~= it then
+		return -- quái đã bị xoá trong lúc trèo
+	end
+	if outward then
+		local nextBuilding = it.nextBuilding or chooseBuilding(it)
+		if nextBuilding then
+			startTravel(it, nextBuilding, root.Position)
+		else
+			it.building = nil
+		end
+	else
+		beginRoam(it, it.building :: Building)
+	end
+end
+
+-- Gõ cửa (MonsterAI gọi khi gặp cửa đóng trên đường)
+
+local function knockSeconds(model: Model): number
+	local length = services.MonsterAnimation.Length(model, "KnockDoor") or Config.Intruder.KnockSeconds
+	return length * Config.Intruder.KnockLoops
+end
+
+local function beforeDoor(model: Model, door: Instance): number
+	local it = intruders[model]
+	local root = rootOf(model)
+	if it == nil or root == nil or it.phase ~= "Roam" or model:GetAttribute("AIState") ~= "Patrol" then
+		return 0 -- đang dí, đang đi xem tiếng ồn, hoặc đang đi giữa các tòa: mở luôn
+	end
+	local target = it.target
+	if target == nil or target.kieu ~= "Phong" or not door:IsA("PVInstance") then
+		return 0
+	end
+	local doorPos = door:GetPivot().Position
+	if (doorPos - target.pos).Magnitude >= (root.Position - target.pos).Magnitude then
+		return 0 -- cửa không nằm giữa quái và phòng (vd đang ra khỏi phòng)
+	end
+	local now = os.clock()
+	local last = it.knocked[door]
+	if last and now - last < Config.Intruder.KnockMemory then
+		return 0
+	end
+	it.knocked[door] = now
+	playSound(Config.Intruder.KnockSoundId, root, Config.Intruder.KnockSoundRange)
+	return knockSeconds(model)
+end
+
+-- Quyết định đích (MonsterAI gọi khi quái rảnh)
+
+local function pickPoint(it: Intruder, b: Building): Point?
+	local points = allowedPoints(b)
+	local fresh = {}
+	for _, point in points do
+		if table.find(it.recent, point) == nil then
+			table.insert(fresh, point)
+		end
+	end
+	local pool = if #fresh > 0 then fresh else points
+	if #pool == 0 then
+		return nil
+	end
+	return pool[math.random(#pool)]
+end
+
+local function track(model: Model): Intruder
+	local it: Intruder = {
+		model = model,
+		building = nil,
+		nextBuilding = nil,
+		phase = "Travel",
+		goalPos = nil,
+		window = nil,
+		target = nil,
+		recent = {},
+		pauseUntil = 0,
+		leaveAt = 0,
+		retries = 0,
+		busy = false,
+		forceWindow = false,
+		knocked = {},
+	}
+	intruders[model] = it
+	model.Destroying:Connect(function()
+		intruders[model] = nil
+		local b = it.building
+		if b and it.phase == "Roam" then
+			setRed(b, false)
+		end
+	end)
+	return it
+end
+
+-- Intruder tạo bằng /debug monster spawn Intruder: nhận về, ở trong tòa nào thì lảng vảng tòa đó
+local function adopt(model: Model, root: BasePart): Intruder
+	ensureCatalog()
+	local it = track(model)
+	local here = buildingAt(root.Position)
+	if here and #allowedPoints(here) > 0 then
+		beginRoam(it, here)
+	else
+		local b = chooseBuilding(it)
+		if b then
+			startTravel(it, b, root.Position)
+		end
+	end
+	return it
+end
+
+local function roam(model: Model): Vector3?
+	local root = rootOf(model)
+	if root == nil then
+		return nil
+	end
+	local it = intruders[model] or adopt(model, root)
+	if it.busy then
+		return nil
+	end
+	local c = Config.Intruder
+	local now = os.clock()
+	local pos = root.Position
+	local b = it.building
+	if b == nil then
+		local chosen = chooseBuilding(it)
+		if chosen == nil then
+			return nil
+		end
+		startTravel(it, chosen, pos)
+		return it.goalPos
+	end
+
+	if it.phase == "Roam" then
+		if now >= it.leaveAt then
+			leave(it, pos)
+			return if it.phase == "Roam" then nil else it.goalPos
+		end
+		local target = it.target
+		if target then
+			if flatDistance(pos, target.pos) <= c.ArriveDistance and math.abs(pos.Y - target.pos.Y) < ARRIVE_HEIGHT then
+				if it.pauseUntil == 0 then
+					local lo, hi = c.PauseSeconds[1], c.PauseSeconds[2]
+					it.pauseUntil = now + lo + math.random() * (hi - lo)
+					table.insert(it.recent, 1, target)
+					if #it.recent > RECENT_POINTS then
+						table.remove(it.recent)
+					end
+				end
+				if now < it.pauseUntil then
+					return nil -- đứng ở điểm (MonsterAnimation phát Idle nếu có)
+				end
+			end
+			-- tới rồi và đã dừng đủ, hoặc không tới được (kẹt, vừa dí xong): sang điểm khác
+			it.target = nil
+			it.pauseUntil = 0
+		end
+		local point = pickPoint(it, b)
+		if point == nil then
+			leave(it, pos)
+			return if it.phase == "Roam" then nil else it.goalPos
+		end
+		it.target = point
+		return point.pos
+	end
+
+	-- Travel / WindowIn / WindowOut
+	local goal = it.goalPos
+	if it.phase == "Travel" then
+		if inside(b, pos) then
+			beginRoam(it, b)
+			return nil
+		end
+	elseif goal and flatDistance(pos, goal) <= c.ArriveDistance and math.abs(pos.Y - goal.Y) < ARRIVE_HEIGHT then
+		task.spawn(crossWindow, it, it.phase == "WindowOut")
+		return nil
+	end
+	it.retries += 1
+	if it.retries > c.MaxRetries then
+		warn(`[IntruderAI] {model.Name} không tới được {goal} ({it.phase}, tòa {b.id}), đổi cách`)
+		if it.phase == "WindowIn" then
+			local entry = entryPoint(b, pos) -- không tới được chỗ phá: đi cửa
+			it.phase = "Travel"
+			it.window = nil
+			it.goalPos = if entry then entry.pos else b.center
+			it.retries = 0
+		elseif it.phase == "WindowOut" then
+			local nextBuilding = it.nextBuilding
+			if nextBuilding then
+				startTravel(it, nextBuilding, pos) -- đi cửa ra (Pathfinding tự tìm lối)
+			else
+				it.building = nil
+			end
+		else
+			local other = chooseBuilding(it) -- không tới được tòa này: chọn tòa khác
+			if other then
+				startTravel(it, other, pos)
+			else
+				it.retries = 0
+			end
+		end
+	end
+	return it.goalPos
+end
+
+-- Tiếng ồn task trong tòa: ưu tiên 1 khi chọn tòa
+local function onHeard(pos: Vector3, _radius: number, source: string)
+	if source ~= "task" and source ~= "debug" then
+		return
+	end
+	ensureCatalog()
+	local b = buildingAt(pos)
+	if b then
+		recentNoise[b.id] = os.clock()
+	end
+end
+
+-- Thả quái
+
+local function spawnIn(b: Building?): Model?
+	ensureCatalog()
+	local building = b or chooseBuilding(nil)
+	if building == nil then
+		warn("[IntruderAI] Không còn tòa nào để thả Intruder")
+		return nil
+	end
+	local entry = entryPoint(building, building.center)
+	local pos = if entry then entry.pos else building.center
+	local model = services.MonsterAI.SpawnAt(KIND, CFrame.new(pos + Vector3.new(0, 4, 0)), building.zone)
+	if model == nil then
+		return nil
+	end
+	beginRoam(track(model), building)
+	return model
+end
+
+-- NightDirector gọi đầu đêm, sau khi thả Guard
+function IntruderAI.SpawnForNight(n: number): { Model }
+	local list = {}
+	for _ = 1, Config.Intruder.CountByNight[n] or 0 do
+		local model = spawnIn(nil)
+		if model then
+			table.insert(list, model)
+		end
+	end
+	print(`[IntruderAI] Đêm {n}: thả {#list} Intruder`)
+	return list
+end
+
+-- Lệnh debug
+
+local function nearestIntruder(pos: Vector3): Intruder?
+	local best: Intruder? = nil
+	local bestDistance = math.huge
+	for model, it in intruders do
+		local root = rootOf(model)
+		if root then
+			local distance = (root.Position - pos).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = it, distance
+			end
+		end
+	end
+	return best
+end
+
+local function intruderCommand(p: Player, action: string?, arg: string?)
+	ensureCatalog()
+	local now = os.clock()
+	if action == "buildings" then
+		local ids = {}
+		for id in catalog do
+			table.insert(ids, id)
+		end
+		table.sort(ids)
+		print(`[IntruderAI] {#ids} tòa (ưu tiên: 1 ồn task, 2 có người, 3 còn task, 4 còn lại)`)
+		for _, id in ids do
+			local b = catalog[id]
+			print(`[IntruderAI]   {id} · khu {b.zone} · {#allowedPoints(b)}/{#b.points} điểm · {#b.windows} cửa sổ · ưu tiên {tierOf(b, now)}`)
+		end
+	elseif action == "spawn" then
+		local b = if arg then catalog[arg] else nil
+		if arg and b == nil then
+			error(`Không có tòa {arg} (xem /debug intruder buildings)`)
+		end
+		local model = spawnIn(b)
+		print(`[IntruderAI] {if model then "Đã thả" else "Không thả được"} Intruder`)
+	elseif action == "go" then
+		local b = if arg then catalog[arg] else nil
+		local root = playerRoot(p)
+		if b == nil or root == nil then
+			error("Cần mã tòa có IntruderPoint, vd /debug intruder go 07")
+		end
+		local it = nearestIntruder(root.Position)
+		if it == nil then
+			error("Chưa có Intruder (dùng /debug intruder spawn)")
+		end
+		local itRoot = rootOf(it.model)
+		if it.busy or itRoot == nil then
+			error("Intruder đang phá hoặc trèo cửa sổ, thử lại sau")
+		end
+		local old = it.building
+		if old and it.phase == "Roam" then
+			it.phase = "Travel"
+			setRed(old, false)
+		end
+		startTravel(it, b, itRoot.Position)
+		services.MonsterAI.MoveTo(it.model, it.goalPos :: Vector3)
+	elseif action == "window" then
+		for _, it in intruders do
+			it.forceWindow = true
+		end
+		print("[IntruderAI] Lần vào tòa kế của mọi Intruder sẽ đi cửa sổ (nếu tòa có cửa sổ IntruderPha)")
+	else
+		local count = 0
+		for model, it in intruders do
+			count += 1
+			local b, nb, target = it.building, it.nextBuilding, it.target
+			local where = if b then b.id else "-"
+			if nb then
+				where ..= ` → {nb.id}`
+			end
+			local extra = ""
+			if it.phase == "Roam" then
+				extra ..= ` · còn {math.max(0, math.ceil(it.leaveAt - now))}s`
+			end
+			if target then
+				extra ..= ` · tới {target.kieu} tầng {target.tang}`
+			end
+			if it.busy then
+				extra ..= " · đang qua cửa sổ"
+			end
+			print(`[IntruderAI]   {model.Name} · {it.phase} · tòa {where}{extra} · {model:GetAttribute("AIState")}`)
+		end
+		print(`[IntruderAI] {count} Intruder · đèn đỏ: {ReplicatedStorage.NightState:GetAttribute("IntruderBuildings") or ""}`)
+	end
+end
+
+function IntruderAI.Init(s: { [string]: any })
+	services = s
+end
+
+function IntruderAI.Start()
+	-- Catalog nạp lần đầu khi cần (thả quái, nghe ồn, lệnh debug): WorldService phải dựng khu xong trước
+	services.MonsterAI.SetBehavior(KIND, { roam = roam, beforeDoor = beforeDoor })
+	services.NoiseService.Heard:Connect(onHeard)
+	services.DebugService.Register("intruder", intruderCommand)
+end
+
+return IntruderAI

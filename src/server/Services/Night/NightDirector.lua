@@ -320,6 +320,7 @@ local function beginNight()
 	end
 	services.NightClock.Release(HOLD)
 	spawnMonsters()
+	services.IntruderAI.SpawnForNight(night)
 end
 
 -- Lệnh debug ------------------------------------------------------------------
