@@ -1,10 +1,22 @@
 --!strict
 -- Services/Monsters/IntruderAI (cụm K5 Quái vật) · Roadmap D4
--- Hành vi riêng của Intruder (GDD v0.6 mục 4.10), dựng trên khung chung MonsterAI. MonsterAI vẫn lo mắt, tai,
--- dí, bắt, mất dấu, phá cửa đóng trên đường; ở đây chỉ quyết định Intruder đi đâu (MonsterAI.SetBehavior):
---   - Chọn tòa theo ưu tiên GDD: tòa vừa có tiếng ồn từ task → tòa có người → tòa còn task → ngẫu nhiên.
---     Chỉ chọn tòa có IntruderPoint và không phải khu an toàn; mỗi tòa tối đa 1 con; hai con không chung khu
---     (hết tòa hợp lệ mới cho chung khu). Khối Tây 01 (Khoi = "Tay") khoá trước Đêm 3.
+-- Hành vi riêng của Intruder (GDD v1.0 mục 5.2, 6.1, 6.3, 6.4), dựng trên khung chung MonsterAI. MonsterAI vẫn lo
+-- mắt, tai (cảm nhận gần 360°), dí, bắt, mất dấu, phá cửa đóng, tìm đường và dịch chuyển khi kẹt (như Guard);
+-- ở đây quyết định Intruder đi đâu (MonsterAI.SetBehavior):
+--   - Chỉ vào tòa của đêm (Config.Intruder.BuildingsByNight, Đêm 1: 12, 01, 07, 16), tòa có IntruderPoint và
+--     không phải khu an toàn. Khối Tây 01 (Khoi = "Tay") khoá trước Đêm 3.
+--   - Xuất hiện sau FirstSpawnSeconds (90) kể từ lúc vào ca: tòa còn task chưa xong gần bảng giao việc nhất mà
+--     không có người bên trong; vào ở một IntruderPoint tầng 1 không ai nhìn thấy, cách mọi người chơi và khu an
+--     toàn ít nhất 60 stud. Không có thì chờ SpawnRetrySeconds (15) rồi thử lại.
+--   - Ở đủ RoamSeconds (45) hoặc vừa bắt được người thì chọn tòa kế (khác tòa đang ở) theo ưu tiên:
+--     1 tòa vừa có tiếng ồn task (NoiseMemory 30 giây) → 2 bù khoảng lặng: có người đang làm task của tòa đó
+--     (Player.ActiveTask) ở trong tòa và đã QuietFillSeconds (30) không bị dí, không có quái trong
+--     QuietNearMonster stud; mỗi lần bù cách nhau QuietFillCooldown (90) → 3 tòa có người → 4 tòa còn task →
+--     5 ngẫu nhiên. Tòa vừa ở / vừa bắt người trong RevisitSeconds (150) xuống cuối ở mọi mức trừ mức 1.
+--     Mỗi tòa tối đa 1 con; hai con không chung khu (hết tòa hợp lệ mới cho chung khu).
+--   - Trong tòa: InRoomBias (60%) đi về phía phòng có người, còn lại lảng vảng giữa các IntruderPoint.
+--   - Chỉ dí người ở trong tòa mình đang ở hoặc cách tòa không quá ChaseLeash (10) stud (Alarm/Siren thì
+--     MonsterAI bỏ giới hạn). Thấy người trong SightRange (25) stud thì dí ngay.
 --   - Vào tòa qua cửa (đi tới điểm hành lang tầng 1 gần nhất, MonsterAI tự mở cửa đóng) hoặc phá cửa sổ
 --     IntruderPha: đứng ngoài, Breaching WindowBreakSeconds giây, kính vỡ, rồi trèo qua (Vaulting).
 --     Ra khỏi tòa cũng vậy. Đêm 3 ưu tiên cửa sổ (Config.Intruder.WindowChance).
@@ -35,6 +47,8 @@ local GROUND_PROBE = 12 -- stud: tìm sàn bên dưới trong khoảng này
 local VAULT_ARC = 1.5 -- stud: trèo cửa sổ nhô lên giữa đường bấy nhiêu
 local RECENT_POINTS = 2 -- không quay lại bấy nhiêu điểm vừa đứng
 local ARRIVE_HEIGHT = 6 -- stud: lệch độ cao tối đa khi tính là đã tới (HumanoidRootPart cao hơn sàn)
+local LAND_SIZE = Vector3.new(3, 4.2, 3) -- chỗ đứng phá / chỗ đáp cửa sổ phải trống cỡ thân Intruder
+local LAND_FLOOR_SLACK = 1.5 -- stud: chỗ đáp cao hơn sàn phòng quá bấy nhiêu là đang đáp lên bàn ghế
 
 type Point = { pos: Vector3, kieu: string, tang: number, khoi: string? }
 type Window = { part: BasePart, outside: Vector3, inside: Vector3, khoi: string? }
@@ -72,6 +86,10 @@ local catalog: { [string]: Building } = {}
 local built = false
 local intruders: { [Model]: Intruder } = {}
 local recentNoise: { [string]: number } = {} -- tòa → os.clock() lúc có tiếng ồn task
+local visitedAt: { [string]: number } = {} -- tòa → os.clock() lúc Intruder rời đi / bắt người ở đó
+local lastDisturb: { [Player]: number } = {} -- người → os.clock() lần cuối bị dí hoặc có quái ở gần
+local lastQuietFill = -math.huge -- os.clock() lần bù khoảng lặng gần nhất
+local spawnGeneration = 0 -- mỗi lần SpawnForNight tăng lên: vòng chờ thả của đêm cũ tự dừng
 
 -- Tiện ích
 
@@ -150,6 +168,12 @@ local function allowed(b: Building, khoi: string?): boolean
 	return not (b.id == "01" and khoi == "Tay" and night() < 3)
 end
 
+-- Tòa được vào trong đêm nay (Config.Intruder.BuildingsByNight; đêm không ghi thì mọi tòa)
+local function openTonight(b: Building): boolean
+	local list = Config.Intruder.BuildingsByNight[night()]
+	return list == nil or table.find(list, b.id) ~= nil
+end
+
 local function allowedPoints(b: Building): { Point }
 	local list = {}
 	for _, point in b.points do
@@ -170,6 +194,57 @@ local function nearestPoint(points: { Point }, pos: Vector3): Point?
 		end
 	end
 	return best
+end
+
+local landingSpot: (BasePart, Vector3, number) -> Vector3?
+
+-- Chỗ đứng (mặt sàn `spot`) có trống cỡ thân Intruder không. Trả về part chắn (nếu có)
+local function blockerAt(spot: Vector3, window: BasePart): BasePart?
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = { window }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = exclude
+	params.RespectCanCollide = true
+	local parts = workspace:GetPartBoundsInBox(CFrame.new(spot + Vector3.new(0, LAND_SIZE.Y / 2 + 0.3, 0)), LAND_SIZE, params)
+	return parts[1]
+end
+
+-- Chỗ đứng / chỗ đáp cạnh cửa sổ về phía `dir` (đơn vị, nằm ngang): thử xa dần khỏi kính và lệch sang hai bên,
+-- lấy chỗ đầu tiên là sàn thấp nhất quanh đó (không phải mặt bàn, bậc nền) và trống cỡ thân Intruder.
+local LAND_DEPTHS = { 0, 1, 2, 3, 4 } -- stud thêm vào WindowStandOff
+local LAND_SIDES = { 0, 1.5, -1.5, 3, -3 }
+landingSpot = function(window: BasePart, dir: Vector3, standOff: number): Vector3?
+	local side = Vector3.new(-dir.Z, 0, dir.X)
+	local floorY = math.huge
+	local spots: { Vector3 } = {}
+	for _, depth in LAND_DEPTHS do
+		for _, lateral in LAND_SIDES do
+			local spot = ground(window.Position + dir * (standOff + depth) + side * lateral)
+			if spot then
+				floorY = math.min(floorY, spot.Y)
+				table.insert(spots, spot)
+			end
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { window }
+	params.RespectCanCollide = true
+	local from = window.Position + dir * 0.75
+	for _, spot in spots do
+		-- sàn thấp nhất quanh đó, trống cỡ thân, nhìn thẳng từ ô cửa tới được (không sang phòng bên cạnh)
+		local eye = spot + Vector3.new(0, 2.5, 0)
+		if spot.Y - floorY <= LAND_FLOOR_SLACK and blockerAt(spot, window) == nil
+			and workspace:Raycast(from, eye - from, params) == nil then
+			return spot
+		end
+	end
+	return nil
 end
 
 -- Pháp tuyến mặt kính: trục mỏng nhất của part cửa sổ
@@ -256,15 +331,14 @@ local function buildCatalog()
 		if normal.Magnitude < 0.01 then
 			continue
 		end
-		normal = normal.Unit * c.WindowStandOff
-		local sideA, sideB = inst.Position + normal, inst.Position - normal
-		local outside, inner = sideA, sideB
-		if flatDistance(sideA, b.center) < flatDistance(sideB, b.center) then
-			outside, inner = sideB, sideA -- phía gần tâm tòa là phía trong
+		normal = normal.Unit
+		if flatDistance(inst.Position + normal, b.center) > flatDistance(inst.Position - normal, b.center) then
+			normal = -normal -- normal hướng vào trong tòa
 		end
-		local outGround, inGround = ground(outside), ground(inner)
+		local outGround = landingSpot(inst, -normal, c.WindowStandOff)
+		local inGround = landingSpot(inst, normal, c.WindowStandOff)
 		if outGround == nil or inGround == nil then
-			warn(`[IntruderAI] Cửa sổ {inst:GetFullName()}: không thấy sàn ở chỗ đứng phá hoặc chỗ đáp, bỏ qua`)
+			warn(`[IntruderAI] Cửa sổ {inst:GetFullName()}: không có chỗ trống để đứng phá{if outGround then "" else " (ngoài)"} / đáp{if inGround then "" else " (trong)"}, bỏ qua`)
 			continue
 		end
 		local near = nearestPoint(b.points, inGround)
@@ -311,20 +385,50 @@ local function taskLeft(b: Building): boolean
 	return false
 end
 
--- Mức ưu tiên (GDD 4.10): 1 vừa có tiếng ồn task, 2 có người, 3 còn task, 4 còn lại
+-- Có người đang làm task của tòa này ở trong tòa và đã yên QuietFillSeconds (GDD v1.0 6.3 "bù khoảng lặng")
+local function quietInside(b: Building, now: number): boolean
+	local c = Config.Intruder
+	local taskBuilding: { [string]: string } = {}
+	for _, t in services.TaskService.Active() do
+		if not t.done then
+			taskBuilding[t.taskId] = tostring(t.building)
+		end
+	end
+	for _, p in Players:GetPlayers() do
+		local active = p:GetAttribute("ActiveTask")
+		local root = playerRoot(p)
+		if typeof(active) == "string" and taskBuilding[active] == b.id and root and inside(b, root.Position)
+			and services.PlayerState.Get(p) == "Alive" and now - (lastDisturb[p] or now) >= c.QuietFillSeconds then
+			return true
+		end
+	end
+	return false
+end
+
+-- Mức ưu tiên (GDD v1.0 6.3): 1 vừa có tiếng ồn task, 2 bù khoảng lặng, 3 có người, 4 còn task, 5 còn lại;
+-- tòa vừa ở trong RevisitSeconds xuống mức 6 (trừ mức 1)
 local function tierOf(b: Building, now: number): number
+	local c = Config.Intruder
 	local heard = recentNoise[b.id]
-	if heard and now - heard <= Config.Intruder.NoiseMemory then
+	if heard and now - heard <= c.NoiseMemory then
 		return 1
 	end
-	if playerInside(b) then
+	local visited = visitedAt[b.id]
+	if visited and now - visited < c.RevisitSeconds then
+		return 6
+	end
+	if now - lastQuietFill >= c.QuietFillCooldown and quietInside(b, now) then
 		return 2
 	end
-	if taskLeft(b) then
+	if playerInside(b) then
 		return 3
 	end
-	return 4
+	if taskLeft(b) then
+		return 4
+	end
+	return 5
 end
+local TIERS = 6
 
 -- Tòa kế cho `me` (nil khi spawn con mới): bỏ tòa đang ở, tòa con khác đang ở hoặc sắp tới, tòa hết điểm.
 -- Ưu tiên tòa không chung khu với con khác; hết thì mới lấy tòa chung khu.
@@ -344,17 +448,20 @@ local function chooseBuilding(me: Intruder?): Building?
 			mark(other.nextBuilding)
 		end
 	end
-	local strict: { { Building } } = { {}, {}, {}, {} }
-	local loose: { { Building } } = { {}, {}, {}, {} }
+	local strict: { { Building } } = {}
+	local loose: { { Building } } = {}
+	for tier = 1, TIERS do
+		strict[tier], loose[tier] = {}, {}
+	end
 	for id, b in catalog do
-		if taken[id] or (me ~= nil and me.building == b) or #allowedPoints(b) == 0 then
+		if taken[id] or (me ~= nil and me.building == b) or not openTonight(b) or #allowedPoints(b) == 0 then
 			continue
 		end
 		local tier = tierOf(b, now)
 		table.insert(if otherZones[b.zone] then loose[tier] else strict[tier], b)
 	end
 	for pass, pool in { strict, loose } do
-		for tier = 1, 4 do
+		for tier = 1, TIERS do
 			local list = pool[tier]
 			if #list == 0 then
 				continue
@@ -365,6 +472,14 @@ local function chooseBuilding(me: Intruder?): Building?
 			if tier == 1 then
 				table.sort(list, function(a, b)
 					return (recentNoise[a.id] or 0) > (recentNoise[b.id] or 0)
+				end)
+				return list[1]
+			elseif tier == 2 then
+				lastQuietFill = now
+				print(`[IntruderAI] Bù khoảng lặng: tới tòa {list[1].id}`)
+			elseif tier == 6 then
+				table.sort(list, function(a, b)
+					return (visitedAt[a.id] or 0) < (visitedAt[b.id] or 0) -- tòa ở lâu nhất rồi trước
 				end)
 				return list[1]
 			end
@@ -475,6 +590,7 @@ local function leave(it: Intruder, pos: Vector3)
 	if old then
 		it.phase = "Travel" -- rời tòa: refreshRed bỏ tòa cũ
 		setRed(old, false)
+		visitedAt[old.id] = os.clock()
 	end
 	local window = if old then nearestWindow(old, pos, "inside") else nil
 	if window and math.random() < byNight(Config.Intruder.WindowChance, 0) then
@@ -602,8 +718,43 @@ end
 
 -- Quyết định đích (MonsterAI gọi khi quái rảnh)
 
+-- Người (còn đứng, chưa trốn) ở trong tòa gần quái nhất
+local function personInside(b: Building, from: Vector3): Vector3?
+	local best: Vector3? = nil
+	local bestDistance = math.huge
+	for _, p in Players:GetPlayers() do
+		local root = playerRoot(p)
+		if root and services.PlayerState.Get(p) == "Alive" and inside(b, root.Position) then
+			local distance = (root.Position - from).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = root.Position, distance
+			end
+		end
+	end
+	return best
+end
+
 local function pickPoint(it: Intruder, b: Building): Point?
 	local points = allowedPoints(b)
+	-- InRoomBias: đi về phía phòng có người (điểm gần người đó nhất, cùng tầng), không biết chính xác chỗ
+	local root = rootOf(it.model)
+	local person = if root then personInside(b, root.Position) else nil
+	if person and math.random() < Config.Intruder.InRoomBias then
+		local best: Point? = nil
+		local bestDistance = math.huge
+		for _, point in points do
+			local distance = flatDistance(point.pos, person) + math.abs(point.pos.Y - person.Y) * 3
+			if point.kieu ~= "Phong" then
+				distance += 6 -- ưu tiên điểm trong phòng
+			end
+			if distance < bestDistance and table.find(it.recent, point) == nil then
+				best, bestDistance = point, distance
+			end
+		end
+		if best then
+			return best
+		end
+	end
 	local fresh = {}
 	for _, point in points do
 		if table.find(it.recent, point) == nil then
@@ -769,15 +920,132 @@ end
 
 -- Thả quái
 
+-- Có người chơi nào nhìn thấy điểm này không (tia từ đầu người chơi tới điểm không bị chắn)
+local function seenByPlayer(pos: Vector3): boolean
+	local exclude: { Instance } = {}
+	for _, model in services.MonsterAI.All() do
+		table.insert(exclude, model)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	local target = pos + Vector3.new(0, 2, 0)
+	for _, p in Players:GetPlayers() do
+		local head = p.Character and p.Character:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			local offset = target - head.Position
+			if workspace:Raycast(head.Position, offset, params) == nil then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Khoảng cách tới khu an toàn gần nhất (tâm part SafeZone, trừ nửa cạnh lớn), math.huge nếu không có
+local function safeDistance(pos: Vector3): number
+	local best = math.huge
+	for _, zone in CollectionService:GetTagged("SafeZone") do
+		if zone:IsA("BasePart") then
+			local localPos = zone.CFrame:PointToObjectSpace(pos)
+			local half = zone.Size / 2
+			local clamped = Vector3.new(
+				math.clamp(localPos.X, -half.X, half.X),
+				math.clamp(localPos.Y, -half.Y, half.Y),
+				math.clamp(localPos.Z, -half.Z, half.Z)
+			)
+			best = math.min(best, (localPos - clamped).Magnitude)
+		end
+	end
+	return best
+end
+
+-- Điểm xuất hiện an toàn trong tòa (GDD v1.0 6.1, 6.4): IntruderPoint tầng 1 không ai nhìn thấy, cách mọi người
+-- chơi SpawnMinPlayerDistance và khu an toàn SpawnMinSafeDistance. Ưu tiên điểm hành lang.
+local function safeSpawnPoint(b: Building): Point?
+	local c = Config.Intruder
+	local best: Point? = nil
+	local bestScore = -math.huge
+	for _, point in allowedPoints(b) do
+		if point.tang ~= 1 then
+			continue
+		end
+		local nearest = math.huge
+		for _, p in Players:GetPlayers() do
+			local root = playerRoot(p)
+			if root then
+				nearest = math.min(nearest, (root.Position - point.pos).Magnitude)
+			end
+		end
+		if nearest < c.SpawnMinPlayerDistance or safeDistance(point.pos) < c.SpawnMinSafeDistance
+			or seenByPlayer(point.pos) then
+			continue
+		end
+		local score = nearest + (if point.kieu == "HanhLang" then 1000 else 0)
+		if score > bestScore then
+			best, bestScore = point, score
+		end
+	end
+	return best
+end
+
+-- Tòa xuất hiện (GDD v1.0 6.1): tòa của đêm còn task chưa xong, không có người bên trong, gần bảng giao việc
+-- (tag TaskBoard) nhất, có điểm xuất hiện an toàn
+local function firstBuilding(): (Building?, Point?)
+	local boards: { Vector3 } = {}
+	for _, board in CollectionService:GetTagged("TaskBoard") do
+		if board:IsA("BasePart") then
+			table.insert(boards, board.Position)
+		elseif board:IsA("Model") then
+			table.insert(boards, board:GetPivot().Position)
+		end
+	end
+	local taken: { [Building]: boolean } = {}
+	for _, it in intruders do
+		if it.building then
+			taken[it.building] = true
+		end
+	end
+	local list: { { b: Building, d: number } } = {}
+	for _, b in catalog do
+		if openTonight(b) and not taken[b] and taskLeft(b) and not playerInside(b) and #allowedPoints(b) > 0 then
+			local d = math.huge
+			for _, pos in boards do
+				d = math.min(d, flatDistance(pos, b.center))
+			end
+			table.insert(list, { b = b, d = d })
+		end
+	end
+	table.sort(list, function(x, y)
+		return x.d < y.d
+	end)
+	for _, entry in list do
+		local point = safeSpawnPoint(entry.b)
+		if point then
+			return entry.b, point
+		end
+	end
+	return nil, nil
+end
+
+-- Thả 1 Intruder. b = nil: theo luật xuất hiện (firstBuilding); /debug intruder spawn <tòa> thì thả thẳng vào tòa
 local function spawnIn(b: Building?): Model?
 	ensureCatalog()
-	local building = b or chooseBuilding(nil)
+	local building, point = b, nil
 	if building == nil then
-		warn("[IntruderAI] Không còn tòa nào để thả Intruder")
-		return nil
+		building, point = firstBuilding()
+		if building == nil then
+			return nil
+		end
+	else
+		point = safeSpawnPoint(building) or entryPoint(building, building.center)
 	end
-	local entry = entryPoint(building, building.center)
-	local pos = if entry then entry.pos else building.center
+	local pos = if point then point.pos else building.center
 	local model = services.MonsterAI.SpawnAt(KIND, CFrame.new(pos + Vector3.new(0, 4, 0)), building.zone)
 	if model == nil then
 		return nil
@@ -786,17 +1054,103 @@ local function spawnIn(b: Building?): Model?
 	return model
 end
 
--- NightDirector gọi đầu đêm, sau khi thả Guard
+local function nightRunning(): boolean
+	local phase = services.NightDirector.Phase()
+	return phase == "Night" or phase == "Gate"
+end
+
+-- NightDirector gọi lúc vào ca: Intruder xuất hiện sau FirstSpawnSeconds; chưa có chỗ thì thử lại mỗi
+-- SpawnRetrySeconds. Trả về danh sách rỗng (quái thả sau, không chặn NightDirector).
 function IntruderAI.SpawnForNight(n: number): { Model }
-	local list = {}
-	for _ = 1, Config.Intruder.CountByNight[n] or 0 do
-		local model = spawnIn(nil)
-		if model then
-			table.insert(list, model)
+	local c = Config.Intruder
+	spawnGeneration += 1
+	local generation = spawnGeneration
+	table.clear(visitedAt)
+	table.clear(recentNoise)
+	table.clear(lastDisturb)
+	lastQuietFill = -math.huge
+	local want = c.CountByNight[n] or 0
+	print(`[IntruderAI] Đêm {n}: {want} Intruder sẽ xuất hiện sau {c.FirstSpawnSeconds} giây`)
+	task.spawn(function()
+		task.wait(c.FirstSpawnSeconds)
+		local spawned = 0
+		while spawned < want and generation == spawnGeneration and nightRunning() do
+			local model = spawnIn(nil)
+			if model then
+				spawned += 1
+			else
+				print(`[IntruderAI] Chưa có tòa / điểm xuất hiện an toàn, thử lại sau {c.SpawnRetrySeconds} giây`)
+				task.wait(c.SpawnRetrySeconds)
+			end
+		end
+	end)
+	return {}
+end
+
+-- Vừa bắt được người: tòa này tính là "vừa ở", hết đứng nhìn thì đổi tòa (GDD v1.0 6.3)
+local function onCatch(model: Model, _p: Player, _pos: Vector3)
+	local it = intruders[model]
+	if it == nil then
+		return
+	end
+	local b = it.building
+	if b then
+		visitedAt[b.id] = os.clock()
+	end
+	if it.phase == "Roam" then
+		it.leaveAt = 0
+		it.target = nil
+	end
+end
+
+-- Chỉ dí người trong tòa mình đang ở, hoặc ra ngoài tòa không quá ChaseLeash stud (GDD v1.0 5.2)
+local function mayChase(model: Model, p: Player): boolean
+	local it = intruders[model]
+	local root = rootOf(model)
+	local target = playerRoot(p)
+	if it == nil or root == nil or target == nil then
+		return false
+	end
+	local b = buildingAt(root.Position) or (if it.phase == "Roam" then it.building else nil)
+	if b == nil then
+		return false
+	end
+	local leash = Config.Intruder.ChaseLeash
+	local rel = b.cframe:PointToObjectSpace(target.Position)
+	local half = b.size / 2 + Vector3.new(leash, leash, leash)
+	return math.abs(rel.X) <= half.X and math.abs(rel.Y) <= half.Y and math.abs(rel.Z) <= half.Z
+end
+
+-- Theo dõi "lặng": người bị dí hoặc có quái trong QuietNearMonster stud thì tính lại từ đầu
+local function trackQuiet()
+	local c = Config.Intruder
+	while true do
+		task.wait(1)
+		local now = os.clock()
+		local monsterPositions: { Vector3 } = {}
+		for _, model in services.MonsterAI.All() do
+			local root = rootOf(model)
+			if root then
+				table.insert(monsterPositions, root.Position)
+			end
+		end
+		for _, p in Players:GetPlayers() do
+			local root = playerRoot(p)
+			local chased = p:GetAttribute("ChasedBy")
+			local disturbed = lastDisturb[p] == nil or (typeof(chased) == "string" and chased ~= "")
+			if root and not disturbed then
+				for _, pos in monsterPositions do
+					if (pos - root.Position).Magnitude <= c.QuietNearMonster then
+						disturbed = true
+						break
+					end
+				end
+			end
+			if disturbed then
+				lastDisturb[p] = now
+			end
 		end
 	end
-	print(`[IntruderAI] Đêm {n}: thả {#list} Intruder`)
-	return list
 end
 
 -- Lệnh debug
@@ -825,10 +1179,11 @@ local function intruderCommand(p: Player, action: string?, arg: string?)
 			table.insert(ids, id)
 		end
 		table.sort(ids)
-		print(`[IntruderAI] {#ids} tòa (ưu tiên: 1 ồn task, 2 có người, 3 còn task, 4 còn lại)`)
+		print(`[IntruderAI] {#ids} tòa (ưu tiên: 1 ồn task, 2 bù khoảng lặng, 3 có người, 4 còn task, 5 còn lại, 6 vừa ở)`)
 		for _, id in ids do
 			local b = catalog[id]
-			print(`[IntruderAI]   {id} · khu {b.zone} · {#allowedPoints(b)}/{#b.points} điểm · {#b.windows} cửa sổ · ưu tiên {tierOf(b, now)}`)
+			local open = if openTonight(b) then "" else " · đêm nay đóng"
+			print(`[IntruderAI]   {id} · khu {b.zone} · {#allowedPoints(b)}/{#b.points} điểm · {#b.windows} cửa sổ · ưu tiên {tierOf(b, now)}{open}`)
 		end
 	elseif action == "spawn" then
 		local b = if arg then catalog[arg] else nil
@@ -836,7 +1191,7 @@ local function intruderCommand(p: Player, action: string?, arg: string?)
 			error(`Không có tòa {arg} (xem /debug intruder buildings)`)
 		end
 		local model = spawnIn(b)
-		print(`[IntruderAI] {if model then "Đã thả" else "Không thả được"} Intruder`)
+		print(`[IntruderAI] {if model then "Đã thả" else "Không thả được (chưa có tòa / điểm an toàn)"} Intruder`)
 	elseif action == "go" then
 		local b = if arg then catalog[arg] else nil
 		local root = playerRoot(p)
@@ -892,9 +1247,21 @@ function IntruderAI.Init(s: { [string]: any })
 	services = s
 end
 
+-- IntruderPoint là khối đỏ bán trong suốt để dễ đặt trong Studio: khi game chạy thì ẩn hẳn (không sửa map)
+local function hidePoint(inst: Instance)
+	if inst:IsA("BasePart") then
+		inst.Transparency = 1
+	end
+end
+
 function IntruderAI.Start()
+	for _, inst in CollectionService:GetTagged(POINT_TAG) do
+		hidePoint(inst)
+	end
+	CollectionService:GetInstanceAddedSignal(POINT_TAG):Connect(hidePoint)
 	-- Catalog nạp lần đầu khi cần (thả quái, nghe ồn, lệnh debug): WorldService phải dựng khu xong trước
-	services.MonsterAI.SetBehavior(KIND, { roam = roam, beforeDoor = beforeDoor })
+	services.MonsterAI.SetBehavior(KIND, { roam = roam, beforeDoor = beforeDoor, mayChase = mayChase, onCatch = onCatch })
+	task.spawn(trackQuiet)
 	services.NoiseService.Heard:Connect(onHeard)
 	services.DebugService.Register("intruder", intruderCommand)
 end

@@ -86,7 +86,10 @@ function Detection.Breakdown(monster: Model?, p: Player): ({ Source }, number)
 		add(`Guard Đêm 1 ×{m.Night1Sensitivity}`, extra)
 		total += extra
 	end
-	return sources, math.clamp(total, 0, m.DetectionCap)
+	-- Trần theo loại quái: Config.<Kind>.DetectionCap (Guard rút ngắn thời gian nhìn nên trần cao hơn) hoặc chung
+	local own = if monster then (Config :: any)[monster:GetAttribute("Kind") or ""] else nil
+	local cap = if type(own) == "table" and own.DetectionCap then own.DetectionCap else m.DetectionCap
+	return sources, math.clamp(total, 0, cap)
 end
 
 -- 1 là bình thường; lớn hơn là dễ bị phát hiện hơn. Không vượt Config.Monster.DetectionCap
