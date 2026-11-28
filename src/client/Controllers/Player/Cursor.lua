@@ -3,15 +3,26 @@
 -- UI gọi Cursor.Set("<lý do>", true/false). Mini game tự tính: Player.InteractMinigame khác "" là đang mở.
 -- Hai lớp: một nút Modal ẩn (cách Roblox hỗ trợ) và đặt MouseBehavior = Default ngay sau camera mỗi frame.
 -- Không đụng MouseIconEnabled: Crosshair lo việc hiện con trỏ, Wipe tự đổi con trỏ thành cái lau.
+-- Chống giật camera khi đóng UI: lúc chuột thả, camera Roblox vẫn nhận chuyển động chuột (rê chuột lên để
+-- bấm UI) và cộng dồn, lúc khoá lại còn có cú nhảy con trỏ về tâm, nên đóng sổ / bảng xong camera giật lên.
+--   1. Chặn từ gốc: lúc chuột thả và RELOCK_HOLD_SECONDS sau khi khoá lại, MouseDeltaSensitivity = 0 nên
+--      camera không nhận chuyển động nào để dồn; hết thời gian thì trả lại độ nhạy cũ.
+--   2. Lưới an toàn: trong cùng khoảng đó giữ hướng camera như lúc mở UI (ghi đè sau camera Roblox, trước khi
+--      vẽ frame). Bước 1 chặn được thì bước này không đổi gì nên không thấy camera bị kéo về.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Cursor = {}
 
+local RELOCK_HOLD_SECONDS = 0.15
+
 local player = Players.LocalPlayer
 local reasons: { [string]: boolean } = {}
 local modalButton: TextButton
+local heldRotation: CFrame? = nil -- hướng camera lúc vừa thả chuột
+local holdUntil = 0 -- vừa khoá lại: giữ hướng tới mốc này
+local savedSensitivity: number? = nil -- MouseDeltaSensitivity trước khi tắt (nil = đang không tắt)
 
 local function minigameOpen(): boolean
 	local kind = player:GetAttribute("InteractMinigame")
@@ -50,8 +61,32 @@ function Cursor.Start()
 	RunService:BindToRenderStep("CursorFree", Enum.RenderPriority.Camera.Value + 2, function()
 		local free = Cursor.IsFree()
 		modalButton.Visible = free
+		local camera = workspace.CurrentCamera
 		if free then
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+			if heldRotation == nil then
+				heldRotation = camera.CFrame.Rotation
+			end
+			holdUntil = 0
+		elseif heldRotation and holdUntil == 0 then
+			holdUntil = os.clock() + RELOCK_HOLD_SECONDS
+		end
+		local rotation = heldRotation
+		if rotation then
+			if savedSensitivity == nil then
+				savedSensitivity = UserInputService.MouseDeltaSensitivity
+				UserInputService.MouseDeltaSensitivity = 0
+			end
+			-- chạy sau camera Roblox: ghi đè hướng, camera frame sau đọc lại hướng này làm gốc
+			if camera.CFrame.Rotation ~= rotation then
+				camera.CFrame = CFrame.new(camera.CFrame.Position) * rotation
+			end
+			if not free and os.clock() >= holdUntil then
+				heldRotation = nil
+				holdUntil = 0
+				UserInputService.MouseDeltaSensitivity = savedSensitivity :: number
+				savedSensitivity = nil
+			end
 		end
 	end)
 end

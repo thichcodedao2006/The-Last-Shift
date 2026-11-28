@@ -2135,28 +2135,63 @@ local function buildPathBlockers()
 	task.delay(10, blockerGroup)
 end
 
--- Cửa đang khóa (attribute Locked = true): đặt khối chắn vô hình cho Pathfinding (Workspace/MonsterDoorBlockers).
--- Cánh cửa mỏng và có PassThrough nên Pathfinding vẽ đường xuyên cửa khóa; quái tới nơi không phá được,
--- bỏ đích, tính đường mới lại qua đúng cửa đó (lặp mãi). Mở khóa thì gỡ khối chắn.
+-- Cửa đang khóa (attribute Locked = true): mỗi cánh đang ĐÓNG có một khối chắn vô hình cho Pathfinding
+-- (Workspace/MonsterDoorBlockers). Cánh cửa mỏng và có PassThrough nên Pathfinding vẽ đường xuyên cửa khóa;
+-- quái tới nơi không phá được, bỏ đích, tính đường mới lại qua đúng cửa đó (lặp mãi). Cánh đang mở (vd cửa
+-- lùa toà 01 để mở sẵn, khoá lại chờ task Đóng khối) thì không chắn: lối đi vẫn thông.
 local DOOR_BLOCKER_FOLDER = "MonsterDoorBlockers"
-local doorBlockers: { [Instance]: BasePart } = {}
+local doorBlockers: { [Instance]: { BasePart } } = {}
+local watchedLeaves: { [Instance]: boolean } = {}
 
-local function setDoorBlocked(door: Instance, on: boolean)
-	local current = doorBlockers[door]
-	if on and current == nil then
-		local cframe: CFrame, size: Vector3
-		if door:IsA("Model") then
-			cframe, size = door:GetBoundingBox()
-		elseif door:IsA("BasePart") then
-			cframe, size = door.CFrame, door.Size
-		else
-			return
+local function leavesOf(door: Instance): { PVInstance }
+	local list: { PVInstance } = {}
+	for _, node in door:GetDescendants() do
+		if CollectionService:HasTag(node, "DoorLeaf") and node:IsA("PVInstance") then
+			table.insert(list, node)
 		end
-		local folder = workspace:FindFirstChild(DOOR_BLOCKER_FOLDER)
-		if folder == nil then
-			folder = Instance.new("Folder")
-			folder.Name = DOOR_BLOCKER_FOLDER
-			folder.Parent = workspace
+	end
+	return list
+end
+
+local function leafOpen(door: Instance, leaf: Instance?): boolean
+	local open = if leaf then leaf:GetAttribute("Open") else nil
+	if open == nil then
+		-- DoorService chưa gắn trạng thái: cửa kéo theo TrangThai trong Studio, cửa bản lề theo DaMo
+		return door:GetAttribute("TrangThai") == "Mo" or door:GetAttribute("DaMo") == true
+	end
+	return open == true
+end
+
+local function refreshDoorBlockers(door: Instance)
+	for _, blocker in doorBlockers[door] or {} do
+		blocker:Destroy()
+	end
+	doorBlockers[door] = nil
+	if door.Parent == nil or door:GetAttribute("Locked") ~= true then
+		return
+	end
+	local nodes: { Instance } = leavesOf(door)
+	if #nodes == 0 then
+		nodes = { door } -- chưa có cánh gắn tag: chắn cả cửa
+	end
+	local folder = workspace:FindFirstChild(DOOR_BLOCKER_FOLDER)
+	if folder == nil then
+		folder = Instance.new("Folder")
+		folder.Name = DOOR_BLOCKER_FOLDER
+		folder.Parent = workspace
+	end
+	local list: { BasePart } = {}
+	for _, node in nodes do
+		if leafOpen(door, if node == door then nil else node) then
+			continue
+		end
+		local cframe: CFrame, size: Vector3
+		if node:IsA("Model") then
+			cframe, size = node:GetBoundingBox()
+		elseif node:IsA("BasePart") then
+			cframe, size = node.CFrame, node.Size
+		else
+			continue
 		end
 		local blocker = Instance.new("Part")
 		blocker.Name = door.Name
@@ -2170,20 +2205,50 @@ local function setDoorBlocked(door: Instance, on: boolean)
 		blocker.CastShadow = false
 		blocker.CollisionGroup = BLOCKER_GROUP
 		blocker.Parent = folder
-		doorBlockers[door] = blocker
-	elseif not on and current then
-		current:Destroy()
-		doorBlockers[door] = nil
+		table.insert(list, blocker)
+	end
+	doorBlockers[door] = list
+end
+
+-- Cửa (Model tag Door) chứa `node`
+local function doorOfNode(node: Instance): Instance?
+	local current: Instance? = node.Parent
+	while current and current ~= workspace do
+		if CollectionService:HasTag(current, "Door") then
+			return current
+		end
+		current = current.Parent
+	end
+	return nil
+end
+
+local function watchLeaf(leaf: Instance)
+	if watchedLeaves[leaf] then
+		return
+	end
+	watchedLeaves[leaf] = true
+	leaf:GetAttributeChangedSignal("Open"):Connect(function()
+		local door = doorOfNode(leaf)
+		if door then
+			refreshDoorBlockers(door)
+		end
+	end)
+	local door = doorOfNode(leaf)
+	if door then
+		refreshDoorBlockers(door)
 	end
 end
 
 local function watchDoor(door: Instance)
-	setDoorBlocked(door, door:GetAttribute("Locked") == true)
+	refreshDoorBlockers(door)
 	door:GetAttributeChangedSignal("Locked"):Connect(function()
-		setDoorBlocked(door, door:GetAttribute("Locked") == true)
+		refreshDoorBlockers(door)
 	end)
 	door.Destroying:Connect(function()
-		setDoorBlocked(door, false)
+		for _, blocker in doorBlockers[door] or {} do
+			blocker:Destroy()
+		end
+		doorBlockers[door] = nil
 	end)
 end
 
@@ -2201,6 +2266,10 @@ function MonsterAI.Start()
 		watchDoor(door)
 	end
 	CollectionService:GetInstanceAddedSignal("Door"):Connect(watchDoor)
+	for _, leaf in CollectionService:GetTagged("DoorLeaf") do
+		watchLeaf(leaf)
+	end
+	CollectionService:GetInstanceAddedSignal("DoorLeaf"):Connect(watchLeaf)
 
 	local senseTimer = 0
 	local routeTimer = 0
