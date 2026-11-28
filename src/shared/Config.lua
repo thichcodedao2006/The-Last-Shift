@@ -287,6 +287,7 @@ Config.Lighting = {
 -- Luồng một đêm (NightDirector, C1)
 Config.Night = {
 	WaitPlayersSeconds = 30, -- đã có người vào mà chờ quá bấy nhiêu giây chưa đủ thì bắt đầu với số người đang có
+	FullStartSeconds = 5,    -- đủ người thì rút thời gian chờ còn bấy nhiêu giây (HUD đếm ngược)
 	StartDelaySeconds = 0,   -- bốc task xong chờ bấy nhiêu giây (đọc bảng task ở nhà 41) rồi đồng hồ mới chạy, quái mới ra
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua
