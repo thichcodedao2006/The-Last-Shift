@@ -166,6 +166,7 @@ Config.Monster = {
 	StuckSeconds = 1.5,           -- không nhích được 0,5 stud trong bấy nhiêu giây là kẹt
 	MaxDropHeight = 5,            -- đường có nhảy: không nhảy xuống chỗ thấp hơn bấy nhiêu stud (ban công)
 	StuckRetries = 2,             -- kẹt bấy nhiêu lần (mỗi lần tính lại đường) thì dịch chuyển qua chỗ kẹt
+	StuckHopMax = 6,              -- dịch chuyển khi kẹt: tối đa bấy nhiêu stud dọc đường (lấy chỗ trống gần nhất)
 
 	-- Mắt và tai (tạm, GDD chưa ghi số)
 	SightRange = 60,              -- stud, nhân với Detection.Multiplier
