@@ -1,7 +1,7 @@
 --!strict
 -- Nối các cụm thành một đêm. Ghi NightState.Phase:
---   Waiting : đồng hồ đứng (Hold). Chờ đủ người (teleport data; Studio thì Config.Dev),
---             hoặc đã có người mà quá Config.Night.WaitPlayersSeconds.
+--   Waiting : đồng hồ đứng (Hold). Chờ đủ người (teleport data; Studio thì Config.Dev) rồi thêm
+--             Config.Night.FullStartSeconds, hoặc đã có người mà quá Config.Night.WaitPlayersSeconds.
 --   Night   : chốt danh sách người, NightClock.Reset, bốc task, đầy sanity, đưa mọi người về nhà bảo vệ 41
 --             (SpawnLocation). Chờ StartDelaySeconds rồi cho đồng hồ chạy và thả quái ở mỗi khu có task.
 --   Gate    : 6h (NightClock.Dawn) hủy task dở, ghi NightState.GateOpenUntil (giờ server), mở cổng GateOpenSeconds.
@@ -16,6 +16,7 @@
 --
 -- Lệnh debug: /debug night                → phase, đêm, người chơi, giờ cổng còn lại
 --             /debug night start          → bỏ qua chờ đủ người
+--             /debug start                → như trên, gõ cho nhanh
 --             /debug night dawn           → mở cổng ngay (bỏ qua đồng hồ)
 --             /debug night end win|lose   → kết thúc đêm ngay
 local Players = game:GetService("Players")
@@ -239,25 +240,41 @@ local function openGuardHouseDoors()
 	table.clear(doorBlockers)
 end
 
+-- Ghi lên NightState cho HUD hiện "Đang đợi người chơi khác..." (K7 HUD/StartNotice):
+--   WaitPlayers / WaitExpected: số người đang có / cần; WaitEndsAt: giờ server bắt đầu ca, nil khi chưa ai vào.
+--   Có người vào: chờ tối đa WaitPlayersSeconds rồi bắt đầu với số người đang có.
+--   Đủ người: rút còn FullStartSeconds (không kéo dài nếu còn ít hơn). Hết Waiting thì xóa cả ba.
 local function waitForPlayers()
-	local since = os.clock()
+	local deadline: number? = nil
 	local announced = -1
 	local count = 0
 	while phase == "Waiting" do
+		local now = workspace:GetServerTimeNow()
 		count = #Players:GetPlayers()
 		if count > 0 then
-			if count >= expected or forceStart or os.clock() - since >= Config.Night.WaitPlayersSeconds then
+			local endsAt = deadline or (now + Config.Night.WaitPlayersSeconds)
+			if count >= expected then
+				endsAt = math.min(endsAt, now + Config.Night.FullStartSeconds)
+			end
+			deadline = endsAt
+			if forceStart or now >= endsAt then
 				break
 			end
 		else
-			since = os.clock() -- chưa ai vào thì chưa đếm giờ chờ
+			deadline = nil -- chưa ai vào thì chưa đếm giờ chờ
 		end
+		nightState:SetAttribute("WaitPlayers", count)
+		nightState:SetAttribute("WaitExpected", expected)
+		nightState:SetAttribute("WaitEndsAt", deadline)
 		if count ~= announced then
 			announced = count
 			print(`[NightDirector] Chờ người: {count}/{expected}`)
 		end
 		task.wait(CHECK_SECONDS)
 	end
+	nightState:SetAttribute("WaitPlayers", nil)
+	nightState:SetAttribute("WaitExpected", nil)
+	nightState:SetAttribute("WaitEndsAt", nil)
 	if count < expected then
 		warn(`[NightDirector] Bắt đầu với {count}/{expected} người`)
 	end
@@ -316,7 +333,10 @@ local function beginNight()
 
 	local delay = Config.Night.StartDelaySeconds
 	if delay > 0 then
+		-- HUD đếm ngược "Bắt đầu sau 3… 2… 1…" theo mốc này (giờ server)
+		nightState:SetAttribute("StartAt", workspace:GetServerTimeNow() + delay)
 		task.wait(delay)
+		nightState:SetAttribute("StartAt", nil)
 	end
 	openGuardHouseDoors()
 	if phase ~= "Night" then
@@ -394,6 +414,9 @@ function NightDirector.Start()
 	nightState = ReplicatedStorage:WaitForChild("NightState")
 	nightState:SetAttribute("Phase", phase)
 	services.DebugService.Register("night", nightCommand)
+	services.DebugService.Register("start", function(p: Player)
+		nightCommand(p, "start")
+	end)
 
 	services.NightClock.Dawn:Connect(openGate)
 	services.PlayerState.Changed:Connect(function(_p: Player, _old: string, new: string)
