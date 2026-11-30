@@ -63,8 +63,10 @@ local function rebuild(character: Model)
 	local head = if headInstance and headInstance:IsA("BasePart") then headInstance else nil
 
 	for _, descendant in character:GetDescendants() do
-		if not descendant:IsA("BasePart") or descendant == head then
-			continue -- đầu luôn ẩn (Roblox tự ẩn ở first person)
+		-- Đầu luôn ẩn (Roblox tự ẩn ở first person). Khối gắn Attribute AnFirstPerson = true cũng luôn ẩn:
+		-- dùng cho model mesh liền (đầu nằm chung mesh với thân) hoặc mesh đầu tách riêng.
+		if not descendant:IsA("BasePart") or descendant == head or descendant:GetAttribute("AnFirstPerson") == true then
+			continue
 		end
 		local accessory = descendant:FindFirstAncestorOfClass("Accessory")
 		if accessory == nil then

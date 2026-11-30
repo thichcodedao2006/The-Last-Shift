@@ -72,6 +72,12 @@ Config.Task = {
 		MaxSeconds = 45,     -- chơi quá bấy nhiêu giây mà chưa báo kết quả thì huỷ, để không ai giữ node mãi
 		MonsterRadius = 25,  -- quái vào trong bấy nhiêu stud thì mini game tự đóng; bước đã xong vẫn giữ
 	},
+		-- Màu thẻ chìa xe (MG4) theo thứ tự chìa; tủ chìa 41 tô chìa đã treo cùng màu (KeyRackService)
+	KeyColors = {
+		Color3.fromRGB(214, 72, 60), Color3.fromRGB(64, 128, 214), Color3.fromRGB(232, 190, 60),
+		Color3.fromRGB(80, 170, 100), Color3.fromRGB(200, 110, 190),
+	} :: { Color3 },
+	MinigameMaxParts = 10, -- số phần tối đa một mini game được báo (Progress)
 	DefaultHoldSeconds = 1,         -- node không ghi HoldGiay, NenGiay
 }
 
@@ -332,6 +338,13 @@ Config.Door = {
 	SwingDegrees = 90,        -- góc mở cửa bản lề
 	AnimSeconds = 0.4,        -- thời gian chạy animation đóng/mở
 	BreachAnimSeconds = 0.15, -- quái phá xong thì cửa bật mở nhanh
+}
+
+Config.Furniture = {
+	BlockHeight = 6,        -- stud: khối vô hình trên mặt bàn, ghế, giường; cao hơn người là đủ
+	FootprintPadding = 0,   -- stud mỗi phía: nới bề ngang khối nếu vẫn đứng được ở mép đồ
+	NamePrefixes = { "Ban", "Ghe", "Giuong" }, -- tên Model bắt đầu bằng các chữ này thì chặn
+	MaxFootprint = 9,       -- stud: món rộng hơn thì không trùm một khối (bộ bàn ghế có dù, ghế vòng ở chòi): tách từng món con, khối liền thì bỏ
 }
 
 Config.Minimap = {

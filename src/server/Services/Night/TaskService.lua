@@ -429,6 +429,7 @@ local function resetStep(step: StepRun)
 		nodeRefs[node].done = false
 		node:SetAttribute("Done", false)
 		node:SetAttribute("TienDo", nil)
+		node:SetAttribute("TienDoPhan", nil)
 	end
 end
 
@@ -650,6 +651,7 @@ local function buildNight()
 			node:SetAttribute("Active", nil)
 			node:SetAttribute("Done", nil)
 			node:SetAttribute("TienDo", nil)
+			node:SetAttribute("TienDoPhan", nil)
 			table.insert(nodes, node)
 		end
 	end
@@ -837,6 +839,20 @@ end
 
 -- API công khai (docs/contracts.md) ----------------------------------------------
 
+-- Mini game báo xong một phần (MG4: treo xong chìa thứ n): ghi TienDoPhan theo thứ tự báo, để tủ chìa hiện chìa
+local function onProgress(p: Player, node: Instance, part: number)
+	if part ~= math.floor(part) or part < 1 or part > Config.Task.MinigameMaxParts or not canUse(p, node) then
+		return
+	end
+	local current = node:GetAttribute("TienDoPhan")
+	local list = if typeof(current) == "string" and current ~= "" then string.split(current, ",") else {}
+	if table.find(list, tostring(part)) then
+		return
+	end
+	table.insert(list, tostring(part))
+	node:SetAttribute("TienDoPhan", table.concat(list, ","))
+end
+
 function TaskService.Progress(): (number, number, number)
 	return tasksDone, tasksMin, tasksTotal -- đã xong, tối thiểu, tổng
 end
@@ -937,6 +953,7 @@ function TaskService.Start()
 				node:SetAttribute("TienDo", 100) -- completeNode có thể từ chối (mất chìa giữa chừng): khi đó giữ TienDo cũ
 			end
 		end,
+		OnProgress = onProgress
 	})
 
 	Players.PlayerRemoving:Connect(function(p: Player)

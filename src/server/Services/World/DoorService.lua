@@ -61,6 +61,7 @@ local DEBUG_RANGE = 15
 local services: { [string]: any } = {}
 local doors: { [Instance]: DoorData } = {} -- Model tag Door → dữ liệu cửa
 local leaves: { [Instance]: Leaf } = {} -- cánh → dữ liệu cánh
+local keyNodeWatched: { [Instance]: boolean } = {}
 
 -- Hình học
 
@@ -430,6 +431,112 @@ local function watchTaskNode(node: Instance)
 	syncTaskDoor(node)
 end
 
+local function syncKeyDoor(node: Instance)
+	if node:GetAttribute("Active") ~= true or node:GetAttribute("Done") ~= true then
+		return
+	end
+	local door = taskDoorOf(node)
+	local key = node:GetAttribute("KeyId")
+	if door == nil or typeof(key) ~= "string" or door.model:GetAttribute("KeyId") ~= key then
+		return
+	end
+	if not isLocked(door.model) then
+		return
+	end
+	if DoorService.Unlock(door.model) then
+		for _, leaf in door.leaves do
+			setLeafOpen(leaf, true)
+		end
+		print(`[DoorService] {node.Name} xong: mở khoá {door.model:GetFullName()}`)
+	end
+end
+
+-- Cửa khoá khi xong bước (node có KhoaCuaKhiXong = true, vd Khoá cửa chính Hội trường TatLoa_12_B5_1):
+--   Làm xong (Active và Done): cánh nào đang mở thì đóng lại, rồi khoá; người chơi và quái không mở được nữa.
+--   Cửa đang đóng thì chỉ khoá.
+--   Task lùi bước (Done về false): mở khoá cửa đã khoá theo task, cánh giữ nguyên.
+-- VatPath trỏ tới tên cửa. Mọi Model tag Door cùng tên, cùng thư mục, trong LOCK_NEAR stud quanh node đều khoá
+-- (cửa 2 cánh tách thành 2 Model cùng tên, như CuaChinh của Hội trường).
+local LOCK_NEAR = 10
+local lockNodeWatched: { [Instance]: boolean } = {}
+
+local function doorsNear(node: Instance): { DoorData }
+	local list: { DoorData } = {}
+	local path = node:GetAttribute("VatPath")
+	local root = workspace:FindFirstChild("CaTrucCuoi")
+	if typeof(path) ~= "string" or root == nil or not node:IsA("BasePart") then
+		return list
+	end
+	local names = string.split(path, ".")
+	local parent: Instance? = root
+	for i = 1, #names - 1 do
+		parent = if parent then parent:FindFirstChild(names[i]) else nil
+	end
+	if parent == nil then
+		return list
+	end
+	for _, child in parent:GetChildren() do
+		local door = doors[child]
+		if child.Name == names[#names] and door then
+			local center = door.model:GetBoundingBox().Position
+			if (center - node.Position).Magnitude <= LOCK_NEAR then
+				table.insert(list, door)
+			end
+		end
+	end
+	return list
+end
+
+local function syncLockNode(node: Instance)
+	local doneNow = node:GetAttribute("Active") == true and node:GetAttribute("Done") == true
+	for _, door in doorsNear(node) do
+		if doneNow then
+			for _, leaf in door.leaves do
+				setLeafOpen(leaf, false) -- cánh đang đóng thì không làm gì
+			end
+			door.model:SetAttribute("KhoaBoiTask", true)
+			door.model:SetAttribute("Locked", true)
+		elseif door.model:GetAttribute("KhoaBoiTask") == true then
+			door.model:SetAttribute("KhoaBoiTask", nil)
+			door.model:SetAttribute("Locked", false)
+		end
+	end
+	if doneNow then
+		print(`[DoorService] {node.Name} xong: đóng và khoá {#doorsNear(node)} cửa`)
+	end
+end
+
+local function watchLockNode(node: Instance)
+	if lockNodeWatched[node] or node:GetAttribute("KhoaCuaKhiXong") ~= true then
+		return
+	end
+	lockNodeWatched[node] = true
+	node:GetAttributeChangedSignal("Active"):Connect(function()
+		syncLockNode(node)
+	end)
+	node:GetAttributeChangedSignal("Done"):Connect(function()
+		syncLockNode(node)
+	end)
+	if #doorsNear(node) == 0 then
+		warn(`[DoorService] {node.Name} có KhoaCuaKhiXong nhưng không tìm thấy cửa (VatPath, trong {LOCK_NEAR} stud)`)
+	end
+end
+
+local function watchKeyNode(node: Instance)
+	watchLockNode(node)
+	if keyNodeWatched[node] or node:GetAttribute("MoDauDem") == true then
+		return -- cửa kiểu "đóng cửa" đã có watchTaskNode lo
+	end
+	local key = node:GetAttribute("KeyId")
+	if typeof(key) ~= "string" or key == "" or taskDoorOf(node) == nil then
+		return
+	end
+	keyNodeWatched[node] = true
+	node:GetAttributeChangedSignal("Done"):Connect(function()
+		syncKeyDoor(node)
+	end)
+end
+
 local function registerDebug()
 	local DebugService = services.DebugService
 	DebugService.Register("door", function(p: Player)
@@ -498,8 +605,12 @@ function DoorService.Start()
 	-- Cửa của task: sau khi mọi cửa đã nạp
 	for _, node in CollectionService:GetTagged(TASK_NODE_TAG) do
 		watchTaskNode(node)
+		watchKeyNode(node)
 	end
-	CollectionService:GetInstanceAddedSignal(TASK_NODE_TAG):Connect(watchTaskNode)
+	CollectionService:GetInstanceAddedSignal(TASK_NODE_TAG):Connect(function(node)
+		watchTaskNode(node)
+		watchKeyNode(node)
+	end)
 
 	local doorCount, leafCount = 0, 0
 	for _ in doors do

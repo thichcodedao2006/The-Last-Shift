@@ -12,7 +12,9 @@ local Input = require(script.Parent.Input)
 local LineOfSight = require(ReplicatedStorage.Shared.Util.LineOfSight)
 
 local INTERACTABLE_TAG = "Interactable"
-local MIN_FACING = 0.5 -- cos 60°: vật phải nằm trong khoảng 60° quanh hướng nhìn
+local AIM_PADDING = 0.3    -- nới hộp của vật thêm bấy nhiêu stud mỗi phía cho vật nhỏ (chìa, vòi) dễ nhắm; 0 = phải trúng đúng hộp
+local INSIDE_FACING = 0.85 -- mắt đang nằm trong hộp của vật (đứng giữa khung cửa…): chỉ chọn khi nhìn gần thẳng vào tâm vật
+local TIE_DISTANCE = 0.05 -- hai vật cách nhau ít hơn bấy nhiêu stud trên tia thì coi là trùng (chung một vật thật)
 
 local RING_SIZE = 56       -- đường kính vòng, pixel
 local RING_THICKNESS = 5   -- độ dày vòng, pixel
@@ -72,7 +74,59 @@ local function stateAllowed(instance: Instance, state: string): boolean
 	return table.find(string.split(list, ","), state) ~= nil
 end
 
--- Vật "Interactable" trong tầm, State hiện tại được dùng, không bị tường chắn, gần tâm màn hình nhất
+-- Vật thật mà node ẩn trỏ tới (ObjectValue "Vat", World Contract). Vật chưa tải về client (StreamingEnabled) thì nil
+local function visualOf(instance: Instance): Instance?
+	local vat = instance:FindFirstChild("Vat")
+	local value = if vat and vat:IsA("ObjectValue") then vat.Value else nil
+	return if value and value:IsDescendantOf(workspace) then value else nil
+end
+
+-- Hộp để nhắm: TaskNode là part ẩn 1×1×1 đặt trong vật thật, nên có Vat thì nhắm theo hộp của vật thật
+-- (tủ chìa, xe máy); không có Vat thì theo chính vật (cửa, bảng giao việc…)
+local function boxOf(instance: Instance): (CFrame?, Vector3?)
+	local target = visualOf(instance) or instance
+	if target:IsA("BasePart") then
+		return target.CFrame, target.Size
+	elseif target:IsA("Model") then
+		return target:GetBoundingBox()
+	end
+	return nil, nil
+end
+
+-- Tia từ tâm màn hình đi vào hộp ở khoảng cách nào (nil: không trúng). inside = mắt đang nằm trong hộp
+local function rayEnter(origin: Vector3, dir: Vector3, cf: CFrame, size: Vector3): (number?, boolean)
+	local o = cf:PointToObjectSpace(origin)
+	local d = cf:VectorToObjectSpace(dir)
+	local half = size / 2 + Vector3.one * AIM_PADDING
+	if math.abs(o.X) <= half.X and math.abs(o.Y) <= half.Y and math.abs(o.Z) <= half.Z then
+		return 0, true
+	end
+	local tMin, tMax = 0, math.huge
+	for _, axis in { "X", "Y", "Z" } do
+		local oa: number = (o :: any)[axis]
+		local da: number = (d :: any)[axis]
+		local h: number = (half :: any)[axis]
+		if math.abs(da) < 1e-6 then
+			if math.abs(oa) > h then
+				return nil, false -- tia song song với mặt hộp và nằm ngoài hộp
+			end
+		else
+			local t1, t2 = (-h - oa) / da, (h - oa) / da
+			if t1 > t2 then
+				t1, t2 = t2, t1
+			end
+			tMin = math.max(tMin, t1)
+			tMax = math.min(tMax, t2)
+			if tMin > tMax then
+				return nil, false
+			end
+		end
+	end
+	return tMin, false
+end
+
+-- Vật "Interactable" mà tia từ tâm màn hình đi trúng: trong tầm, State được dùng, không bị tường chắn.
+-- Nhiều vật cùng nằm trên tia thì lấy vật gần mắt nhất.
 local function findFocus(): Instance?
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -86,25 +140,41 @@ local function findFocus(): Instance?
 	local look = camera.CFrame.LookVector
 	local ignore = { character }
 	local best: Instance? = nil
-	local bestFacing = MIN_FACING
+	local bestDistance = math.huge
+	local bestFacing = -1
 	for _, instance in CollectionService:GetTagged(INTERACTABLE_TAG) do
 		if instance:GetAttribute("InteractDisabled") == true then
-			continue -- vật bị tắt (cửa khóa...): không hiện "E", để vật khác phía sau được chọn
+			continue -- vật bị tắt (cửa khóa, bảng lúc chưa vào ca…)
 		end
-		local position = positionOf(instance) -- đo tầm như server (Validate.Near dùng pivot)
-		local center = LineOfSight.CenterOf(instance) -- đo hướng nhìn theo tâm vật
+		local position = positionOf(instance) -- đo tầm theo node như server (Validate.Near dùng pivot)
 		local range = instance:GetAttribute("InteractRange")
-		-- Xét State sau khi đã trong tầm: chỉ vài vật gần mới phải tách chuỗi
-		if position and center and typeof(range) == "number" and (position - root.Position).Magnitude <= range
-			and stateAllowed(instance, state) then
-			local toTarget = center - eye
-			local facing = if toTarget.Magnitude > 0.1 then look:Dot(toTarget.Unit) else 1
-			-- Chỉ bắn tia khi vật này có thể thắng: ít raycast, vật đầu tiên qua được là tốt nhất hiện tại
-			if facing >= bestFacing
-				and (instance:GetAttribute("InteractSight") == false or LineOfSight.CanSee(eye, instance, ignore)) then
-				best = instance
-				bestFacing = facing
-			end
+		if position == nil or typeof(range) ~= "number" or (position - root.Position).Magnitude > range then
+			continue
+		end
+		if not stateAllowed(instance, state) then
+			continue
+		end
+		local cf, size = boxOf(instance)
+		if cf == nil or size == nil then
+			continue
+		end
+		local distance, inside = rayEnter(eye, look, cf, size)
+		if distance == nil or distance > bestDistance + TIE_DISTANCE then
+			continue -- tâm màn hình không nằm trên vật, hoặc đã có vật gần hơn trên tia
+		end
+		local center = LineOfSight.CenterOf(instance)
+		local toCenter = if center then center - eye else look
+		local facing = if toCenter.Magnitude > 0.1 then look:Dot(toCenter.Unit) else 1
+		if distance > bestDistance - TIE_DISTANCE and facing <= bestFacing then
+			continue -- trùng hộp với vật đã chọn mà lệch tâm màn hình hơn
+		end
+		if inside and facing < INSIDE_FACING then
+			continue -- mắt nằm trong hộp (khung cửa…) mà không nhìn vào vật
+		end
+		if instance:GetAttribute("InteractSight") == false or LineOfSight.CanSee(eye, instance, ignore) then
+			best = instance
+			bestDistance = distance
+			bestFacing = facing
 		end
 	end
 	return best
