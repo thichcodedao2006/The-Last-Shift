@@ -318,6 +318,13 @@ Config.Door = {
 	BreachAnimSeconds = 0.15, -- quái phá xong thì cửa bật mở nhanh
 }
 
+Config.Furniture = {
+	BlockHeight = 6,        -- stud: khối vô hình trên mặt bàn, ghế, giường; cao hơn người là đủ
+	FootprintPadding = 0,   -- stud mỗi phía: nới bề ngang khối nếu vẫn đứng được ở mép đồ
+	NamePrefixes = { "Ban", "Ghe", "Giuong" }, -- tên Model bắt đầu bằng các chữ này thì chặn
+	MaxFootprint = 9,       -- stud: món rộng hơn thì không trùm một khối (bộ bàn ghế có dù, ghế vòng ở chòi): tách từng món con, khối liền thì bỏ
+}
+
 -- Không cho phép service ghi vào config (chỉ đọc)
 local function deepFreeze<T>(t: T): T
 	for _, v in t :: any do

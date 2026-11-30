@@ -204,7 +204,7 @@ local function addTarget(tag: string, instance: Instance)
 	instance:SetAttribute("InteractRange", rangeOf(spec))
 	instance:SetAttribute("InteractSight", spec.RequireSight ~= false)
 	instance:SetAttribute("InteractStates", table.concat(spec.States or { "Alive" }, ",")) -- client ẩn "E" khi State không hợp
-	instance:SetAttribute("InteractDoneSound", spec.DoneSound ~= false)
+	instance:SetAttribute("InteractDoneSound", spec.DoneSound == true) -- "ting" lúc giữ E xong: chỉ loại nào Register với DoneSound = true
 	instance:SetAttribute("InteractCompact", spec.Compact == true)
 	instance:SetAttribute("InteractTap", spec.Tap ~= nil and spec.Tap(instance))
 	CollectionService:AddTag(instance, INTERACTABLE_TAG)

@@ -23,6 +23,7 @@ local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Defs = require(ReplicatedStorage.Shared.Defs)
 local Util = require(script.Parent.Util)
+local Audio = require(script.Parent.Parent.Audio)
 
 local corner = Util.corner
 local plainFrame = Util.plainFrame
@@ -612,6 +613,10 @@ local function build(ctx: Util.Context)
 				return
 			end
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				local k = round and round.keys[index]
+				if k and not k.hung and selected ~= index then
+					Audio.Play2D("Mot_LayChia") -- cầm chìa lên (bấm lại chìa đang cầm thì không kêu lại)
+				end
 				selected = index
 				dragging = true
 				dragStart = pointer

@@ -61,6 +61,7 @@ local DEBUG_RANGE = 15
 local services: { [string]: any } = {}
 local doors: { [Instance]: DoorData } = {} -- Model tag Door → dữ liệu cửa
 local leaves: { [Instance]: Leaf } = {} -- cánh → dữ liệu cánh
+local keyNodeWatched: { [Instance]: boolean } = {}
 
 -- Hình học
 
@@ -430,6 +431,40 @@ local function watchTaskNode(node: Instance)
 	syncTaskDoor(node)
 end
 
+local function syncKeyDoor(node: Instance)
+	if node:GetAttribute("Active") ~= true or node:GetAttribute("Done") ~= true then
+		return
+	end
+	local door = taskDoorOf(node)
+	local key = node:GetAttribute("KeyId")
+	if door == nil or typeof(key) ~= "string" or door.model:GetAttribute("KeyId") ~= key then
+		return
+	end
+	if not isLocked(door.model) then
+		return
+	end
+	if DoorService.Unlock(door.model) then
+		for _, leaf in door.leaves do
+			setLeafOpen(leaf, true)
+		end
+		print(`[DoorService] {node.Name} xong: mở khoá {door.model:GetFullName()}`)
+	end
+end
+
+local function watchKeyNode(node: Instance)
+	if keyNodeWatched[node] or node:GetAttribute("MoDauDem") == true then
+		return -- cửa kiểu "đóng cửa" đã có watchTaskNode lo
+	end
+	local key = node:GetAttribute("KeyId")
+	if typeof(key) ~= "string" or key == "" or taskDoorOf(node) == nil then
+		return
+	end
+	keyNodeWatched[node] = true
+	node:GetAttributeChangedSignal("Done"):Connect(function()
+		syncKeyDoor(node)
+	end)
+end
+
 local function registerDebug()
 	local DebugService = services.DebugService
 	DebugService.Register("door", function(p: Player)
@@ -498,8 +533,12 @@ function DoorService.Start()
 	-- Cửa của task: sau khi mọi cửa đã nạp
 	for _, node in CollectionService:GetTagged(TASK_NODE_TAG) do
 		watchTaskNode(node)
+		watchKeyNode(node)
 	end
-	CollectionService:GetInstanceAddedSignal(TASK_NODE_TAG):Connect(watchTaskNode)
+	CollectionService:GetInstanceAddedSignal(TASK_NODE_TAG):Connect(function(node)
+		watchTaskNode(node)
+		watchKeyNode(node)
+	end)
 
 	local doorCount, leafCount = 0, 0
 	for _ in doors do
