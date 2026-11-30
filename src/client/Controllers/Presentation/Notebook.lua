@@ -86,7 +86,7 @@ local LOOK = {
 	HandFont = Font.new("rbxasset://fonts/families/PatrickHand.json"), -- nét viết tay; thiếu dấu thì đổi font
 	PrintFont = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold),
 	-- Nút J giữa mép phải
-	Button = { Size = Vector2.new(78, 52), Icon = Vector2.new(26, 30) },
+	Button = { Size = Vector2.new(78, 52), Icon = Vector2.new(26, 30), Scale = 1.5 }, -- Scale: phóng cả nút J (1 = cỡ bản đầu)
 	ButtonColor = Color3.fromRGB(18, 16, 14),
 	BadgeColor = Color3.fromRGB(255, 170, 40),
 	TextColor = Color3.fromRGB(241, 241, 238),
@@ -676,7 +676,7 @@ local function build()
 	local bs = look.Button.Size
 	local anchor = plainFrame("JButton", bs, Vector2.zero, gui)
 	anchor.AnchorPoint = Vector2.new(1, 0.5)
-	addScaled(anchor, Vector2.new(1, 0.5), Vector2.zero, 0.5, 1)
+	addScaled(anchor, Vector2.new(1, 0.5), Vector2.zero, 0.5, look.Button.Scale)
 	buttonHolder = plainFrame("Slide", bs, Vector2.zero, anchor)
 	button = Instance.new("TextButton")
 	button.Name = "Button"
