@@ -46,6 +46,7 @@ local LOOK = {
 		Size = Vector2.new(78, 52),
 		Icon = Vector2.new(28, 28),
 		Below = 10, -- khoảng cách dưới nút J
+		Scale = 1.5, -- phóng cả nút M, bằng nút J (Notebook LOOK.Button.Scale)
 		Color = Color3.fromRGB(18, 16, 14),
 		TextColor = Color3.fromRGB(241, 241, 238),
 		MinScale = 0.5,
@@ -709,9 +710,10 @@ local function updateScale()
 	fitScale.Scale = math.clamp(fit, LOOK.MinScale, Util.MaxScale) * LOOK.Scale
 	-- Nút M: cùng cách co giãn với nút J (Notebook), đặt ngay dưới nút J
 	local look = LOOK.Button
-	local k = math.clamp(fit, look.MinScale, Util.MaxScale)
+	local k = math.clamp(fit, look.MinScale, Util.MaxScale) * look.Scale
 	buttonScale.Scale = k
-	buttonAnchor.Position = UDim2.new(1, 0, 0.5, (look.Size.Y / 2 + look.Below) * k)
+	-- Cụm J + M nằm giữa mép phải: nút J đã nhích lên (Size.Y + Below) / 2 (Notebook ButtonGroupShift)
+	buttonAnchor.Position = UDim2.new(1, 0, 0.5, (look.Size.Y / 2 + look.Below - (look.Size.Y + look.Below) / 2) * k)
 end
 
 local function demoCommand()
