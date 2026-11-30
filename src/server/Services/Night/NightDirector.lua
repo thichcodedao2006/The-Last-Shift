@@ -1,7 +1,7 @@
 --!strict
 -- Nối các cụm thành một đêm. Ghi NightState.Phase:
---   Waiting : đồng hồ đứng (Hold). Chờ đủ người (teleport data; Studio thì Config.Dev),
---             hoặc đã có người mà quá Config.Night.WaitPlayersSeconds.
+--   Waiting : đồng hồ đứng (Hold). Chờ đủ người (teleport data; Studio thì Config.Dev) rồi thêm
+--             Config.Night.FullStartSeconds, hoặc đã có người mà quá Config.Night.WaitPlayersSeconds.
 --   Night   : chốt danh sách người, NightClock.Reset, bốc task, đầy sanity, đưa mọi người về nhà bảo vệ 41
 --             (SpawnLocation). Chờ StartDelaySeconds rồi cho đồng hồ chạy và thả quái ở mỗi khu có task.
 --   Gate    : 6h (NightClock.Dawn) hủy task dở, ghi NightState.GateOpenUntil (giờ server), mở cổng GateOpenSeconds.
@@ -16,6 +16,7 @@
 --
 -- Lệnh debug: /debug night                → phase, đêm, người chơi, giờ cổng còn lại
 --             /debug night start          → bỏ qua chờ đủ người
+--             /debug start                → như trên, gõ cho nhanh
 --             /debug night dawn           → mở cổng ngay (bỏ qua đồng hồ)
 --             /debug night end win|lose   → kết thúc đêm ngay
 local Players = game:GetService("Players")
@@ -202,25 +203,78 @@ end
 
 -- Bắt đầu đêm ---------------------------------------------------------------
 
+-- Chặn 2 khung cửa nhà bảo vệ 41 lúc chờ đủ người
+local DOORWAY_NAMES = { "CuaChinh", "CuaSau_Moi" }
+local doorBlockers: { BasePart } = {}
+
+local function blockGuardHouseDoors()
+	local house = workspace:FindFirstChild("41_NhaBaoVe", true)
+	local doors = house and house:FindFirstChild("Cua")
+	if doors == nil then
+		warn("[NightDirector] Không tìm thấy 41_NhaBaoVe/Cua để chặn cửa lúc chờ")
+		return
+	end
+	for _, name in DOORWAY_NAMES do
+		local frame = doors:FindFirstChild(name)
+		if frame and frame:IsA("Model") then
+			local cf, size = frame:GetBoundingBox()
+			local blocker = Instance.new("Part")
+			blocker.Name = "ChanCuaLucCho"
+			blocker.Anchored = true
+			blocker.CanCollide = true
+			blocker.CanQuery = false -- không chặn tia nhìn và tương tác
+			blocker.CanTouch = false
+			blocker.Transparency = 1
+			blocker.CFrame = cf
+			blocker.Size = Vector3.new(size.X, size.Y, math.max(size.Z, 2))
+			blocker.Parent = frame
+			table.insert(doorBlockers, blocker)
+		end
+	end
+end
+
+local function openGuardHouseDoors()
+	for _, blocker in doorBlockers do
+		blocker:Destroy()
+	end
+	table.clear(doorBlockers)
+end
+
+-- Ghi lên NightState cho HUD hiện "Đang đợi người chơi khác..." (K7 HUD/StartNotice):
+--   WaitPlayers / WaitExpected: số người đang có / cần; WaitEndsAt: giờ server bắt đầu ca, nil khi chưa ai vào.
+--   Có người vào: chờ tối đa WaitPlayersSeconds rồi bắt đầu với số người đang có.
+--   Đủ người: rút còn FullStartSeconds (không kéo dài nếu còn ít hơn). Hết Waiting thì xóa cả ba.
 local function waitForPlayers()
-	local since = os.clock()
+	local deadline: number? = nil
 	local announced = -1
 	local count = 0
 	while phase == "Waiting" do
+		local now = workspace:GetServerTimeNow()
 		count = #Players:GetPlayers()
 		if count > 0 then
-			if count >= expected or forceStart or os.clock() - since >= Config.Night.WaitPlayersSeconds then
+			local endsAt = deadline or (now + Config.Night.WaitPlayersSeconds)
+			if count >= expected then
+				endsAt = math.min(endsAt, now + Config.Night.FullStartSeconds)
+			end
+			deadline = endsAt
+			if forceStart or now >= endsAt then
 				break
 			end
 		else
-			since = os.clock() -- chưa ai vào thì chưa đếm giờ chờ
+			deadline = nil -- chưa ai vào thì chưa đếm giờ chờ
 		end
+		nightState:SetAttribute("WaitPlayers", count)
+		nightState:SetAttribute("WaitExpected", expected)
+		nightState:SetAttribute("WaitEndsAt", deadline)
 		if count ~= announced then
 			announced = count
 			print(`[NightDirector] Chờ người: {count}/{expected}`)
 		end
 		task.wait(CHECK_SECONDS)
 	end
+	nightState:SetAttribute("WaitPlayers", nil)
+	nightState:SetAttribute("WaitExpected", nil)
+	nightState:SetAttribute("WaitEndsAt", nil)
 	if count < expected then
 		warn(`[NightDirector] Bắt đầu với {count}/{expected} người`)
 	end
@@ -243,7 +297,7 @@ local function gatherAtGuardHouse()
 	end
 end
 
--- Mỗi khu có task một con quái của đêm (C1.4)
+-- Mỗi khu có task: mỗi tuyến tuần tra của đêm trong khu đó một con quái (C1.4)
 local function spawnMonsters()
 	local kind = Config.Night.MonsterByNight[night]
 	if kind == nil then
@@ -257,8 +311,12 @@ local function spawnMonsters()
 	end
 	local list = {}
 	for zone in zones do
-		local model = services.MonsterAI.Spawn(kind, zone)
-		table.insert(list, `khu {zone}{if model then "" else " (lỗi)"}`)
+		-- Mỗi tuyến của đêm trong khu một con (khu 1 Đêm 1 có 2 tuyến thì 2 con); khu chưa có tuyến vẫn thả 1 con
+		for _ = 1, math.max(1, services.MonsterAI.RouteCount(zone)) do
+			local model = services.MonsterAI.Spawn(kind, zone)
+			local route = if model then model:GetAttribute("Route") else nil
+			table.insert(list, `khu {zone}{if model then ` ({route or "?"})` else " (lỗi)"}`)
+		end
 	end
 	table.sort(list)
 	print(`[NightDirector] Thả {kind}: {if #list > 0 then table.concat(list, ", ") else "không khu nào có task"}`)
@@ -275,13 +333,18 @@ local function beginNight()
 
 	local delay = Config.Night.StartDelaySeconds
 	if delay > 0 then
+		-- HUD đếm ngược "Bắt đầu sau 3… 2… 1…" theo mốc này (giờ server)
+		nightState:SetAttribute("StartAt", workspace:GetServerTimeNow() + delay)
 		task.wait(delay)
+		nightState:SetAttribute("StartAt", nil)
 	end
+	openGuardHouseDoors()
 	if phase ~= "Night" then
 		return -- đêm đã kết thúc trong lúc chờ (mọi người rời)
 	end
 	services.NightClock.Release(HOLD)
 	spawnMonsters()
+	services.IntruderAI.SpawnForNight(night)
 end
 
 -- Lệnh debug ------------------------------------------------------------------
@@ -351,6 +414,9 @@ function NightDirector.Start()
 	nightState = ReplicatedStorage:WaitForChild("NightState")
 	nightState:SetAttribute("Phase", phase)
 	services.DebugService.Register("night", nightCommand)
+	services.DebugService.Register("start", function(p: Player)
+		nightCommand(p, "start")
+	end)
 
 	services.NightClock.Dawn:Connect(openGate)
 	services.PlayerState.Changed:Connect(function(_p: Player, _old: string, new: string)
@@ -366,6 +432,7 @@ function NightDirector.Start()
 		readJoinData(p)
 	end
 
+	blockGuardHouseDoors()
 	waitForPlayers()
 	beginNight()
 

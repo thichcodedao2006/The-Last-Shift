@@ -10,6 +10,7 @@
 -- Phải tắt âm nhân vật mặc định của Roblox (LocalScript rỗng tên RbxCharacterSounds trong
 -- StarterPlayerScripts), không thì bước chân nghe đôi.
 local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -42,10 +43,22 @@ local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.RespectCanCollide = true
 
+
+-- Vật có InteractId này có phát âm "giữ E xong" không (cửa thì không)
+local function doneSoundOf(id: string): boolean
+	for _, instance in CollectionService:GetTagged("Interactable") do
+		if instance:GetAttribute("InteractId") == id then
+			return instance:GetAttribute("InteractDoneSound") ~= false
+		end
+	end
+	return true
+end
+
 -- Giữ E xong
 
 local function watchHoldDone()
 	local lastId = player:GetAttribute("InteractId")
+	local lastDoneSound = true
 	local lastEnd = 0
 	local lastMinigame = false
 	player:GetAttributeChangedSignal("InteractEnd"):Connect(function()
@@ -65,10 +78,11 @@ local function watchHoldDone()
 		local was = lastId
 		lastId = id
 		if typeof(id) == "string" and id ~= "" then
-			return -- vừa bắt đầu giữ
+			lastDoneSound = doneSoundOf(id) -- vừa bắt đầu giữ: nhớ vật này có phát âm xong không
+			return
 		end
 		local held = typeof(was) == "string" and was ~= ""
-		if held and not lastMinigame and lastEnd > 0
+		if held and lastDoneSound and not lastMinigame and lastEnd > 0
 			and workspace:GetServerTimeNow() >= lastEnd - HOLD_DONE_GRACE then
 			Audio.Play2D("Mot_GiuE_Xong")
 		end

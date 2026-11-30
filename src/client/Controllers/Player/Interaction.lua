@@ -17,6 +17,12 @@ local MIN_FACING = 0.5 -- cos 60°: vật phải nằm trong khoảng 60° quanh
 local RING_SIZE = 56       -- đường kính vòng, pixel
 local RING_THICKNESS = 5   -- độ dày vòng, pixel
 
+-- Giao diện gọn (vật có InteractCompact, ví dụ cửa): phím "E" ở tâm màn hình, thanh tiến độ ngang bên dưới
+local KEY_SIZE = 30        -- cạnh ô phím E, pixel
+local BAR_WIDTH = 64       -- thanh tiến độ, pixel
+local BAR_HEIGHT = 5
+local BAR_GAP = 8          -- khoảng cách từ ô phím xuống thanh
+
 -- Nửa đầu hiện, nửa sau ẩn, đổi đột ngột ở giữa: dùng để che nửa vòng tròn
 local HALF_MASK = NumberSequence.new({
 	NumberSequenceKeypoint.new(0, 0),
@@ -36,7 +42,12 @@ local prompt: Frame          -- cả cụm vòng và chữ
 local label: TextLabel       -- tên hành động dưới vòng
 local rightGradient: UIGradient
 local leftGradient: UIGradient
+local compact: Frame         -- ô phím E ở tâm màn hình (giao diện gọn)
+local barTrack: Frame        -- nền thanh tiến độ ngang, chỉ hiện khi đang giữ E
+local barFill: Frame         -- phần đã đầy của thanh
 local highlight: Highlight   -- một Highlight dùng chung, đổi Adornee theo vật
+local ringGroup: Frame       -- vòng nền và vòng tiến độ (ẩn với vật mở mini game)
+local keyBox: Frame          -- ô nền cho chữ E khi vật mở mini game
 
 local function positionOf(instance: Instance): Vector3?
 	if instance:IsA("BasePart") then
@@ -45,6 +56,11 @@ local function positionOf(instance: Instance): Vector3?
 		return instance:GetPivot().Position
 	end
 	return nil
+end
+
+local function minigameOpen(): boolean
+	local kind = player:GetAttribute("InteractMinigame")
+	return typeof(kind) == "string" and kind ~= ""
 end
 
 -- Server ghi InteractStates ("Alive,Hiding") lên vật: State của mình không có trong đó thì không hiện "E"
@@ -143,12 +159,14 @@ end
 local function setProgress(progress: number)
 	rightGradient.Rotation = math.clamp(progress * 360, 0, 180)
 	leftGradient.Rotation = 180 + math.clamp((progress - 0.5) * 360, 0, 180)
+	barFill.Size = UDim2.fromScale(math.clamp(progress, 0, 1), 1)
 end
 
 local function buildUI()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "InteractionPrompt"
 	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true -- tọa độ 0,5 trùng đúng tâm camera (không bị thanh trên cùng đẩy xuống)
 
 	prompt = Instance.new("Frame")
 	prompt.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -158,12 +176,37 @@ local function buildUI()
 	prompt.Visible = false
 	prompt.Parent = gui
 
-	-- Vòng nền mờ, luôn hiện khi nhắm vào vật
-	makeRing(prompt, Color3.new(0, 0, 0), 0.5)
+	-- Vòng nền và hai nửa vòng tiến độ gom vào một khung để ẩn cả cụm khi vật mở mini game
+	ringGroup = Instance.new("Frame")
+	ringGroup.Name = "Ring"
+	ringGroup.BackgroundTransparency = 1
+	ringGroup.Size = UDim2.fromScale(1, 1)
+	ringGroup.Parent = prompt
 
-	-- Hai nửa vòng tiến độ màu trắng
-	rightGradient = makeHalf(prompt, true)
-	leftGradient = makeHalf(prompt, false)
+	makeRing(ringGroup, Color3.new(0, 0, 0), 0.5)
+	rightGradient = makeHalf(ringGroup, true)
+	leftGradient = makeHalf(ringGroup, false)
+
+	-- Vật mở mini game: chỉ một ô phím E, bấm là mở, không giữ
+	keyBox = Instance.new("Frame")
+	keyBox.Name = "KeyBox"
+	keyBox.AnchorPoint = Vector2.new(0.5, 0.5)
+	keyBox.Position = UDim2.fromScale(0.5, 0.5)
+	keyBox.Size = UDim2.fromOffset(KEY_SIZE + 6, KEY_SIZE + 6)
+	keyBox.BackgroundColor3 = Color3.new(0, 0, 0)
+	keyBox.BackgroundTransparency = 0.5
+	keyBox.Visible = false
+	keyBox.Parent = prompt
+
+	local boxCorner = Instance.new("UICorner")
+	boxCorner.CornerRadius = UDim.new(0, 6)
+	boxCorner.Parent = keyBox
+
+	local boxStroke = Instance.new("UIStroke")
+	boxStroke.Color = Color3.new(1, 1, 1)
+	boxStroke.Thickness = 1.5
+	boxStroke.Transparency = 0.3
+	boxStroke.Parent = keyBox
 
 	-- Chữ E ở giữa vòng
 	local key = Instance.new("TextLabel")
@@ -189,6 +232,61 @@ local function buildUI()
 	label.Text = ""
 	label.Parent = prompt
 
+	-- Giao diện gọn: ô phím E ở tâm màn hình
+	compact = Instance.new("Frame")
+	compact.Name = "Compact" -- Crosshair tìm theo tên này để ẩn chấm khi ô E hiện
+	compact.AnchorPoint = Vector2.new(0.5, 0.5)
+	compact.Position = UDim2.fromScale(0.5, 0.5)
+	compact.Size = UDim2.fromOffset(KEY_SIZE, KEY_SIZE)
+	compact.BackgroundColor3 = Color3.new(0, 0, 0)
+	compact.BackgroundTransparency = 0.5
+	compact.Visible = false
+	compact.Parent = gui
+
+	local keyCorner = Instance.new("UICorner")
+	keyCorner.CornerRadius = UDim.new(0, 6)
+	keyCorner.Parent = compact
+
+	local keyStroke = Instance.new("UIStroke")
+	keyStroke.Color = Color3.new(1, 1, 1)
+	keyStroke.Thickness = 1.5
+	keyStroke.Transparency = 0.3
+	keyStroke.Parent = compact
+
+	local compactKey = Instance.new("TextLabel")
+	compactKey.Size = UDim2.fromScale(1, 1)
+	compactKey.BackgroundTransparency = 1
+	compactKey.Font = Enum.Font.GothamBold
+	compactKey.TextSize = 18
+	compactKey.TextColor3 = Color3.new(1, 1, 1)
+	compactKey.Text = "E"
+	compactKey.Parent = compact
+
+	-- Thanh tiến độ ngang dưới ô phím
+	barTrack = Instance.new("Frame")
+	barTrack.AnchorPoint = Vector2.new(0.5, 0)
+	barTrack.Position = UDim2.new(0.5, 0, 1, BAR_GAP)
+	barTrack.Size = UDim2.fromOffset(BAR_WIDTH, BAR_HEIGHT)
+	barTrack.BackgroundColor3 = Color3.new(0, 0, 0)
+	barTrack.BackgroundTransparency = 0.5
+	barTrack.BorderSizePixel = 0
+	barTrack.Visible = false
+	barTrack.Parent = compact
+
+	local trackCorner = Instance.new("UICorner")
+	trackCorner.CornerRadius = UDim.new(0.5, 0)
+	trackCorner.Parent = barTrack
+
+	barFill = Instance.new("Frame")
+	barFill.Size = UDim2.fromScale(0, 1)
+	barFill.BackgroundColor3 = Color3.new(1, 1, 1)
+	barFill.BorderSizePixel = 0
+	barFill.Parent = barTrack
+
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(0.5, 0)
+	fillCorner.Parent = barFill
+
 	-- Viền trắng quanh vật đang nhắm
 	highlight = Instance.new("Highlight")
 	highlight.FillTransparency = 1                          -- không tô kín, chỉ viền
@@ -207,8 +305,25 @@ local function textOf(instance: Instance): string
 	return if typeof(text) == "string" and text ~= "" then text else "Tương tác"
 end
 
+local function showPrompt(target: Instance?, visible: boolean, holding: boolean)
+	local isCompact = target ~= nil and target:GetAttribute("InteractCompact") == true
+	local isTap = target ~= nil and target:GetAttribute("InteractTap") == true
+	prompt.Visible = visible and not isCompact
+	compact.Visible = visible and isCompact
+	barTrack.Visible = visible and isCompact and holding
+	ringGroup.Visible = not isTap
+	keyBox.Visible = isTap
+end
+
 -- Mỗi frame: nếu server đang đếm thì vẽ tiến độ; nếu không thì tìm vật trước mặt
 local function render()
+	-- Mini game đang mở: panel đã thay chỗ prompt, không vẽ vòng hay viền
+	if minigameOpen() then
+		prompt.Visible = false
+		compact.Visible = false
+		highlight.Adornee = nil
+		return
+	end
 	local id = player:GetAttribute("InteractId")
 	if typeof(id) == "string" and id ~= "" then
 		local start = player:GetAttribute("InteractStart")
@@ -216,7 +331,7 @@ local function render()
 		if typeof(start) == "number" and typeof(finish) == "number" then
 			local now = workspace:GetServerTimeNow()
 			setProgress(math.clamp((now - start) / math.max(finish - start, 0.001), 0, 1))
-			prompt.Visible = true
+			showPrompt(focus, true, true)
 		end
 		return
 	end
@@ -225,7 +340,7 @@ local function render()
 	if holdingId == nil then
 		focus = findFocus() -- đang giữ E thì giữ nguyên vật đã chọn
 	end
-	prompt.Visible = focus ~= nil
+	showPrompt(focus, focus ~= nil, false)
 	label.Text = if focus then textOf(focus) else ""
 	highlight.Adornee = focus
 end

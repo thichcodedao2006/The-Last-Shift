@@ -140,17 +140,18 @@ Config.Monster = {
 	PatrolSpeed = 16,
 	ChaseSpeed = 23,
 	ChaseRampSeconds = 4,         -- tăng tốc 16 → 23 trong 4 giây
+	StartAcceleration = 16, 	  -- đứng yên thì tăng từ 0 -> 16 trong 1s
 	LoseTrackSeconds = 8,
 	CooldownSeconds = 30,         -- yên 30 giây sau mỗi lần bắt hoặc mất dấu
 	BreachSeconds = 2,            -- quái mở cửa đã đóng mất 2 giây
 	SearchSeconds = 6,            -- lục gầm giường, buồng vệ sinh
-	Night1Sensitivity = 2,        -- tạm: Đêm 1 nhạy hơn khoảng 2 lần
+	Night1Sensitivity = 1,        -- GDD v1.0 (quyết định 2): Đêm 1 không nhạy hơn các đêm sau
 	DetectionCap = 2,             -- tạm: trần của Detection.Multiplier
 
 	-- Hệ số phát hiện (Roadmap 4.2): tạm cộng dồn, chờ Design chốt câu hỏi 1
 	LockedPerMinuteBonus = 0.2,   -- +20% mỗi phút bị khóa ở 5h
 	DarkZoneBonus = 0.5,          -- +50% khi người chơi ở khu bị cúp điện tới sáng
-	GroupBonus = 0,               -- chờ câu hỏi 1: cộng thêm cho mỗi đồng đội đứng gần
+	GroupBonus = 0.25,            -- GDD v0.6 4.10: mỗi người thêm vào nhóm, Guard và Intruder phát hiện dễ hơn 25%
 	GroupRadius = 10,             -- tạm: đồng đội trong bán kính này tính là "đi cùng"
 	LateNightBonus = 0,           -- chờ câu hỏi 1: cộng thêm khi về khuya
 	LateNightFromMinute = 240,    -- tạm: từ 4h là "về khuya"
@@ -165,6 +166,7 @@ Config.Monster = {
 	StuckSeconds = 1.5,           -- không nhích được 0,5 stud trong bấy nhiêu giây là kẹt
 	MaxDropHeight = 5,            -- đường có nhảy: không nhảy xuống chỗ thấp hơn bấy nhiêu stud (ban công)
 	StuckRetries = 2,             -- kẹt bấy nhiêu lần (mỗi lần tính lại đường) thì dịch chuyển qua chỗ kẹt
+	StuckHopMax = 6,              -- dịch chuyển khi kẹt: tối đa bấy nhiêu stud dọc đường (lấy chỗ trống gần nhất)
 
 	-- Mắt và tai (tạm, GDD chưa ghi số)
 	SightRange = 60,              -- stud, nhân với Detection.Multiplier
@@ -173,18 +175,108 @@ Config.Monster = {
 	SeeThroughTransparency = 0.5, -- mắt quái nhìn xuyên part có Transparency từ mức này (kính CuaSo = 0.55)
 
 	CatchRange = 3.5,          -- stud: cách người chơi bấy nhiêu thì tính là bắt
-	CatchScareSeconds = 3,     -- tạm: bị bắt thì đứng im, camera nhìn quái bấy nhiêu giây rồi mới phát Caught (sau này là animation hù)
+	CatchScareSeconds = 2.5,   -- GDD v1.0 5.1: bị bắt thì camera khoá nhìn quái 2,5 giây rồi mới phát Caught
+	CatchLimit = 2,            -- ✻ GDD v1.0 5.4: mỗi người bị bắt tối đa bấy nhiêu lần mỗi CatchWindowSeconds…
+	CatchWindowSeconds = 300,  -- ✻ …(5 phút)…
+	CatchIgnoreSeconds = 30,   -- ✻ …quá thì mọi quái bỏ qua người đó bấy nhiêu giây
+	-- Đèn nhẹ đi theo quái để thấy chi tiết thân quái trong bóng tối. Đèn đặt NGOÀI thân (trước và sau),
+	-- vì đèn nằm trong thân chỉ sáng xung quanh, mặt ngoài thân vẫn tối. Brightness = 0 thì không gắn
+	GlowBrightness = 1,
+	GlowRange = 7,                                -- stud: đủ phủ thân quái, ít tràn ra xung quanh
+	GlowColor = Color3.fromRGB(255, 150, 100),    -- đỏ cam nhạt như đèn dầu cũ
+	GlowOffsets = {                               -- vị trí đèn so với tâm quái (Z âm là phía trước mặt)
+		Vector3.new(0, 1.5, -3),                  -- trước mặt, ngang ngực
+		Vector3.new(0, 1.5, 3),                   -- sau lưng
+	} :: { Vector3 },
 	ChaseRepathSeconds = 0.4,  -- lúc dí, tính lại đường tối đa mỗi bấy nhiêu giây
 	RepathMinMove = 2,         -- người chơi dịch ít hơn bấy nhiêu stud thì không tính lại đường
 }
 
--- Guard (GuardAI, D2). Tuần tra, dí, mất dấu, Đêm 1 nhạy hơn: dùng chung Config.Monster
+-- Guard (GuardAI, D2). Các khóa trùng tên Config.Monster (PatrolSpeed, SightRange…) đè lên Config.Monster
+-- cho riêng Guard (MonsterAI đọc qua tuning). Bảng { đêm 1, đêm 2, đêm 3 } thì lấy theo đêm.
+-- Số theo GDD v1.0 mục 5.1, 5.4, 6.1, 6.2; dấu ✻ là số đề xuất, chỉnh sau playtest.
 Config.Guard = {
+	PatrolSpeed = 8,            -- tuần tra 8 stud/giây (chậm hơn người đi bộ 12)
+	AgentRadius = 1,            -- dí: bán kính 1 để còn lọt cửa (GDD v1.0 6.2)
+	PatrolAgentRadius = 2,      -- đi tuần: bán kính 2 để không cọ tường, kẹt góc
+	AgentHeight = 7,            -- Guard đã phóng to 20% (cao ~6,6)
+	ChaseStartSpeed = 16,       -- dí: tăng nhanh lên 16 rồi 16 → 23 trong ChaseRampSeconds (4 giây)
+	SightRange = 50,            -- nón nhìn xa 50 stud
+	SightAngle = 100,           -- độ, cả nón nhìn
+	InstantRange = 20,          -- trong nón mà gần hơn bấy nhiêu stud thì dí ngay
+	NoticeSeconds = 1.5,        -- xa hơn InstantRange: phải thấy liên tục bấy nhiêu giây mới dí
+	LitNoticeFactor = 0.5,      -- người đứng trong vùng sáng: ×0,5
+	SlowNoticeFactor = 2,       -- người đang đi chậm (C): ×2
+	SoloNoticeMultiplier = 1.2, -- chơi một mình: ×1,2
+	HearRadius = 10,            -- ✻ vòng nghe 360°: người đi bộ/chạy trong bấy nhiêu stud thì quay về phía họ
+	HearRadiusSlow = 5,         -- ✻ người đi chậm: vòng nghe nhỏ lại
+	TouchRadius = 4,            -- ✻ vòng chạm 360°: ở trong vòng…
+	TouchSeconds = 0.5,         -- ✻ …quá bấy nhiêu giây (kể cả đứng yên sau lưng) thì bị bắt luôn
+	DetectionCap = 2,           -- trần Detection.Multiplier cho Guard
+	SearchSeconds = 6,          -- mất dấu: tới chỗ thấy cuối lục 6 giây; cũng là thời gian lục gầm giường
+	LoseTrackSeconds = 8,       -- khuất tầm nhìn bấy nhiêu giây thì mất dấu
+	LoseQuietSeconds = 15,      -- mất dấu xong yên 15 giây rồi tuần tiếp
+	CatchQuietSeconds = 15,     -- bắt xong: lùi đi, yên 15 giây
+	SafeZoneWaitSeconds = 5,    -- ✻ đang dí mà người chơi chạy vào khu an toàn: đứng ngoài bấy nhiêu giây rồi bỏ đi
+	StartGraceSeconds = 45,     -- ✻ 45 giây đầu đêm chỉ đi tuần, chưa phát hiện (thời gian đọc bảng)
+	SpawnMinPlayerDistance = 120, -- xuất hiện cách mọi người chơi ít nhất bấy nhiêu stud…
+	SpawnMinSafeDistance = 60,    -- …và cách khu an toàn ít nhất bấy nhiêu stud
+	ReverseChance = 0.3,        -- tới cuối tuyến 30% đảo chiều
+
 	LightSensitiveCount = 1,  -- mỗi đêm bấy nhiêu Guard nhạy sáng (D2.3)
 	LightSeconds = 1.5,       -- bị đèn pin chiếu thẳng mặt liên tục bấy nhiêu giây thì lao tới
 	LightAngle = 20,          -- tạm, chờ Design (câu hỏi 3): mặt Guard lệch khỏi tâm chùm đèn tối đa bấy nhiêu độ
 	LightRange = 40,          -- tạm, chờ Design (câu hỏi 3): xa hơn bấy nhiêu stud thì đèn không tính
 	LightCheckSeconds = 0.1,  -- nhịp kiểm tra
+}
+
+-- Intruder (IntruderAI). Số theo GDD v1.0 mục 5.2, 6.1, 6.3; ✻ là số đề xuất, chỉnh sau playtest.
+-- Các khóa trùng tên Config.Monster (SightRange, HearRadius…) đè lên Config.Monster cho riêng Intruder.
+Config.Intruder = {
+	CountByNight = { [1] = 1, [2] = 2, [3] = 2 } :: { [number]: number },
+	-- Tòa Intruder vào được theo đêm (BuildingId). Đêm không ghi thì mọi tòa có IntruderPoint
+	BuildingsByNight = { [1] = { "12", "01", "07", "16" } } :: { [number]: { string } },
+	RoamSeconds = { [1] = 45, [2] = 60, [3] = 60 } :: { [number]: number }, -- ở mỗi tòa bấy nhiêu giây
+	FirstSpawnSeconds = 90,    -- ✻ xuất hiện sau bấy nhiêu giây kể từ lúc vào ca
+	SpawnRetrySeconds = 15,    -- không có tòa / điểm nào thoả thì chờ bấy nhiêu giây rồi thử lại
+	SpawnMinPlayerDistance = 60, -- điểm xuất hiện cách mọi người chơi ít nhất bấy nhiêu stud (và không ai nhìn thấy)…
+	SpawnMinSafeDistance = 60,   -- …và cách khu an toàn ít nhất bấy nhiêu stud
+	RevisitSeconds = 150,      -- ✻ tòa vừa ở (hoặc vừa bắt người) trong bấy nhiêu giây xuống cuối danh sách chọn
+	QuietFillSeconds = 30,     -- ✻ người làm task trong tòa mà yên bấy nhiêu giây (không bị dí, không gần quái) là "lặng"
+	QuietFillCooldown = 90,    -- ✻ hai lần bù khoảng lặng cách nhau ít nhất bấy nhiêu giây
+	QuietNearMonster = 20,     -- stud: quái ở gần hơn bấy nhiêu thì người đó không còn "lặng"
+	InRoomBias = 0.6,          -- trong tòa: 60% đi về phía phòng có người, 40% lảng vảng giữa các IntruderPoint
+	ChaseLeash = 10,           -- không dí ra ngoài tòa quá bấy nhiêu stud (trừ Alarm/Siren)
+	SightRange = 25,           -- ✻ thấy người trong bấy nhiêu stud (trong tòa) thì dí
+	HearRadius = 10,           -- cảm nhận gần 360° như Guard
+	HearRadiusSlow = 5,
+	TouchRadius = 4,
+	TouchSeconds = 0.5,
+	ChaseStartSpeed = 16,      -- dí 16 → 23 stud/giây
+	SearchSeconds = 6,
+	LoseQuietSeconds = 15,
+	CatchQuietSeconds = 15,
+	AgentRadius = 1.25,        -- model 2,6 × 4,2 × 3,3: lọt cửa, hành lang (1 thì thân cọ góc bàn ghế)
+	AgentHeight = 5,
+	PatrolAgentRadius = 2,     -- đi lảng vảng, đi giữa các tòa: tránh cọ tường (không ra đường thì dùng AgentRadius)
+	PauseSeconds = { 2, 4 } :: { number },  -- ✻ dừng ở mỗi IntruderPoint (ngẫu nhiên trong khoảng)
+	-- ✻ xác suất vào/ra tòa bằng cửa sổ IntruderPha (tòa có cửa sổ); Đêm 3 ưu tiên cửa sổ
+	WindowChance = { [1] = 0.25, [2] = 0.25, [3] = 0.8 } :: { [number]: number },
+	WindowBreakSeconds = 3,    -- phá cửa sổ
+	WindowStandOff = 3,        -- stud: chỗ đứng phá / chỗ đáp cách mặt kính
+	WindowSoundRange = 60,     -- stud: tiếng kính vỡ
+	GlassSoundId = "",         -- chưa có âm thanh kính vỡ
+	VaultSeconds = 2,          -- dự phòng khi chưa nạp được clip Jump
+	KnockSeconds = 1.6,        -- dự phòng khi chưa nạp được clip KnockDoor
+	KnockLoops = 1,            -- clip KnockDoor đã đủ 3 tiếng gõ thì 1; clip chỉ 1 tiếng thì 3
+	KnockMemory = 20,          -- ✻ giây: đã gõ cửa này thì không gõ lại trong bấy nhiêu giây
+	KnockSoundId = "",         -- chưa có âm thanh gõ cửa
+	KnockSoundRange = 40,      -- ✻ stud
+	NoiseMemory = 30,          -- ✻ giây: tiếng ồn task còn tính là "vừa có" khi chọn tòa
+	BuildingMargin = 6,        -- stud: nới hộp tòa khi tự tính từ IntruderPoint (tòa chưa có khối Building)
+	ArriveDistance = 3,        -- stud: cách đích bấy nhiêu là tới
+	MaxRetries = 4,            -- đi không tới bấy nhiêu lần thì đổi cách (cửa sổ → cửa, tòa khác)
+	RedOutlineRange = 80,      -- stud: client vẽ viền đỏ quanh tòa có Intruder trong tầm này
 }
 
 Config.Lighting = {
@@ -195,6 +287,7 @@ Config.Lighting = {
 -- Luồng một đêm (NightDirector, C1)
 Config.Night = {
 	WaitPlayersSeconds = 30, -- đã có người vào mà chờ quá bấy nhiêu giây chưa đủ thì bắt đầu với số người đang có
+	FullStartSeconds = 5,    -- đủ người thì rút thời gian chờ còn bấy nhiêu giây (HUD đếm ngược)
 	StartDelaySeconds = 0,   -- bốc task xong chờ bấy nhiêu giây (đọc bảng task ở nhà 41) rồi đồng hồ mới chạy, quái mới ra
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua

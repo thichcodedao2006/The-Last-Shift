@@ -3,6 +3,7 @@
 -- Từ một điểm có nhìn thấy vật không: tia tới tâm khung bao hoặc tới pivot của vật không bị vật khác chắn.
 -- Thử 2 điểm vì pivot của cửa hay tủ có thể nằm ở bản lề, sát tường.
 -- Part không va chạm và gần như trong suốt (vùng tag, trigger) không tính là chắn.
+-- Vật có ObjectValue "Vat" (TaskNode là Part ẩn đặt trong vật thật, World Contract): chạm vào Vat cũng là thấy vật.
 -- Client (Interaction) và server (InteractionService) dùng chung để hai bên quyết định giống nhau.
 local LineOfSight = {}
 
@@ -30,7 +31,14 @@ local function pointsOf(target: Instance): { Vector3 }
 	return {}
 end
 
+-- Vật thật mà marker ẩn trỏ tới (ObjectValue "Vat"), nếu có
+local function visualOf(target: Instance): Instance?
+	local vat = target:FindFirstChild("Vat")
+	return if vat and vat:IsA("ObjectValue") then vat.Value else nil
+end
+
 local function clearTo(from: Vector3, to: Vector3, target: Instance, ignore: { Instance }): boolean
+	local visual = visualOf(target)
 	local list = table.clone(ignore)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -43,6 +51,9 @@ local function clearTo(from: Vector3, to: Vector3, target: Instance, ignore: { I
 		local part = hit.Instance
 		if part == target or part:IsDescendantOf(target) then
 			return true -- chạm chính vật đó trước (ví dụ cánh tủ)
+		end
+		if visual and (part == visual or part:IsDescendantOf(visual)) then
+			return true -- chạm vật thật bao quanh marker ẩn (xe máy, tủ chìa khoá)
 		end
 		if part:IsA("BasePart") and not part.CanCollide and part.Transparency >= SEE_THROUGH then
 			table.insert(list, part) -- vùng vô hình: bắn lại, bỏ qua part này

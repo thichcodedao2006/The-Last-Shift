@@ -1,0 +1,23 @@
+{
+  "name": "TheLastShift-Lobby",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Main": { "$path": "src/lobby/server/Main.server.lua" },
+      "Services": { "$path": "src/lobby/server/Services" }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Main": { "$path": "src/lobby/client/Main.client.lua" },
+        "Controllers": { "$path": "src/lobby/client/Controllers" }
+      }
+    }
+  }
+}

@@ -79,6 +79,17 @@ local function update(p: Player, state: MoveState, dt: number, now: number)
 		return
 	end
 
+	-- Hết sanity (Dead): đứng yên tại chỗ tới hết đêm
+	if PlayerState.Get(p) == "Dead" then
+		if humanoid.WalkSpeed ~= 0 then
+			humanoid.WalkSpeed = 0
+		end
+		if humanoid.JumpHeight ~= 0 then
+			humanoid.JumpHeight = 0
+		end
+		return
+	end
+
 	local velocity = root.AssemblyLinearVelocity
 	local moving = Vector3.new(velocity.X, 0, velocity.Z).Magnitude > MOVING_SPEED
 

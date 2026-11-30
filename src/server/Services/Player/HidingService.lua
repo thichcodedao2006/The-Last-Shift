@@ -75,6 +75,32 @@ local function kindOf(spot: Instance): SpotKind?
 	return nil
 end
 
+
+-- Tủ: quay mặt ra cửa (tâm Door1/Door2 so với thân, làm tròn về trục X hoặc Z của PrimaryPart)
+local function lockerCFrame(spot: Model, primary: BasePart): CFrame
+	local sum, count = Vector3.zero, 0
+	for _, name in { "Door1", "Door2" } do
+		local door = spot:FindFirstChild(name)
+		if door and door:IsA("Model") then
+			sum += (door :: Model):GetBoundingBox().Position
+			count += 1
+		elseif door and door:IsA("BasePart") then
+			sum += (door :: BasePart).Position
+			count += 1
+		end
+	end
+	if count == 0 then
+		return primary.CFrame
+	end
+	local rel = primary.CFrame:PointToObjectSpace(sum / count)
+	local half = primary.Size / 2
+	local localDir = if math.abs(rel.X / half.X) >= math.abs(rel.Z / half.Z)
+		then Vector3.new(math.sign(rel.X), 0, 0)
+		else Vector3.new(0, 0, math.sign(rel.Z))
+	local pos = primary.Position
+	return CFrame.lookAt(pos, pos + primary.CFrame:VectorToWorldSpace(localDir))
+end
+
 -- Cửa chỗ trốn (tủ, buồng vệ sinh)
 
 local function lockerOf(spot: Model): Locker
@@ -227,7 +253,7 @@ local function enter(p: Player, spot: Model)
 	hiding[p] = { spot = spot, kind = kind :: SpotKind, returnCFrame = root.CFrame, token = token, concealed = false }
 	occupant[spot] = p
 
-	root.CFrame = primary.CFrame
+	root.CFrame = if kind == "Locker" then lockerCFrame(spot, primary) else primary.CFrame
 	freeze(p, true)
 
 	if hasDoors(spot) then

@@ -3,6 +3,7 @@
 -- HUD trong trận. Chỉ đọc Attribute, không tự quyết định trạng thái.
 -- File này là vỏ: tạo ScreenGui, co giãn theo màn hình, rồi gọi từng phần nằm trong thư mục này:
 --   Clock   · đồng hồ LED giữa mép trên
+--   StartNotice · "Đang đợi người chơi khác..." + đếm ngược bắt đầu, dưới đồng hồ
 --   Sanity  · ECG + số sanity góc trên phải
 --   Stamina · thanh con suốt ở mép dưới
 --   Teammates · avatar đồng đội dưới thanh Sanity, viền theo sanity, đếm ngược khi ngất
@@ -27,6 +28,7 @@ type Part = {
 -- Thứ tự vẽ và gọi
 local PARTS: { Part } = {
 	require(script.Clock) :: any,
+	require(script.StartNotice) :: any,
 	require(script.Sanity) :: any,
 	require(script.Stamina) :: any,
 	require(script.Teammates) :: any,

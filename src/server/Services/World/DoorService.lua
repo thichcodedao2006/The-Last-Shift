@@ -13,6 +13,12 @@
 --   Keo: HuongKeo (Vector3), DoDaiKeo (stud), TrangThai = "Mo" | "Dong" là vị trí hiện tại trong Studio
 --   Locked = cửa đang khóa, người chơi không mở được; mở bằng chìa (DoorService.Unlock)
 --
+-- Cửa của task (node TaskNode có MoDauDem = true và VatPath trỏ tới Model tag Door, vd Đóng khối 01 Đông):
+--   TaskService ghi Active / Done lên node được bốc (xem TaskService). Ở đây theo dõi node đó:
+--     - Đêm nay bốc trúng (Active = true, Done = false): mở mọi cánh và khóa, chờ người làm task đóng.
+--     - Làm xong bước (Done = true): đóng mọi cánh và khóa.
+--     - Không bốc trúng (Active = nil): mở khóa, cánh giữ như trong Studio, người chơi đóng mở bình thường.
+--
 -- Lệnh debug (đứng gần cánh cửa):
 --   /debug door            -- in trạng thái cửa và từng cánh gần nhất
 --   /debug doortoggle      -- đóng/mở cánh gần nhất, bỏ qua khóa
@@ -375,6 +381,55 @@ local function nearestLeaf(p: Player): Leaf
 	return best
 end
 
+-- Cửa của task -------------------------------------------------------------
+
+local TASK_NODE_TAG = "TaskNode"
+local taskNodeWatched: { [Instance]: boolean } = {}
+
+-- Model tag Door mà node task chỉ tới (VatPath tính từ Workspace/CaTrucCuoi), nil nếu không phải cửa
+local function taskDoorOf(node: Instance): DoorData?
+	local path = node:GetAttribute("VatPath")
+	local root = workspace:FindFirstChild("CaTrucCuoi")
+	if typeof(path) ~= "string" or root == nil then
+		return nil
+	end
+	local current: Instance? = root
+	for name in string.gmatch(path, "[^%.]+") do
+		current = if current then current:FindFirstChild(name) else nil
+	end
+	return if current then doors[current] else nil
+end
+
+local function syncTaskDoor(node: Instance)
+	local door = taskDoorOf(node)
+	if door == nil then
+		return
+	end
+	if node:GetAttribute("Active") == true then
+		local done = node:GetAttribute("Done") == true
+		door.model:SetAttribute("Locked", true)
+		for _, leaf in door.leaves do
+			setLeafOpen(leaf, not done)
+		end
+	else
+		door.model:SetAttribute("Locked", false)
+	end
+end
+
+local function watchTaskNode(node: Instance)
+	if taskNodeWatched[node] or node:GetAttribute("MoDauDem") ~= true then
+		return
+	end
+	taskNodeWatched[node] = true
+	node:GetAttributeChangedSignal("Active"):Connect(function()
+		syncTaskDoor(node)
+	end)
+	node:GetAttributeChangedSignal("Done"):Connect(function()
+		syncTaskDoor(node)
+	end)
+	syncTaskDoor(node)
+end
+
 local function registerDebug()
 	local DebugService = services.DebugService
 	DebugService.Register("door", function(p: Player)
@@ -419,6 +474,8 @@ function DoorService.Start()
 	services.InteractionService.Register(LEAF_TAG, {
 		HoldSeconds = Config.Door.HoldSeconds,
 		Text = "Đóng / mở cửa",
+		DoneSound = false,
+		Compact = true, -- chỉ "E" ở tâm màn hình + thanh tiến độ ngang
 		CanUse = function(_p: Player, target: Instance): boolean
 			local leaf = leaves[target]
 			return leaf ~= nil and not leaf.door.busy and not isLocked(leaf.door.model)
@@ -437,6 +494,12 @@ function DoorService.Start()
 	})
 
 	registerDebug()
+
+	-- Cửa của task: sau khi mọi cửa đã nạp
+	for _, node in CollectionService:GetTagged(TASK_NODE_TAG) do
+		watchTaskNode(node)
+	end
+	CollectionService:GetInstanceAddedSignal(TASK_NODE_TAG):Connect(watchTaskNode)
 
 	local doorCount, leafCount = 0, 0
 	for _ in doors do

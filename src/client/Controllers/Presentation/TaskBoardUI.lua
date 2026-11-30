@@ -66,6 +66,7 @@ local note: ImageLabel
 local noteText: TextLabel
 local modal: TextButton
 local input: any = nil
+local cursor: any = nil
 local nightState: Instance? = nil
 local scaled: { Util.ScaledItem } = {}
 local humanoid: Humanoid? = nil
@@ -403,6 +404,9 @@ local function setOpen(open: boolean)
 	end
 	isOpen = open
 	modal.Modal = open -- góc nhìn thứ nhất khoá chuột; Modal thả chuột ra để bấm chọn việc
+	if cursor then
+		cursor.Set("TaskBoard", open)
+	end
 	if open then
 		render()
 		holder.Visible = true
@@ -512,6 +516,7 @@ end
 
 function TaskBoardUI.Init(controllers: { [string]: any })
 	input = controllers.Input
+	cursor = controllers.Cursor
 	build()
 end
 
