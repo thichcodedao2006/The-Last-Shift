@@ -221,6 +221,14 @@ function MovementService.Start()
 			state.crouching = on
 		end
 	end)
+	-- Đang xem sơ đồ (giữ M): đi chậm tới khi gập lại
+	Net.OnServer("MapOpen", function(p, open)
+		if open then
+			MovementService.AddSpeed(p, "map", Config.Minimap.SpeedMult, math.huge)
+		else
+			MovementService.AddSpeed(p, "map", 1, 0) -- hết hạn ngay
+		end
+	end)
 
 	RunService.Heartbeat:Connect(function(dt)
 		local now = os.clock()
