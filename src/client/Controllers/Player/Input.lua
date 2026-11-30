@@ -23,6 +23,7 @@ export type Action =
 	| "NotebookClose"
 	| "MinigameHit"
 	| "MinigameExit"
+	| "CursorToggle"
 
 -- Binding phím bấm, hiện chỉ tập trung vào phần điều khiển trên pc
 local BINDINGS: { [Action]: { Enum.KeyCode } } = {
@@ -37,6 +38,7 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	TaskList = {Enum.KeyCode.J},
 	MinigameHit = { Enum.KeyCode.Space }, -- bấm trong mini game (Canh nhịp); HUD tắt nhảy khi đang chơi
 	MinigameExit = { Enum.KeyCode.Q }, -- thoát mini game, giữ tiến độ
+	CursorToggle = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl }, -- bấm Ctrl để thả / khoá chuột
 }
 
 -- Phím khi sổ tay nhiệm vụ đang mở (Presentation/Notebook, sổ một trang nên Q/E chỉ bị chặn). Context này ưu tiên cao hơn và Sink, nên Q/E/J không tới

@@ -23,6 +23,7 @@ local modalButton: TextButton
 local heldRotation: CFrame? = nil -- hướng camera lúc vừa thả chuột
 local holdUntil = 0 -- vừa khoá lại: giữ hướng tới mốc này
 local savedSensitivity: number? = nil -- MouseDeltaSensitivity trước khi tắt (nil = đang không tắt)
+local input: any = nil -- Controller Input, lấy ở Init
 
 local function minigameOpen(): boolean
 	local kind = player:GetAttribute("InteractMinigame")
@@ -38,7 +39,8 @@ function Cursor.IsFree(): boolean
 	return next(reasons) ~= nil or minigameOpen()
 end
 
-function Cursor.Init(_controllers: { [string]: any })
+function Cursor.Init(controllers: { [string]: any })
+	input = controllers.Input
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "CursorFree"
 	gui.ResetOnSpawn = false
@@ -57,6 +59,14 @@ function Cursor.Init(_controllers: { [string]: any })
 end
 
 function Cursor.Start()
+	-- Ctrl: người chơi tự thả / khoá chuột
+	if input then
+		input.Pressed:Connect(function(action: string)
+			if action == "CursorToggle" then
+				Cursor.Set("CtrlToggle", not reasons.CtrlToggle)
+			end
+		end)
+	end
 	-- Chạy ngay sau camera của Roblox (camera đặt LockCenter ở priority Camera)
 	RunService:BindToRenderStep("CursorFree", Enum.RenderPriority.Camera.Value + 2, function()
 		local free = Cursor.IsFree()
