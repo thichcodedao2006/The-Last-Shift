@@ -26,12 +26,23 @@
 --     thì Knocking rồi mới mở. Đang dí hoặc đang đi xem tiếng ồn thì không gõ.
 --   - Tòa đang có Intruder: LightingService.SetRedLights(tòa, true) và NightState.IntruderBuildings = "07,12"
 --     (client đọc để vẽ viền đỏ quanh tòa trong Config.Intruder.RedOutlineRange stud).
+--   - Tuyến cố định (thay cho lảng vảng giữa IntruderPoint): đêm nào map có điểm tag IntruderRoute (Part, thuộc
+--     tính Route, Order, Dem, Zone, Building, Dung tùy chọn) thì mỗi tuyến là "cách đi" trong tòa Building của nó,
+--     và Intruder chỉ chọn trong các tòa có tuyến: xuất hiện ở một tòa có tuyến, ưu tiên tòa còn task (Thành chốt
+--     30/11, thay cho "gần bảng giao việc, không có người" của GDD 6.1), tại điểm tuyến an toàn xa người nhất
+--     (6.4); ở đủ RoamSeconds trong tòa
+--     (tính từ lúc vào tòa) hoặc vừa bắt được người thì chọn tòa kế theo 5 mức ưu tiên (6.3), đi tới điểm gần
+--     nhất của tuyến tòa đó. Trong tòa đi lần lượt theo Order rồi quay vòng, không trèo cửa sổ; dí xong về điểm
+--     tuyến gần nhất. Không có điểm IntruderRoute thì chạy như cũ.
 -- Chưa làm: chốt / chèn cửa (DoorService chưa có), đập cửa nhà ăn 21 (EventDirector), bỏ tòa đang có Event.
 -- Lệnh debug: /debug intruder              -- liệt kê Intruder: tòa, việc đang làm, còn bao lâu
 --             /debug intruder buildings    -- các tòa Intruder dùng được: khu, số điểm, số cửa sổ, mức ưu tiên
 --             /debug intruder spawn [tòa]  -- thả 1 Intruder vào tòa (bỏ trống thì tự chọn)
 --             /debug intruder go <tòa>     -- Intruder gần mình nhất sang tòa đó ngay
 --             /debug intruder window       -- lần vào tòa kế của mọi Intruder đi cửa sổ
+--             /debug intruder routes       -- các tuyến IntruderRoute của đêm nay
+--             /debug intruder spawn <tuyến> -- thả 1 Intruder lên tuyến đó (bỏ trống: theo luật xuất hiện, không được thì
+--                                          tuyến đầu tiên còn trống, bỏ qua luật an toàn)
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -46,6 +57,9 @@ local WINDOW_TAG = "Window"
 local GROUND_PROBE = 12 -- stud: tìm sàn bên dưới trong khoảng này
 local VAULT_ARC = 1.5 -- stud: trèo cửa sổ nhô lên giữa đường bấy nhiêu
 local RECENT_POINTS = 2 -- không quay lại bấy nhiêu điểm vừa đứng
+local ROUTE_TAG = "IntruderRoute"
+local ROUTE_ARRIVE = 6 -- stud: đã dừng mà cách điểm tuyến trong bấy nhiêu (ngang) là tới (điểm ở chiếu nghỉ cầu thang Pathfinding không đặt chân đúng được)
+local ROUTE_REJOIN = 25 -- stud: được gọi đi tiếp mà đang cách điểm tuyến xa hơn bấy nhiêu (vừa dí xong) thì về điểm gần nhất
 local ARRIVE_HEIGHT = 6 -- stud: lệch độ cao tối đa khi tính là đã tới (HumanoidRootPart cao hơn sàn)
 local LAND_SIZE = Vector3.new(3, 4.2, 3) -- chỗ đứng phá / chỗ đáp cửa sổ phải trống cỡ thân Intruder
 local LAND_FLOOR_SLACK = 1.5 -- stud: chỗ đáp cao hơn sàn phòng quá bấy nhiêu là đang đáp lên bàn ghế
@@ -60,6 +74,13 @@ type Building = {
 	cframe: CFrame,
 	size: Vector3,
 	center: Vector3,
+}
+type Route = {
+	name: string,
+	points: { Vector3 },
+	dwell: { number }, -- giây đứng nhìn ở mỗi điểm (thuộc tính Dung)
+	zone: number,
+	building: Building?, -- tòa của tuyến (thuộc tính Building), cho mayChase và đèn đỏ
 }
 type Phase = "Travel" | "WindowIn" | "WindowOut" | "Roam"
 type Intruder = {
@@ -77,6 +98,8 @@ type Intruder = {
 	busy: boolean, -- đang phá hoặc trèo cửa sổ
 	forceWindow: boolean, -- /debug intruder window
 	knocked: { [Instance]: number }, -- cửa → os.clock() lúc gõ
+	route: Route?, -- đang đi tuyến cố định (IntruderRoute)
+	routeIndex: number, -- điểm tuyến đang đi tới
 }
 
 local IntruderAI = {}
@@ -432,7 +455,7 @@ local TIERS = 6
 
 -- Tòa kế cho `me` (nil khi spawn con mới): bỏ tòa đang ở, tòa con khác đang ở hoặc sắp tới, tòa hết điểm.
 -- Ưu tiên tòa không chung khu với con khác; hết thì mới lấy tòa chung khu.
-local function chooseBuilding(me: Intruder?): Building?
+local function chooseBuilding(me: Intruder?, only: ((Building) -> boolean)?): Building?
 	local now = os.clock()
 	local taken: { [string]: boolean } = {}
 	local otherZones: { [number]: boolean } = {}
@@ -454,8 +477,11 @@ local function chooseBuilding(me: Intruder?): Building?
 		strict[tier], loose[tier] = {}, {}
 	end
 	for id, b in catalog do
-		if taken[id] or (me ~= nil and me.building == b) or not openTonight(b) or #allowedPoints(b) == 0 then
+		if taken[id] or (me ~= nil and me.building == b) or not openTonight(b) then
 			continue
+		end
+		if (only and not only(b)) or (only == nil and #allowedPoints(b) == 0) then
+			continue -- chế độ tuyến: chỉ tòa có tuyến; chế độ cũ: tòa phải có IntruderPoint
 		end
 		local tier = tierOf(b, now)
 		table.insert(if otherZones[b.zone] then loose[tier] else strict[tier], b)
@@ -768,6 +794,169 @@ local function pickPoint(it: Intruder, b: Building): Point?
 	return pool[math.random(#pool)]
 end
 
+-- Tuyến cố định (IntruderRoute)
+
+local function runsTonight(inst: Instance): boolean
+	local dem = inst:GetAttribute("Dem")
+	if dem == nil then
+		return true
+	end
+	for token in string.gmatch(tostring(dem), "[^,%s]+") do
+		if tonumber(token) == night() then
+			return true
+		end
+	end
+	return false
+end
+
+-- Các tuyến của đêm nay (mỗi tuyến sắp theo Order), sắp theo tên
+local function routesTonight(): { Route }
+	ensureCatalog()
+	local groups: { [string]: { BasePart } } = {}
+	for _, inst in CollectionService:GetTagged(ROUTE_TAG) do
+		if inst:IsA("BasePart") and inst:IsDescendantOf(workspace) and typeof(inst:GetAttribute("Order")) == "number"
+			and runsTonight(inst) then
+			local name = tostring(inst:GetAttribute("Route") or "IntruderRoute")
+			groups[name] = groups[name] or {}
+			table.insert(groups[name], inst)
+		end
+	end
+	local list: { Route } = {}
+	for name, parts in groups do
+		table.sort(parts, function(a, b)
+			return (a:GetAttribute("Order") :: number) < (b:GetAttribute("Order") :: number)
+		end)
+		local points, dwell = {}, {}
+		for _, part in parts do
+			table.insert(points, part.Position)
+			local dung = part:GetAttribute("Dung")
+			table.insert(dwell, if typeof(dung) == "number" then dung else 0)
+		end
+		local id = parts[1]:GetAttribute("Building")
+		local building = if id ~= nil then catalog[tostring(id)] else nil
+		if building == nil then
+			building = buildingAt(points[1])
+		end
+		local zone = parts[1]:GetAttribute("Zone")
+		table.insert(list, {
+			name = name,
+			points = points,
+			dwell = dwell,
+			zone = if typeof(zone) == "number" then zone elseif building then building.zone else 1,
+			building = building,
+		})
+	end
+	table.sort(list, function(a, b)
+		return a.name < b.name
+	end)
+	return list
+end
+
+-- Tuyến của tòa b trong đêm nay (tòa có nhiều tuyến thì lấy ngẫu nhiên một)
+local function routeOf(b: Building): Route?
+	local list = {}
+	for _, route in routesTonight() do
+		if route.building == b then
+			table.insert(list, route)
+		end
+	end
+	return if #list > 0 then list[math.random(#list)] else nil
+end
+
+local function hasRoute(b: Building): boolean
+	return routeOf(b) ~= nil
+end
+
+-- Điểm tuyến gần pos nhất (lệch tầng tính nặng hơn để không chọn điểm tầng trên ngay trên đầu)
+local function nearestRouteIndex(route: Route, pos: Vector3): number
+	local best, bestDistance = 1, math.huge
+	for i, point in route.points do
+		local distance = flatDistance(point, pos) + math.abs(point.Y - pos.Y) * 3
+		if distance < bestDistance then
+			best, bestDistance = i, distance
+		end
+	end
+	return best
+end
+
+local function assignRoute(it: Intruder, route: Route, index: number)
+	local old = it.building
+	it.route = route
+	it.routeIndex = index
+	it.phase = "Roam"
+	it.building = route.building
+	it.nextBuilding = nil
+	it.goalPos = nil
+	it.window = nil
+	it.target = nil
+	it.pauseUntil = 0
+	it.retries = 0
+	it.leaveAt = math.huge -- đếm RoamSeconds từ lúc vào tòa (routeRoam)
+	if old and old ~= route.building then
+		services.LightingService.SetRedLights(old.id, false)
+	end
+	if route.building then
+		setRed(route.building, true)
+	else
+		refreshRed()
+	end
+	print(`[IntruderAI] {it.model.Name} đi tuyến {route.name} ({#route.points} điểm), bắt đầu từ điểm {index}`)
+end
+
+-- Đi tuyến: tới điểm (đứng Dung giây nếu có) thì sang điểm kế, hết tuyến quay về điểm 1. MonsterAI chỉ hỏi
+-- khi đang đứng yên: tới nơi, đi không tới, hoặc vừa dí xong.
+local function routeRoam(it: Intruder, pos: Vector3): Vector3?
+	local c = Config.Intruder
+	local now = os.clock()
+	local here = it.building
+	if it.leaveAt == math.huge and (here == nil or inside(here, pos)) then
+		it.leaveAt = now + byNight(c.RoamSeconds, 60) -- vừa vào tòa
+	end
+	if now >= it.leaveAt then
+		-- ở đủ giờ hoặc vừa bắt người: chọn tòa kế theo 5 mức ưu tiên, trong các tòa có tuyến (GDD v1.0 6.3)
+		local nextBuilding = chooseBuilding(it, hasRoute)
+		local nextRoute = if nextBuilding then routeOf(nextBuilding) else nil
+		if nextRoute then
+			if here then
+				visitedAt[here.id] = now
+			end
+			assignRoute(it, nextRoute, nearestRouteIndex(nextRoute, pos))
+		else
+			it.leaveAt = now + 10 -- chưa có tòa nào đi được: ở thêm
+		end
+	end
+	local route = it.route :: Route
+	local target = route.points[it.routeIndex]
+	-- MonsterAI chỉ hỏi khi quái đứng yên, nên đứng trong ROUTE_ARRIVE là đã đi hết đường tới điểm này
+	if flatDistance(pos, target) <= math.max(c.ArriveDistance, ROUTE_ARRIVE) and math.abs(pos.Y - target.Y) < ARRIVE_HEIGHT then
+		local dwell = route.dwell[it.routeIndex] or 0
+		if dwell > 0 then
+			if it.pauseUntil == 0 then
+				it.pauseUntil = now + dwell
+			end
+			if now < it.pauseUntil then
+				return nil
+			end
+		end
+		it.routeIndex = it.routeIndex % #route.points + 1
+		it.pauseUntil = 0
+		it.retries = 0
+	elseif (target - pos).Magnitude > ROUTE_REJOIN then
+		-- vừa dí xong (hoặc vừa đổi tuyến): về điểm tuyến gần nhất
+		it.routeIndex = nearestRouteIndex(route, pos)
+		it.pauseUntil = 0
+		it.retries = 0
+	else
+		it.retries += 1
+		if it.retries > c.MaxRetries then
+			warn(`[IntruderAI] {it.model.Name} không tới được điểm {it.routeIndex} tuyến {route.name}, bỏ qua sang điểm kế`)
+			it.routeIndex = it.routeIndex % #route.points + 1
+			it.retries = 0
+		end
+	end
+	return route.points[it.routeIndex]
+end
+
 local function track(model: Model): Intruder
 	local it: Intruder = {
 		model = model,
@@ -784,6 +973,8 @@ local function track(model: Model): Intruder
 		busy = false,
 		forceWindow = false,
 		knocked = {},
+		route = nil,
+		routeIndex = 1,
 	}
 	intruders[model] = it
 	model.Destroying:Connect(function()
@@ -800,6 +991,15 @@ end
 local function adopt(model: Model, root: BasePart): Intruder
 	ensureCatalog()
 	local it = track(model)
+	if #routesTonight() > 0 then
+		local here = buildingAt(root.Position)
+		local b = if here and hasRoute(here) then here else chooseBuilding(it, hasRoute)
+		local route = if b then routeOf(b) else nil
+		if route then
+			assignRoute(it, route, nearestRouteIndex(route, root.Position))
+			return it
+		end
+	end
 	local here = buildingAt(root.Position)
 	if here and #allowedPoints(here) > 0 then
 		beginRoam(it, here)
@@ -820,6 +1020,9 @@ local function roam(model: Model): Vector3?
 	local it = intruders[model] or adopt(model, root)
 	if it.busy then
 		return nil
+	end
+	if it.route then
+		return routeRoam(it, root.Position)
 	end
 	local c = Config.Intruder
 	local now = os.clock()
@@ -1054,6 +1257,77 @@ local function spawnIn(b: Building?): Model?
 	return model
 end
 
+-- Điểm xuất hiện trên tuyến (GDD v1.0 6.4): xa người chơi nhất mà không ai nhìn thấy, cách người chơi và khu an
+-- toàn đủ xa (như safeSpawnPoint). force = true (lệnh debug) thì bỏ qua luật an toàn.
+local function routeSpawnIndex(chosen: Route, force: boolean?): number?
+	local c = Config.Intruder
+	local best, bestScore = nil :: number?, -math.huge
+	for i, point in chosen.points do
+		local nearest = math.huge
+		for _, p in Players:GetPlayers() do
+			local root = playerRoot(p)
+			if root then
+				nearest = math.min(nearest, (root.Position - point).Magnitude)
+			end
+		end
+		local safe = nearest >= c.SpawnMinPlayerDistance and safeDistance(point) >= c.SpawnMinSafeDistance
+			and not seenByPlayer(point)
+		if (safe or force) and nearest > bestScore then
+			best, bestScore = i, nearest
+		end
+	end
+	return best
+end
+
+-- Tuyến xuất hiện: một trong các tòa có tuyến, chưa có Intruder khác; tòa còn task chưa xong được ưu tiên
+-- (cùng mức thì ngẫu nhiên). Điểm xuất hiện vẫn theo luật an toàn (routeSpawnIndex); tòa ưu tiên không có điểm
+-- an toàn thì thử tòa kế
+local function firstRoute(): (Route?, number?)
+	local taken: { [Building]: boolean } = {}
+	for _, it in intruders do
+		if it.building then
+			taken[it.building] = true
+		end
+	end
+	local withTask, others = {}, {}
+	for _, route in routesTonight() do
+		local b = route.building
+		if b and not taken[b] then
+			table.insert(if taskLeft(b) then withTask else others, route)
+		end
+	end
+	for _, group in { withTask, others } do
+		while #group > 0 do
+			local route = table.remove(group, math.random(#group)) :: Route
+			local index = routeSpawnIndex(route, false)
+			if index then
+				return route, index
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- Thả 1 Intruder lên tuyến. route = nil: theo luật xuất hiện (firstRoute); có route (lệnh debug) thì force bỏ
+-- qua luật an toàn
+local function spawnOnRoute(route: Route?, force: boolean?): Model?
+	local chosen, best = route, nil :: number?
+	if chosen then
+		best = routeSpawnIndex(chosen, force)
+	else
+		chosen, best = firstRoute()
+	end
+	if chosen == nil or best == nil then
+		return nil
+	end
+	local model = services.MonsterAI.SpawnAt(KIND, CFrame.new(chosen.points[best] + Vector3.new(0, 4, 0)), chosen.zone)
+	if model == nil then
+		return nil
+	end
+	assignRoute(track(model), chosen, best)
+	return model
+end
+
 local function nightRunning(): boolean
 	local phase = services.NightDirector.Phase()
 	return phase == "Night" or phase == "Gate"
@@ -1075,7 +1349,7 @@ function IntruderAI.SpawnForNight(n: number): { Model }
 		task.wait(c.FirstSpawnSeconds)
 		local spawned = 0
 		while spawned < want and generation == spawnGeneration and nightRunning() do
-			local model = spawnIn(nil)
+			local model = if #routesTonight() > 0 then spawnOnRoute(nil, false) else spawnIn(nil)
 			if model then
 				spawned += 1
 			else
@@ -1096,6 +1370,10 @@ local function onCatch(model: Model, _p: Player, _pos: Vector3)
 	local b = it.building
 	if b then
 		visitedAt[b.id] = os.clock()
+	end
+	if it.route then
+		it.leaveAt = 0 -- lần hỏi đường kế (đứng dậy xong) chọn tòa kế theo 5 mức ưu tiên (routeRoam)
+		return
 	end
 	if it.phase == "Roam" then
 		it.leaveAt = 0
@@ -1185,6 +1463,47 @@ local function intruderCommand(p: Player, action: string?, arg: string?)
 			local open = if openTonight(b) then "" else " · đêm nay đóng"
 			print(`[IntruderAI]   {id} · khu {b.zone} · {#allowedPoints(b)}/{#b.points} điểm · {#b.windows} cửa sổ · ưu tiên {tierOf(b, now)}{open}`)
 		end
+	elseif action == "routes" then
+		local routes = routesTonight()
+		print(`[IntruderAI] Đêm {night()}: {#routes} tuyến IntruderRoute{if #routes == 0 then " (đi theo tòa như cũ)" else ""}`)
+		for _, route in routes do
+			local users = 0
+			for _, it in intruders do
+				if it.route and it.route.name == route.name then
+					users += 1
+				end
+			end
+			print(`[IntruderAI]   {route.name} · khu {route.zone} · tòa {if route.building then route.building.id else "?"} · {#route.points} điểm · {users} con đang đi`)
+		end
+	elseif action == "spawn" and (arg == nil or catalog[arg] == nil) and #routesTonight() > 0 then
+		local route: Route? = nil
+		if arg then
+			for _, r in routesTonight() do
+				if r.name == arg then
+					route = r
+				end
+			end
+			if route == nil then
+				error(`Không có tòa hay tuyến {arg} (xem /debug intruder routes)`)
+			end
+		end
+		local model = spawnOnRoute(route, true)
+		if model == nil and route == nil then
+			-- không có tòa thoả luật xuất hiện: thả lên tuyến đầu tiên chưa có Intruder, bỏ qua luật an toàn
+			for _, r in routesTonight() do
+				local used = false
+				for _, it in intruders do
+					if (it.route and it.route.name == r.name) or (r.building and it.building == r.building) then
+						used = true
+					end
+				end
+				if not used then
+					model = spawnOnRoute(r, true)
+					break
+				end
+			end
+		end
+		print(`[IntruderAI] {if model then "Đã thả" else "Không thả được"} Intruder lên tuyến`)
 	elseif action == "spawn" then
 		local b = if arg then catalog[arg] else nil
 		if arg and b == nil then
@@ -1211,6 +1530,7 @@ local function intruderCommand(p: Player, action: string?, arg: string?)
 			it.phase = "Travel"
 			setRed(old, false)
 		end
+		it.route = nil -- bỏ tuyến cố định, đi theo tòa
 		startTravel(it, b, itRoot.Position)
 		services.MonsterAI.MoveTo(it.model, it.goalPos :: Vector3)
 	elseif action == "window" then
@@ -1228,11 +1548,18 @@ local function intruderCommand(p: Player, action: string?, arg: string?)
 				where ..= ` → {nb.id}`
 			end
 			local extra = ""
-			if it.phase == "Roam" then
+			if it.phase == "Roam" and it.leaveAt ~= math.huge then
 				extra ..= ` · còn {math.max(0, math.ceil(it.leaveAt - now))}s`
+			elseif it.phase == "Roam" then
+				extra ..= " · đang tới tòa"
+
 			end
 			if target then
 				extra ..= ` · tới {target.kieu} tầng {target.tang}`
+			end
+			local route = it.route
+			if route then
+				extra ..= ` · tuyến {route.name} điểm {it.routeIndex}/{#route.points}`
 			end
 			if it.busy then
 				extra ..= " · đang qua cửa sổ"

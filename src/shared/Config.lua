@@ -167,6 +167,22 @@ Config.Monster = {
 	MaxDropHeight = 5,            -- đường có nhảy: không nhảy xuống chỗ thấp hơn bấy nhiêu stud (ban công)
 	StuckRetries = 2,             -- kẹt bấy nhiêu lần (mỗi lần tính lại đường) thì dịch chuyển qua chỗ kẹt
 	StuckHopMax = 6,              -- dịch chuyển khi kẹt: tối đa bấy nhiêu stud dọc đường (lấy chỗ trống gần nhất)
+	StuckHopMaxRise = 4,          -- dịch chuyển khi kẹt: sàn chỗ đặt cao hơn chân quái tối đa bấy nhiêu stud (cầu thang được, mái nhà thì không)
+
+	-- Khối chắn riêng cho Pathfinding (MonsterAI, Workspace/MonsterPathBlockers): vật trong nhà hoặc dưới mái mà
+	-- luật chắn vật mỏng ngoài trời bỏ qua, chạy thử thấy quái kẹt. Path tính từ Workspace/CaTrucCuoi (tên cuối trùng
+	-- nhiều anh em thì chắn hết), khối phủ hộp bao vật, nới ExtraBlockerMargin mỗi bên, mỗi chiều ngang ít nhất
+	-- ExtraBlockerMin; hoặc hộp tự đặt Center/Size.
+	ExtraBlockerMargin = 0.5,
+	ExtraBlockerMin = 3,
+	ExtraBlockers = {
+		{ Path = "Khu1.01_NoiThat.01-L8.TuSat_DBD", Note = "tủ sắt L8 tòa 01 sát cửa bắc, dày 1,4 stud" },
+		{ Path = "Khu1.01_NoiThat.01-L7.BanChong_1a", Note = "2 chồng bàn L7 tòa 01, khe giữa 1,6 stud" },
+		{ Path = "Khu1.01_NoiThat.01-L7.BanChong_2a" },
+		{ Name = "BacDa_0712_Nam", Center = Vector3.new(-223.5, 5, -202.4), Size = Vector3.new(5, 6, 3.5),
+			Note = "hai bên bậc đá lên hành lang có mái 07–12: quái cắt góc vào mép sàn hành lang" },
+		{ Name = "BacDa_0712_Bac", Center = Vector3.new(-223.5, 5, -190.4), Size = Vector3.new(5, 6, 3.5) },
+	},
 
 	-- Mắt và tai (tạm, GDD chưa ghi số)
 	SightRange = 60,              -- stud, nhân với Detection.Multiplier
@@ -302,7 +318,7 @@ Config.Dev = {
 	TasksMinOverride = nil :: number?, -- ép số task tối thiểu khi test; nil thì theo Config.Task.MinByNight
 	TaskCount = nil :: number?,        -- ép số task bốc khi test (lấy N task đầu); nil thì đủ quota
 	TaskSeed = nil :: number?,         -- ép seed bốc task để chạy lại đúng một ván (seed in trong Output)
-	Admins = {} :: { number },    -- UserId được dùng lệnh debug ngoài Studio
+	Admins = { 11733592815, 11733507041 } :: { number }, -- UserId được dùng lệnh debug ngoài Studio (Team Test, server thật)
 }
 
 Config.Interaction = {
