@@ -53,7 +53,7 @@ local LOOK = {
 	TakenTransparency = 0.6,
 	Hover = Color3.fromRGB(255, 245, 210),
 	Flash = Color3.fromRGB(255, 74, 58),
-	Demo = true,
+	Demo = false,
 }
 
 type Row = { id: string, title: string, place: string, order: number, done: boolean, owner: string, ownerId: number }

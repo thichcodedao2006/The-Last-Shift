@@ -26,6 +26,7 @@
 --             | freeze [giây] | off | on | mode <Normal|Alarm|Siren|Suppressed> | perf
 -- Vẽ debug: /debug draw path on (đường đi), /debug draw vision on (nón nhìn: xanh = chưa thấy, đỏ = thấy),
 --           /debug draw hearing on (tiếng ồn quái nghe được)
+--           /debug draw hear on (vòng nghe 360°: cam đi thường, vàng đi chậm; vòng chạm đỏ)
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
 local PhysicsService = game:GetService("PhysicsService")
@@ -58,6 +59,7 @@ local VISION_COLOR = Color3.fromRGB(80, 220, 120)
 local SEEN_COLOR = Color3.fromRGB(255, 60, 60)
 local PATH_COLOR = Color3.fromRGB(80, 160, 255)
 local HEAR_COLOR = Color3.fromRGB(255, 170, 0)
+local HEAR_SLOW_COLOR = Color3.fromRGB(255, 230, 80)
 local ROUTE_COLOR = Color3.fromRGB(200, 120, 255)
 local LOOK_AROUND_ANGLE = 75 -- độ: lúc tìm, quay sang mỗi bên bấy nhiêu
 local LOOK_AROUND_PERIOD = 3 -- giây cho một lượt quay trái → phải → về giữa
@@ -80,6 +82,8 @@ local SAFE_WARN_SECONDS = 5 -- in cảnh báo "mép khu an toàn" tối đa mỗ
 local OUTDOOR_PROBE = 60 -- stud: dò mái phía trên người chơi để biết đang ở ngoài trời
 local STUCK_HOP_STEP = 0.5 -- stud: dò chỗ dịch chuyển khi kẹt mỗi bấy nhiêu stud dọc đường
 local STUCK_HOP_MIN = 1 -- stud: dịch chuyển ít nhất bấy nhiêu (tránh đặt lại đúng chỗ kẹt)
+local STUCK_HOP_PROBE_UP = 1.5 -- stud: dò sàn chỗ dịch chuyển từ cao hơn điểm đường bấy nhiêu
+local STUCK_HOP_PROBE_DOWN = 3 -- stud: và thấp hơn điểm đường tối đa bấy nhiêu (xa hơn là lơ lửng, không đặt)
 local SPEED_SLACK = 2 -- stud/giây: tốc độ đặt cho quái không vượt tốc độ thật quá bấy nhiêu (dừng, kẹt thì tăng tốc lại từ đầu)
 local BLOCKER_GROUP = "MonsterPathBlocker"
 local BLOCKER_FOLDER = "MonsterPathBlockers"
@@ -1034,8 +1038,38 @@ local function bodyFits(monster: Monster, foot: Vector3, size: Vector3): boolean
 	return #workspace:GetPartBoundsInBox(CFrame.new(foot + Vector3.new(0, 0.6 + box.Y / 2, 0)), box, params) == 0
 end
 
+-- Chỗ đặt chân thật khi dịch chuyển lúc kẹt: phải có sàn rắn (CanCollide) ngay dưới `spot`, và sàn đó không cao
+-- hơn chỗ đang đứng (footY) quá StuckHopMaxRise, không thấp hơn quá MaxDropHeight. Chặn trường hợp đặt quái lên
+-- mái nhà, nóc tủ, hoặc rơi xuống tầng dưới. Trả về điểm trên mặt sàn, nil nếu chỗ đó không đứng được.
+local function groundedSpot(spot: Vector3, footY: number): Vector3?
+	local exclude: { Instance } = {}
+	for model in monsters do
+		table.insert(exclude, model)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	params.RespectCanCollide = true
+	local hit = workspace:Raycast(spot + Vector3.new(0, STUCK_HOP_PROBE_UP, 0),
+		Vector3.new(0, -(STUCK_HOP_PROBE_UP + STUCK_HOP_PROBE_DOWN), 0), params)
+	if hit == nil then
+		return nil
+	end
+	local rise = hit.Position.Y - footY
+	if rise > Config.Monster.StuckHopMaxRise or -rise > Config.Monster.MaxDropHeight then
+		return nil
+	end
+	return hit.Position
+end
+
 -- Chỗ dịch chuyển khi kẹt: đi dọc đường đang đi từng STUCK_HOP_STEP stud, lấy chỗ GẦN NHẤT (ít nhất
--- STUCK_HOP_MIN, tối đa StuckHopMax stud) mà thân quái đứng lọt. Không có thì về waypoint đang nhắm như cũ.
+-- STUCK_HOP_MIN, tối đa StuckHopMax stud) có sàn dưới chân (groundedSpot) mà thân quái đứng lọt.
+-- Không có thì về waypoint đang nhắm như cũ, nếu waypoint đó cũng ở trên mặt đất.
 local function stuckHop(monster: Monster): (Vector3?, number)
 	local waypoints = monster.waypoints
 	local size = monster.model:GetExtentsSize()
@@ -1056,8 +1090,11 @@ local function stuckHop(monster: Monster): (Vector3?, number)
 			if total > maxHop then
 				return nil, i
 			end
-			if total >= STUCK_HOP_MIN and bodyFits(monster, spot, body) then
-				return spot, i
+			if total >= STUCK_HOP_MIN then
+				local ground = groundedSpot(spot, here.Y - monster.humanoid.HipHeight - monster.root.Size.Y / 2)
+				if ground and bodyFits(monster, ground, body) then
+					return ground, i
+				end
 			end
 			d += STUCK_HOP_STEP
 		end
@@ -1075,7 +1112,16 @@ local function onStuck(monster: Monster)
 	if monster.stuckCount > Config.Monster.StuckRetries and waypoint then
 		local here = monster.root.Position
 		local spot, index = stuckHop(monster)
-		local target = spot or waypoint.Position
+		local target = spot
+			or groundedSpot(waypoint.Position, here.Y - monster.humanoid.HipHeight - monster.root.Size.Y / 2)
+		if target == nil then
+			-- Không có chỗ nào trên mặt đất để đặt (mọi chỗ đều là mái, nóc vật, hoặc lơ lửng): không dịch chuyển,
+			-- tính lại đường; lần kẹt sau thử lại
+			warn(`[MonsterAI] {monster.model.Name} kẹt ở {here}, không có chỗ trên mặt đất để dịch chuyển, tính lại đường`)
+			monster.stuckCount = 0
+			task.spawn(computePath, monster)
+			return
+		end
 		warn(`[MonsterAI] {monster.model.Name} kẹt ở {here}, dịch chuyển {math.floor((target - here).Magnitude * 10) / 10} stud`)
 		monster.model:PivotTo(CFrame.new(target + Vector3.new(0, monster.humanoid.HipHeight + monster.root.Size.Y / 2, 0))
 			* monster.root.CFrame.Rotation)
@@ -1516,6 +1562,21 @@ local function look(monster: Monster): Player?
 
 	services.DebugDraw.Cone("vision", eye, forward, sightAngle, sightRange,
 		if spotted then SEEN_COLOR elseif best then HEAR_COLOR else VISION_COLOR, m.SenseSeconds + 0.05)
+	-- /debug draw hear on: vòng nghe 360° (cam: người đi thường, vàng: người đi chậm) và vòng chạm (đỏ)
+	if services.DebugDraw.IsOn("hear") then
+		local feet = monster.root.Position
+		local seconds = m.SenseSeconds + 0.05
+		if typeof(hearRadius) == "number" then
+			services.DebugDraw.Sphere("hear", feet, hearRadius, HEAR_COLOR, seconds)
+			local slow = tuning(monster, "HearRadiusSlow")
+			if typeof(slow) == "number" then
+				services.DebugDraw.Sphere("hear", feet, slow, HEAR_SLOW_COLOR, seconds)
+			end
+		end
+		if typeof(touchRadius) == "number" then
+			services.DebugDraw.Sphere("hear", feet, touchRadius, SEEN_COLOR, seconds)
+		end
+	end
 	if best then
 		monster.lastSeenPlayer = best
 		monster.lastSeenAt = os.clock()
@@ -2059,6 +2120,89 @@ local function isDoorPart(part: BasePart): boolean
 	return CollectionService:HasTag(part, "Door")
 end
 
+local function makeBlocker(name: string, cframe: CFrame, size: Vector3, parent: Instance): BasePart
+	local blocker = Instance.new("Part")
+	blocker.Name = name
+	blocker.Anchored = true
+	blocker.Size = size
+	blocker.CFrame = cframe
+	blocker.Transparency = 1
+	blocker.CanCollide = true
+	blocker.CanQuery = false
+	blocker.CanTouch = false
+	blocker.CastShadow = false
+	blocker.CollisionGroup = BLOCKER_GROUP
+	blocker.Parent = parent
+	return blocker
+end
+
+-- Hộp bao theo trục thế giới của các part va chạm trong `inst`
+local function worldBounds(inst: Instance): (Vector3?, Vector3?)
+	local parts: { BasePart } = {}
+	if inst:IsA("BasePart") then
+		table.insert(parts, inst)
+	end
+	for _, d in inst:GetDescendants() do
+		if d:IsA("BasePart") and d.CanCollide then
+			table.insert(parts, d)
+		end
+	end
+	local lo: Vector3?, hi: Vector3? = nil, nil
+	for _, part in parts do
+		local cf, size = part.CFrame, part.Size
+		local half = Vector3.new(
+			math.abs(cf.RightVector.X) * size.X + math.abs(cf.UpVector.X) * size.Y + math.abs(cf.LookVector.X) * size.Z,
+			math.abs(cf.RightVector.Y) * size.X + math.abs(cf.UpVector.Y) * size.Y + math.abs(cf.LookVector.Y) * size.Z,
+			math.abs(cf.RightVector.Z) * size.X + math.abs(cf.UpVector.Z) * size.Y + math.abs(cf.LookVector.Z) * size.Z
+		) / 2
+		local a, b = cf.Position - half, cf.Position + half
+		lo = if lo then lo:Min(a) else a
+		hi = if hi then hi:Max(b) else b
+	end
+	return lo, hi
+end
+
+-- Config.Monster.ExtraBlockers: { Path = "Khu1.…" } (tên cuối trùng nhiều anh em thì chắn hết) hoặc { Center, Size }
+local function addExtraBlockers(root: Instance, folder: Instance): number
+	local margin = Config.Monster.ExtraBlockerMargin
+	local minSide = Config.Monster.ExtraBlockerMin
+	local count = 0
+	for _, spec in Config.Monster.ExtraBlockers do
+		if spec.Center and spec.Size then
+			makeBlocker(spec.Name or "ChanRieng", CFrame.new(spec.Center), spec.Size, folder)
+			count += 1
+			continue
+		end
+		local segments = string.split(spec.Path or "", ".")
+		local parent: Instance? = root
+		for i = 1, #segments - 1 do
+			parent = if parent then parent:FindFirstChild(segments[i]) else nil
+		end
+		local found = 0
+		for _, inst in (if parent then parent:GetChildren() else {}) do
+			if inst.Name ~= segments[#segments] then
+				continue
+			end
+			local lo, hi = worldBounds(inst)
+			if lo and hi then
+				local size = hi - lo
+				size = Vector3.new(
+					math.max(size.X + margin * 2, minSide),
+					size.Y,
+					math.max(size.Z + margin * 2, minSide)
+				)
+				makeBlocker(inst.Name, CFrame.new((lo + hi) / 2), size, folder)
+				found += 1
+			end
+		end
+		if found == 0 then
+			warn(`[MonsterAI] Khối chắn riêng: không thấy {spec.Path} (Config.Monster.ExtraBlockers)`)
+		end
+		count += found
+	end
+	return count
+end
+
 local function buildPathBlockers()
 	local root = workspace:FindFirstChild("CaTrucCuoi")
 	if root == nil then
@@ -2114,28 +2258,20 @@ local function buildPathBlockers()
 		if workspace:Raycast(pos + Vector3.new(0, ay / 2 + 0.1, 0), Vector3.new(0, OUTDOOR_PROBE, 0), up) then
 			continue -- có mái phía trên: đồ dưới hiên, trong nhà
 		end
-		local blocker = Instance.new("Part")
-		blocker.Name = part.Name
-		blocker.Anchored = true
 		-- phủ cả hộp bao (cột đèn: cột ở một đầu, tay đèn ở đầu kia), nới thêm 1 stud mỗi bên
-		blocker.Size = Vector3.new(padded(ax), ay, padded(az))
-		blocker.CFrame = CFrame.new(pos)
-		blocker.Transparency = 1
-		blocker.CanCollide = true
-		blocker.CanQuery = false
-		blocker.CanTouch = false
-		blocker.CastShadow = false
-		blocker.CollisionGroup = BLOCKER_GROUP
-		blocker.Parent = folder
+		makeBlocker(part.Name, CFrame.new(pos), Vector3.new(padded(ax), ay, padded(az)), folder)
 		count += 1
 	end
+	-- Khối chắn riêng (Config.Monster.ExtraBlockers): vật trong nhà / dưới mái chạy thử thấy quái kẹt
+	local extra = addExtraBlockers(root, folder)
 	folder.Parent = workspace
-	print(`[MonsterAI] Chắn đường {count} vật nhỏ ngoài trời cho Pathfinding`)
+	print(`[MonsterAI] Chắn đường {count} vật nhỏ ngoài trời + {extra} khối riêng cho Pathfinding`)
 	-- nhóm va chạm đăng ký sau (service khác) mặc định va với nhóm chắn: tắt lại
 	task.delay(10, blockerGroup)
 end
 
--- Cửa đang khóa (attribute Locked = true): mỗi cánh đang ĐÓNG có một khối chắn vô hình cho Pathfinding
+-- Khối chắn ở cửa (Workspace/MonsterDoorBlockers), hai loại: cánh bản lề đang MỞ (xem openLeafBlocker) và
+-- cửa đang khóa (attribute Locked = true): mỗi cánh đang ĐÓNG có một khối chắn vô hình cho Pathfinding
 -- (Workspace/MonsterDoorBlockers). Cánh cửa mỏng và có PassThrough nên Pathfinding vẽ đường xuyên cửa khóa;
 -- quái tới nơi không phá được, bỏ đích, tính đường mới lại qua đúng cửa đó (lặp mãi). Cánh đang mở (vd cửa
 -- lùa toà 01 để mở sẵn, khoá lại chờ task Đóng khối) thì không chắn: lối đi vẫn thông.
@@ -2162,16 +2298,108 @@ local function leafOpen(door: Instance, leaf: Instance?): boolean
 	return open == true
 end
 
+-- Cánh cửa bản lề đang MỞ: cánh chỉ dày ~0,3 stud nên Pathfinding không thấy, vẽ đường sát cánh rồi quái đâm
+-- vào (chạy thử: kẹt lặp ở cửa bắc khối Đông tòa 01, phòng GV 2 tòa 07, CuaPhong tòa 12). Đặt một khối chắn phía
+-- SAU cánh (giữa cánh và tường, chỗ không ai đi), mặt khối trùng mặt cánh: Pathfinding né cánh mà ô cửa không hẹp
+-- lại. Phía nào là tường: dò hai bên bản lề dọc theo bề dày cánh, bên có tường (part va chạm, không thuộc cửa) là sau.
+local OPEN_LEAF_DEPTH = 3 -- stud: bề dày khối chắn sau cánh (đủ dày để Pathfinding thấy)
+local OPEN_LEAF_PROBE = 1.2 -- stud: điểm dò cách bản lề
+local OPEN_LEAF_SETTLE = Config.Door.AnimSeconds + 0.1 -- giây: chờ cánh xoay xong mới đặt khối
+
+local function openLeafBlocker(door: Instance, leaf: Instance, folder: Instance): BasePart?
+	local hinge = leaf:FindFirstChild("BanLe", true)
+	if hinge == nil or not hinge:IsA("Attachment") then
+		return nil -- cửa kéo: cánh trượt vào sát tường, không chắn lối
+	end
+	-- Tấm lớn nhất của cánh: lấy hướng bề dày (pháp tuyến) và bề rộng
+	local panel: BasePart? = if leaf:IsA("BasePart") then leaf else nil
+	local best = if panel then panel.Size.X * panel.Size.Y * panel.Size.Z else 0
+	for _, d in leaf:GetDescendants() do
+		if d:IsA("BasePart") then
+			local v = d.Size.X * d.Size.Y * d.Size.Z
+			if v > best then
+				panel, best = d, v
+			end
+		end
+	end
+	if panel == nil then
+		return nil
+	end
+	local axes = {
+		{ dir = panel.CFrame.RightVector, len = panel.Size.X },
+		{ dir = panel.CFrame.UpVector, len = panel.Size.Y },
+		{ dir = panel.CFrame.LookVector, len = panel.Size.Z },
+	}
+	local flat: { { dir: Vector3, len: number } } = {}
+	local height = 0
+	for _, a in axes do
+		if math.abs(a.dir.Y) < 0.5 then
+			table.insert(flat, { dir = Vector3.new(a.dir.X, 0, a.dir.Z).Unit, len = a.len })
+		else
+			height = a.len
+		end
+	end
+	if #flat ~= 2 then
+		return nil
+	end
+	table.sort(flat, function(a, b)
+		return a.len < b.len
+	end)
+	local normal, thick = flat[1].dir, flat[1].len
+	local along, width = flat[2].dir, flat[2].len
+
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = { door }
+	for _, name in { BLOCKER_FOLDER, DOOR_BLOCKER_FOLDER } do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			table.insert(exclude, f)
+		end
+	end
+	for _, m in monsters do
+		table.insert(exclude, m.model)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = exclude
+	params.RespectCanCollide = true
+	local at = Vector3.new(hinge.WorldPosition.X, panel.Position.Y, hinge.WorldPosition.Z)
+	local wallSide = 0
+	for _, side in { 1, -1 } do
+		local probe = at + normal * side * OPEN_LEAF_PROBE
+		if #workspace:GetPartBoundsInBox(CFrame.new(probe), Vector3.new(0.6, 2, 0.6), params) > 0 then
+			if wallSide ~= 0 then
+				return nil -- hai bên đều có vật: không chắc, bỏ qua
+			end
+			wallSide = side
+		end
+	end
+	if wallSide == 0 then
+		return nil
+	end
+	local center = panel.Position + normal * wallSide * (thick / 2 + OPEN_LEAF_DEPTH / 2)
+	return makeBlocker(door.Name .. "_CanhMo", CFrame.fromMatrix(center, along, Vector3.yAxis),
+		Vector3.new(width + 0.4, height, OPEN_LEAF_DEPTH), folder)
+end
+
 local function refreshDoorBlockers(door: Instance)
 	for _, blocker in doorBlockers[door] or {} do
 		blocker:Destroy()
 	end
 	doorBlockers[door] = nil
-	if door.Parent == nil or door:GetAttribute("Locked") ~= true then
+	if door.Parent == nil then
 		return
 	end
+	local locked = door:GetAttribute("Locked") == true
 	local nodes: { Instance } = leavesOf(door)
 	if #nodes == 0 then
+		if not locked then
+			return
+		end
 		nodes = { door } -- chưa có cánh gắn tag: chắn cả cửa
 	end
 	local folder = workspace:FindFirstChild(DOOR_BLOCKER_FOLDER)
@@ -2183,6 +2411,13 @@ local function refreshDoorBlockers(door: Instance)
 	local list: { BasePart } = {}
 	for _, node in nodes do
 		if leafOpen(door, if node == door then nil else node) then
+			local blocker = if node ~= door then openLeafBlocker(door, node, folder) else nil
+			if blocker then
+				table.insert(list, blocker)
+			end
+			continue
+		end
+		if not locked then
 			continue
 		end
 		local cframe: CFrame, size: Vector3
@@ -2193,19 +2428,8 @@ local function refreshDoorBlockers(door: Instance)
 		else
 			continue
 		end
-		local blocker = Instance.new("Part")
-		blocker.Name = door.Name
-		blocker.Anchored = true
-		blocker.CFrame = cframe
-		blocker.Size = Vector3.new(math.max(size.X, BLOCKER_SIZE), size.Y, math.max(size.Z, BLOCKER_SIZE))
-		blocker.Transparency = 1
-		blocker.CanCollide = true
-		blocker.CanQuery = false
-		blocker.CanTouch = false
-		blocker.CastShadow = false
-		blocker.CollisionGroup = BLOCKER_GROUP
-		blocker.Parent = folder
-		table.insert(list, blocker)
+		table.insert(list, makeBlocker(door.Name, cframe,
+			Vector3.new(math.max(size.X, BLOCKER_SIZE), size.Y, math.max(size.Z, BLOCKER_SIZE)), folder))
 	end
 	doorBlockers[door] = list
 end
@@ -2230,7 +2454,12 @@ local function watchLeaf(leaf: Instance)
 	leaf:GetAttributeChangedSignal("Open"):Connect(function()
 		local door = doorOfNode(leaf)
 		if door then
-			refreshDoorBlockers(door)
+			refreshDoorBlockers(door) -- gỡ khối cũ ngay
+			task.delay(OPEN_LEAF_SETTLE, function()
+				if door.Parent then
+					refreshDoorBlockers(door) -- cánh đã xoay xong
+				end
+			end)
 		end
 	end)
 	local door = doorOfNode(leaf)
