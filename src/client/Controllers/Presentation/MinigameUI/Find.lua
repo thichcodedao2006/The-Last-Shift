@@ -73,13 +73,7 @@ local LOOK = {
 	TagHole = Vector2.new(24, 10),
 	TagScale = 1.4, -- thẻ phóng to để biển số trên tay dễ đọc
 	HungScale = 0.55, -- chìa đã treo trên móc thu nhỏ
-	TagColors = {
-		Color3.fromRGB(214, 72, 60),
-		Color3.fromRGB(64, 128, 214),
-		Color3.fromRGB(232, 190, 60),
-		Color3.fromRGB(80, 170, 100),
-		Color3.fromRGB(200, 110, 190),
-	},
+	TagColors = Config.Task.KeyColors,
 	SpotSize = 2.5, -- vùng sáng phóng to bấy nhiêu lần chiều rộng tủ
 	PlateFont = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold),
 	PlateColor = Color3.fromRGB(38, 38, 40),
@@ -388,6 +382,23 @@ local function report(id: string, result: string)
 	end
 end
 
+-- Báo server đã treo xong chìa thứ `index` (tủ chìa 41 hiện chìa cùng màu)
+local function progress(id: string, index: number)
+	local minigame = controllers.Minigame
+	if minigame and minigame.Progress then
+		minigame.Progress(id, index)
+	end
+end
+
+local function nodeOf(id: string): Instance?
+	for _, inst in CollectionService:GetTagged("Interactable") do
+		if inst:GetAttribute("InteractId") == id then
+			return inst
+		end
+	end
+	return nil
+end
+
 local function stopDrag()
 	dragging = false
 	dragStart = nil
@@ -416,6 +427,10 @@ local function openGame(id: string, isDemo: boolean)
 	selected = nil
 	lockUntil = 0
 	stopDrag()
+	local node = if isDemo then nil else nodeOf(id)
+	if node and node:GetAttribute("TienDoPhan") == nil then
+		saved[id] = nil -- server đã xoá tiến độ (task lùi bước): bỏ lượt treo dở cũ
+	end
 	local r = saved[id] or makeRound(if isDemo then RULES.DefaultKeys else keyCount(id))
 	saved[id] = r
 	round = r
@@ -475,6 +490,9 @@ local function attempt(keyIndex: number, hookIndex: number, now: number)
 	if h.plate == k.plate then
 		k.hung = true
 		h.key = keyIndex
+		if not demo then 
+			progress(currentId, keyIndex) 
+		end
 		selected = nil
 		view.stroke.Color = LOOK.DoneColor
 		view.stroke.Transparency = 0

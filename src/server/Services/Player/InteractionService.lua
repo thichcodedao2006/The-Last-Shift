@@ -36,6 +36,7 @@ export type Spec = {
 	DoneSound: boolean?,
 	Compact: boolean?,
 	Tap: ((target: Instance) -> boolean)?, -- true: bấm E một lần mở mini game, client không vẽ vòng giữ
+	OnProgress: ((p: Player, target: Instance, part: number) -> ())?, -- mini game báo xong một phần (MG4: chìa thứ n)
 }
 
 type Target = { instance: Instance, tag: string }
@@ -293,6 +294,12 @@ function InteractionService.Start()
 			complete(p, hold)
 		elseif result == "Fail" then
 			cancel(p, "failed")
+		elseif string.sub(result, 1, 9) == "Progress:" then
+			local part = tonumber(string.sub(result, 10))
+			local onProgress = hold.spec.OnProgress
+			if onProgress and part then
+				task.spawn(onProgress, p, hold.target.instance, part)
+			end
 		end
 	end)
 
