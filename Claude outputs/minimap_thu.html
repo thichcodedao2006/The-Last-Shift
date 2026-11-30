@@ -59,8 +59,6 @@ button.on{background:#5a3f0b;border-color:#a37718}
  <div id="hint"><b>M</b>giữ để xem sơ đồ</div>
  <div id="dim"></div>
  <div id="sheet"><div class="frame">
-  <div class="bar"><span class="t">SƠ ĐỒ DOANH TRẠI · ĐÊM 1</span><span id="where">—</span></div>
-  <div id="banner">⚡ MẤT ĐIỆN · tới trạm điện 06 hoặc 24 để sửa</div>
   <svg id="map" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" viewBox="-805 -505 1590 1030" font-family="Be Vietnam Pro, Arial, sans-serif">
 <rect x="-805" y="-505" fill="#141c17"/>
 <g id="nen">
@@ -149,9 +147,8 @@ button.on{background:#5a3f0b;border-color:#a37718}
 
 </g>
 
-<g id="ov"></g></svg>
-  <div class="legend" id="legend"></div>
-  <div id="timer"></div>
+<defs><pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="10" fill="#ff2a1a"/></pattern>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs><g id="ov"></g></svg>
  </div></div>
 </div>
 <p class="note" style="margin-top:8px">Trên sơ đồ <b>không bao giờ hiện quái</b>, chỉ tô toà có Intruder. Chỉ hiện vị trí của chính mình, không hiện đồng đội.</p>
@@ -160,8 +157,6 @@ button.on{background:#5a3f0b;border-color:#a37718}
  <h2>Cách mở</h2>
  <label><input type="radio" name="mode" value="hold" checked> Giữ M (thả là gập)</label>
  <label><input type="radio" name="mode" value="toggle"> Bấm M mở / bấm lại gập</label>
- <label>Tối đa mở (giây) <input type="number" id="maxOpen" value="6" min="0" step="1" style="width:64px"></label>
- <label>Hồi sau khi gập (giây) <input type="number" id="cooldown" value="3" min="0" step="1" style="width:64px"></label>
  <label><input type="checkbox" id="slow" checked> Đi chậm 50% khi đang xem</label>
  <h2>Việc đang cầm</h2>
  <select id="task"></select>
@@ -206,24 +201,39 @@ const LIGHT=`l-6 10 h5 l-3 9 l9 -12 h-5 l3 -7 z`;
 function draw(now){
  ov.textContent='';
  const blink=Math.floor(now/500)%2===0;
- // Intruder: tô đỏ, viền nhấp nháy 1 lần/giây
+ // Intruder: khu nguy hiểm. Nhịp đập đỏ, sọc chéo, viền dày, sóng lan ra và biển cảnh báo tam giác
+ const beat=(now%1000)/1000, pulse=.5+.5*Math.cos(beat*2*Math.PI);
  st.intr.forEach(id=>{const r=rects[id];if(!r)return;
-  el('rect',{x:r.x,y:r.z,width:r.w,height:r.h,fill:'#c0392b','fill-opacity':.35,stroke:'#e0473a','stroke-width':blink?2.5:0});
-  el('text',{x:r.x+r.w-4,y:r.z+15,'text-anchor':'end','font-size':13,'font-weight':700,fill:'#ff8a7a'}).textContent='⚠';});
+  const cx=r.x+r.w/2, cz=r.z+r.h/2, R0=Math.max(r.w,r.h)/2;
+  el('rect',{x:r.x-6,y:r.z-6,width:r.w+12,height:r.h+12,rx:6,fill:'#ff2a1a',opacity:.25+.35*pulse,filter:'url(#glow)'});
+  el('circle',{cx,cy:cz,r:R0+beat*60,fill:'none',stroke:'#ff3b2a','stroke-width':3,opacity:(1-beat)*.8});
+  el('rect',{x:r.x,y:r.z,width:r.w,height:r.h,fill:'#7a0d06','fill-opacity':.75});
+  el('rect',{x:r.x,y:r.z,width:r.w,height:r.h,fill:'url(#hatch)',opacity:.35+.3*pulse});
+  el('rect',{x:r.x,y:r.z,width:r.w,height:r.h,fill:'none',stroke:'#ff3b2a','stroke-width':3+2*pulse});
+  const s2=1+.12*pulse;
+  const g=el('g',{transform:`translate(${cx} ${cz}) scale(${s2})`});
+  el('path',{d:'M0 -17 L16 11 L-16 11 Z',fill:'#ffd21f',stroke:'#1a0402','stroke-width':3,'stroke-linejoin':'round'},g);
+  el('rect',{x:-1.8,y:-8,width:3.6,height:10,rx:1,fill:'#1a0402'},g);
+  el('circle',{cx:0,cy:6.5,r:2,fill:'#1a0402'},g);});
+ // Khu an toàn: hào quang xanh dịu, thở chậm (đối lập nhịp đập đỏ)
+ const calm=.5+.5*Math.sin(now/900);
+ DATA.an_toan.forEach(a=>{el('rect',{x:a.x-4,y:a.z-4,width:a.w+8,height:a.h+8,rx:6,fill:'#4cc38a',opacity:.18+.17*calm,filter:'url(#glow)'});
+  el('rect',{x:a.x,y:a.z,width:a.w,height:a.h,rx:4,fill:'none',stroke:'#6fe0a5','stroke-width':2.5});});
  // Trạm điện: chỉ hiện lúc mất điện
  if(st.blackout) DATA.moc.tram_dien.forEach(t=>{
   const p=(now/1000)%1.2/1.2;
   el('circle',{cx:t.x,cy:t.z,r:10+p*22,fill:'none',stroke:'#ffd36b','stroke-width':2,opacity:1-p});
   el('circle',{cx:t.x,cy:t.z,r:13,fill:'#3a2a06',stroke:'#ffd36b','stroke-width':2});
   el('path',{d:`M${t.x+1} ${t.z-10} ${LIGHT}`,fill:'#ffd36b'});
-  el('text',{x:t.x,y:t.z+30,'text-anchor':'middle','font-size':13,'font-weight':700,fill:'#ffd36b',stroke:'#0b120e','stroke-width':3,'paint-order':'stroke'}).textContent=`Trạm điện ${t.id}`;});
+});
  // Việc đang cầm: viền hổ phách chạy nét + ghim
  const r=rects[st.task];
  if(r){const pad=5,off=-(now/40)%20;
-  el('rect',{x:r.x-pad,y:r.z-pad,width:r.w+pad*2,height:r.h+pad*2,rx:4,fill:'#ffb238','fill-opacity':.12,stroke:'#ffb238','stroke-width':2.5,'stroke-dasharray':'12 8','stroke-dashoffset':off});
+  el('rect',{x:r.x-pad,y:r.z-pad,width:r.w+pad*2,height:r.h+pad*2,rx:4,fill:'#ffb238','fill-opacity':.22,stroke:'#ffb238','stroke-width':3.5,'stroke-dasharray':'12 8','stroke-dashoffset':off});
   const cx=r.x+r.w/2, top=r.z-pad, bob=Math.sin(now/250)*2;
-  el('path',{d:`M${cx} ${top-4+bob} l-9 -13 a11 11 0 1 1 18 0 z`,fill:'#ffb238',stroke:'#0b120e','stroke-width':2});
-  el('text',{x:cx,y:top-17+bob,'text-anchor':'middle','font-size':13,'font-weight':700,fill:'#0b120e'}).textContent='!';}
+  const pg=el('g',{transform:`translate(${cx} ${top-2+bob}) scale(1.7)`});
+  el('path',{d:'M0 0 l-9 -13 a11 11 0 1 1 18 0 z',fill:'#ffb238',stroke:'#0b120e','stroke-width':1.6},pg);
+  el('circle',{cx:0,cy:-17,r:4.2,fill:'#0b120e'},pg);}
  // Người chơi: mũi tên theo hướng nhìn (ép vào mép nếu ra ngoài khung)
  const px=Math.min(Math.max(st.x,K.minX+12),K.minX+K.rong-12), pz=Math.min(Math.max(st.z,K.minZ+12),K.minZ+K.cao-12);
  const deg=st.yaw*180/Math.PI, ring=(now/900)%1;
@@ -244,8 +254,8 @@ function whereAmI(){
 }
 
 // ---------- mở / gập ----------
-function open(now){if(st.open||now<st.cdUntil)return;st.open=true;st.openAt=now;screen.classList.add('open');}
-function close(now){if(!st.open)return;st.open=false;st.cdUntil=now+num('#cooldown')*1000;screen.classList.remove('open');}
+function open(now){if(st.open)return;st.open=true;st.openAt=now;screen.classList.add('open');}
+function close(now){if(!st.open)return;st.open=false;screen.classList.remove('open');}
 screen.addEventListener('keydown',e=>{const k=e.key.toLowerCase();
  if(['arrowleft','arrowright','arrowup','arrowdown',' '].includes(k))e.preventDefault();
  if(k==='m'&&!e.repeat){const n=performance.now();mode()==='hold'?open(n):(st.open?close(n):open(n));}
@@ -263,15 +273,10 @@ function tick(now){const dt=Math.min(.05,(now-last)/1000);last=now;
  let f=(K2['w']?1:0)-(K2['s']?1:0), s=(K2['d']?1:0)-(K2['a']?1:0);
  st.x+= (Math.sin(st.yaw)*f+Math.cos(st.yaw)*s)*spd*dt;
  st.z+= (-Math.cos(st.yaw)*f+Math.sin(st.yaw)*s)*spd*dt;
- const max=num('#maxOpen');
- if(st.open&&max>0&&now-st.openAt>max*1000)close(now);
- $('#timer').style.width=st.open&&max>0?`${100*(1-(now-st.openAt)/(max*1000))}%`:'0';
- const h=$('#hint');
- if(now<st.cdUntil){h.classList.add('cd');h.innerHTML=`<b>M</b>sơ đồ gập · ${Math.ceil((st.cdUntil-now)/1000)}s`;}
- else{h.classList.remove('cd');h.innerHTML=`<b>M</b>${mode()==='hold'?'giữ để xem sơ đồ':'mở sơ đồ'}`;}
+ $('#hint').innerHTML=`<b>M</b>${mode()==='hold'?'giữ để xem sơ đồ':'mở sơ đồ'}`;
  screen.classList.toggle('blackout',st.blackout);
- if(st.open){draw(now);legend();$('#where').textContent=whereAmI();}
+ if(st.open)draw(now);
  $('#pos').textContent=`X ${st.x.toFixed(0)}  Z ${st.z.toFixed(0)}  hướng ${((st.yaw*180/Math.PI)%360+360)%360|0}°`;
  requestAnimationFrame(tick);}
-draw(0);legend();requestAnimationFrame(tick);
+draw(0);requestAnimationFrame(tick);
 </script></body></html>
