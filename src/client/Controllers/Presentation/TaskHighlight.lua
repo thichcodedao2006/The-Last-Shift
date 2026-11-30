@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 local TaskHighlight = {}
 
 local TAG = "TaskStep"
+local BOARD_TAG = "TaskBoard" -- bảng giao việc: luôn có viền để người chơi biết chỗ nhận task
 
 -- Thông số hình ảnh, không phải số cân bằng game
 local LOOK = {
@@ -74,6 +75,17 @@ local function refresh()
 	-- Nhiều node có thể chung một vật: mỗi vật chỉ một Highlight
 	local adornees: { Instance } = {}
 	local seen: { [Instance]: true } = {}
+	-- Bảng giao việc luôn có viền (trừ lúc bị tắt tương tác), đặt trước để không bị node khác chiếm chỗ
+	for _, board in CollectionService:GetTagged(BOARD_TAG) do
+		if #adornees >= #pool then
+			break
+		end
+		if (board:IsA("BasePart") or board:IsA("Model")) and board:IsDescendantOf(workspace)
+			and board:GetAttribute("InteractDisabled") ~= true and not seen[board] then
+			seen[board] = true
+			table.insert(adornees, board)
+		end
+	end
 	for _, entry in list do
 		if #adornees >= #pool then
 			break

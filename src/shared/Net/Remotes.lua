@@ -22,6 +22,7 @@ local Remotes: { [string]: RemoteSpec } = {
 	UseItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },             -- ô 1 hoặc 2
 	DropItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },            -- ô 1 hoặc 2
 	ClaimTask = { kind = "RemoteEvent", args = { "string" }, perSecond = 4 },          -- mã task chọn trên bảng giao ca
+	MapOpen = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 8 },           -- đang giữ M xem sơ đồ: server cho đi chậm
 
 	-- hai chiều: client gửi lên, server phát lại cho cả nhóm
 	Ping = { kind = "RemoteEvent", args = { "string", "Vector3" }, perSecond = 2 },     -- loại, vị trí

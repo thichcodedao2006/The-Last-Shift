@@ -334,6 +334,10 @@ Config.Door = {
 	BreachAnimSeconds = 0.15, -- quái phá xong thì cửa bật mở nhanh
 }
 
+Config.Minimap = {
+	SpeedMult = 0.5, -- đang giữ M xem sơ đồ thì tốc độ nhân bấy nhiêu (Presentation/Minimap, MovementService)
+}
+
 -- Không cho phép service ghi vào config (chỉ đọc)
 local function deepFreeze<T>(t: T): T
 	for _, v in t :: any do
