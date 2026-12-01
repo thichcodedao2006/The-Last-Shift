@@ -54,10 +54,13 @@ local Sounds: { [string]: Sound } = {
 	Vat_LuaLo = { Asset = "rbxassetid://77097682387615", Volume = 0.7, Looping = true, MinDistance = 3, MaxDistance = 25 },
 	Vat_DienRe = { Asset = "rbxassetid://109031963015631", Volume = 0.5, Looping = true, MinDistance = 2, MaxDistance = 15 },
 	Vat_TiviNhieu = { Asset = "rbxassetid://89933708070291", Volume = 0.6, Looping = true, MinDistance = 3, MaxDistance = 30 },
+	Vat_TuLoaDien = { Asset = "rbxassetid://85729788527520", Volume = 0.7, Looping = true, MinDistance = 3, MaxDistance = 30 }, -- tủ loa Hội trường (HopCauChi), im khi tắt tủ loa xong
+	Vat_NuocNho = { Asset = "rbxassetid://107134834778262", Volume = 0.6, Looping = true, MinDistance = 2, MaxDistance = 20 }, -- vòi rỉ của task Khoá vòi (3D tại vòi)
+	
 
 	-- Ưu tiên 2: một lần khi tương tác
 	Mot_CuaKeo = { Asset = "rbxassetid://99299851060798", Volume = 1, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 5, MaxDistance = 40 },
-	Mot_CuaSat = { Asset = "rbxassetid://92403687663100", Volume = 1.2, MinDistance = 5, MaxDistance = 50 },
+	Mot_CuaSat = { Asset = "rbxassetid://92403687663100", Volume = 2, MinDistance = 5, MaxDistance = 50 },
 	Mot_CauDao = { Asset = "rbxassetid://138864028623497", Volume = 0.9, MinDistance = 3, MaxDistance = 30 },
 	Mot_TiaLua = { Asset = "rbxassetid://90508955104118", Volume = 0.9, MinDistance = 3, MaxDistance = 35 },
 	Mot_GiuE_Xong = { Asset = "rbxassetid://75491188043898", Volume = 0.7, Group = "UI" }, -- 2D
@@ -68,6 +71,8 @@ local Sounds: { [string]: Sound } = {
 	-- Đèn pin, chỗ trốn (Controllers/Presentation/PlayerAudio): mỗi loại một file dùng cho cả hai chiều
 	Mot_DenPin = { Asset = "rbxassetid://80868935794739", Volume = 0.8, PitchMin = 0.97, PitchMax = 1.03, MinDistance = 2, MaxDistance = 15 }, -- bật và tắt đèn pin
 	Mot_TuTron = { Asset = "rbxassetid://73994723508931", Volume = 1.5, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 4, MaxDistance = 30 }, -- vào và ra tủ sắt
+	Mot_KhoaCua = { Asset = "rbxassetid://122882313060575", Volume = 1, MinDistance = 4, MaxDistance = 30 }, -- giữ E khoá cửa chính Hội trường, thả tay thì ngắt
+	Mot_VanVoi = { Asset = "rbxassetid://76929429436928", Volume = 0.8, Looping = true }, -- 2D, lặp khi đang xoay tay van (mini game Vặn)
 
 
 	-- Ưu tiên 3: bước chân (3D, một lần mỗi bước)

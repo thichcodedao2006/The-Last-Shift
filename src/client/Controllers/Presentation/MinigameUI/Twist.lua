@@ -23,6 +23,7 @@ local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Defs = require(ReplicatedStorage.Shared.Defs)
 local Util = require(script.Parent.Util)
+local Audio = require(script.Parent.Parent.Audio)
 
 local corner = Util.corner
 local plainFrame = Util.plainFrame
@@ -33,6 +34,9 @@ local player = Players.LocalPlayer
 local Twist = {}
 
 local KIND = "MG1"
+local SQUEAK_ID = "Mot_VanVoi" -- AudioDefs: tiếng kẽo kẹt lặp khi đang xoay
+local SQUEAK_IDLE = 0.12 -- giây không xoay thì tắt tiếng
+local SQUEAK_FADE = 0.08
 
 -- Số luật (bản web đã duyệt). Khi nhóm thống nhất thì chuyển vào Config.Task.Minigame
 local RULES = {
@@ -120,6 +124,15 @@ local valveMax = 0
 local demoValve = 0
 local humanoid: Humanoid? = nil
 local controllers: { [string]: any } = {}
+local squeak: Audio.Handle? = nil
+local lastTurnAt = 0
+
+local function stopSqueak()
+	if squeak then
+		squeak:Stop(SQUEAK_FADE)
+		squeak = nil
+	end
+end
 
 local function label(name: string, parent: Instance, size: number?): TextLabel
 	local t = Instance.new("TextLabel")
@@ -276,6 +289,7 @@ local function close(message: string?, color: Color3?, now: number)
 	end
 	open = false
 	endDrag()
+	stopSqueak()
 	stage.Modal = false
 	root.Visible = false
 	if message then
@@ -571,6 +585,10 @@ local function render(dt: number, now: number)
 				local step = math.min(d, RULES.MaxDegreesPerSecond * dt)
 				turned = math.min(RULES.NeedDegrees, turned + step)
 				wheelAngle += step
+				lastTurnAt = now
+				if squeak == nil then
+					squeak = Audio.Play2D(SQUEAK_ID)
+				end
 				renderStats()
 				if turned >= RULES.NeedDegrees then
 					finish(now)
@@ -579,6 +597,10 @@ local function render(dt: number, now: number)
 				shake(now)
 			end
 		end
+	end
+	-- Ngừng xoay, thả chuột hoặc đã khoá xong thì tắt tiếng kẽo kẹt
+	if squeak and (finishing or not dragging or now - lastTurnAt > SQUEAK_IDLE) then
+		stopSqueak()
 	end
 
 	-- Giọt nước thưa dần, khoá xong thì ngừng
