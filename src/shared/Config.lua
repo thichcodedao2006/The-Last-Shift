@@ -123,6 +123,13 @@ Config.Noise = {
 	GroupRadius = 10			   -- Bán kính tính đồng đội xung quanh
 }
 
+-- Tranh mắt nhìn theo (Controllers/Presentation/TranhMat). Thông số riêng từng tranh nằm trên Attribute của tranh
+Config.TranhMat = {
+	BlinkSeconds = 0.15, -- một lần nhắm mắt
+	FollowSpeed = 6, -- con ngươi đuổi theo hướng nhìn nhanh cỡ nào (càng lớn càng gắt)
+	UpdateHz = 30, -- số lần cập nhật mỗi giây khi có người trong tầm
+}
+
 Config.World = {
 	SafeCheckSeconds = 0.25		   -- Cứ 0.25s thì check xem player có ở safe zone 1 lần hay không
 }
