@@ -23,9 +23,11 @@ export type Step = {
 	NeedsKey: boolean?,     -- phải đang mang chìa của nhóm mới làm được
 	NoSprint: boolean?,     -- Deliver: đang mang Item thì không được chạy
 	Hold: number?,          -- số giây giữ E (node có HoldGiay thì theo node)
-	Minigame: string?,      -- loại mini game "MG1"…"MG7" (node có Kieu thì theo node)
+	Minigame: string?,      -- loại mini game "MG1"…"MG8" (node có Kieu thì theo node, trừ bước Lockpick)
 	Rhythm: number?,        -- canh nhịp: số giây (node có NenGiay thì theo node)
 	Noise: number?,         -- bước ồn: bán kính stud (node có NoiseRadius hoặc On thì theo node)
+	Lockpick: boolean?,     -- bẻ khoá cửa (Thành 02/12): mini game của bước thắng Kieu/HoldGiay/ActionText trên node;
+	                        -- bốc trúng thì cửa (VatPath, node MoDauDem) đóng và khoá sẵn, xong thì mở khoá (DoorService)
 }
 
 export type TaskTemplate = {
@@ -76,12 +78,12 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Hold", Text = "Kéo cầu dao", Minigame = "MG5" },
 		},
 	},
-	-- T03 · đóng và khoá 4 cửa, thay 2 bình chữa cháy
+	-- T03 · bẻ khoá 4 cửa lớp đang bị khoá (trước 02/12: đóng và khoá 4 cửa đang mở), thay 2 bình chữa cháy
 	DongKhoi = {
-		Name = "Đóng khối nhà",
+		Name = "Dọn dẹp dãy nhà", -- trước 02/12: "Đóng khối nhà"
 		Kind = "Loose",
 		Steps = {
-			{ Type = "Repeat", Text = "Đóng và khoá cửa lớp", Hold = 1 },
+			{ Type = "Repeat", Text = "Bẻ khoá cửa lớp", Minigame = "MG8", Lockpick = true },
 			{ Type = "Repeat", Text = "Thay bình chữa cháy", Minigame = "MG6" },
 		},
 	},
@@ -120,7 +122,7 @@ local Templates: { [string]: Template } = {
 	KhoaVoi = { Title = "Khoá vòi", Main = true, Steps = { 3 }, Buildings = { "37", "01", "16" } }, -- Đêm 2–3: 17, 33
 	DonLop = { Title = "Dọn lớp", Main = true, Steps = { 4, 2, 2 }, Buildings = { "02", "10", "11" } }, -- Đêm 2–3: 32
 	TatDenPha = { Title = "Tắt đèn pha", Main = false, Steps = { 1, 1 }, Buildings = { "43", "KTX" } }, -- Đêm 2–3: 26
-	DongKhoi = { Title = "Đóng khối nhà", Main = true, Steps = { 4, 2 }, Buildings = { "01", "07" } }, -- Đêm 2–3: 10; Đêm 3: 01 Tây
+	DongKhoi = { Title = "Dọn dẹp dãy nhà", Main = true, Steps = { 4, 2 }, Buildings = { "01", "07" } }, -- Đêm 2–3: 10; Đêm 3: 01 Tây
 	CatHoSo = { Title = "Cất hồ sơ", Main = true, Steps = { 1, 2, 1, 1 }, Buildings = { "07", "10", "01" } }, -- Đêm 2–3: 12, 30
 	TatLoa = { Title = "Tắt loa", Main = true, Steps = { 1, 1, 1, 1, 1 }, Buildings = { "12" } },
 }

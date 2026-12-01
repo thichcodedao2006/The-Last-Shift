@@ -18,6 +18,9 @@
 --     - Đêm nay bốc trúng (Active = true, Done = false): mở mọi cánh và khóa, chờ người làm task đóng.
 --     - Làm xong bước (Done = true): đóng mọi cánh và khóa.
 --     - Không bốc trúng (Active = nil): mở khóa, cánh giữ như trong Studio, người chơi đóng mở bình thường.
+--   Bước bẻ khoá (Lockpick trong TaskDefs, vd Dọn dẹp dãy nhà; Thành 02/12) thì ngược lại:
+--     - Bốc trúng, chưa xong: ĐÓNG mọi cánh và khoá; người chơi chơi mini game bẻ khoá (MG8) ở node.
+--     - Xong: mở khoá và mở mọi cánh.
 --
 -- Lệnh debug (đứng gần cánh cửa):
 --   /debug door            -- in trạng thái cửa và từng cánh gần nhất
@@ -29,6 +32,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local TaskDefs = require(ReplicatedStorage.Shared.Defs.TaskDefs)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -401,9 +405,25 @@ local function taskDoorOf(node: Instance): DoorData?
 	return if current then doors[current] else nil
 end
 
+-- Node thuộc bước bẻ khoá (TaskDefs: Steps[Step].Lockpick)
+local function isLockpickNode(node: Instance): boolean
+	local template = TaskDefs.Tasks[node:GetAttribute("MauTask") :: any]
+	local step = node:GetAttribute("Step")
+	local def = if template and typeof(step) == "number" then template.Steps[step] else nil
+	return def ~= nil and def.Lockpick == true
+end
+
 local function syncTaskDoor(node: Instance)
 	local door = taskDoorOf(node)
 	if door == nil then
+		return
+	end
+	if node:GetAttribute("Active") == true and isLockpickNode(node) then
+		local done = node:GetAttribute("Done") == true
+		door.model:SetAttribute("Locked", not done)
+		for _, leaf in door.leaves do
+			setLeafOpen(leaf, done)
+		end
 		return
 	end
 	if node:GetAttribute("Active") == true then

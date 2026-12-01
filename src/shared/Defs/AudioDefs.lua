@@ -100,6 +100,9 @@ local Monsters: { [string]: MonsterAudio } = {
 		},
 		ChaseStinger = "Stinger_Chase",
 	},
+	Intruder = {
+		ChaseStinger = "Stinger_Chase", -- (Thành 02/12) bị Intruder dí cũng nghe cảnh báo, chung file với Guard
+	},
 }
 
 -- Âm đồ vật (Controllers/Presentation/WorldAudio): tên Model/Part trong map → id âm lặp 3D.
