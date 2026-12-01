@@ -84,7 +84,7 @@ type Route = {
 }
 type Phase = "Travel" | "WindowIn" | "WindowOut" | "Roam"
 -- Đổi tòa theo tuyến: đang đi ra khỏi tòa cũ, ra xong thì biến mất và hiện ở tuyến tòa đích
-type Transfer = { route: Route, from: Building?, exit: Vector3?, startedAt: number, tries: number }
+type Transfer = { route: Route, from: Building?, exit: Vector3?, startedAt: number, tries: number, seenSince: number? }
 type Intruder = {
 	model: Model,
 	building: Building?, -- tòa đang ở hoặc đang đi tới
@@ -977,7 +977,7 @@ local function exitSpot(b: Building, pos: Vector3): Vector3?
 end
 
 local routeSpawnIndex: (Route, boolean?) -> number? -- khai báo trước, gán ở phần Xuất hiện
-local seenByPlayer: (Vector3) -> boolean -- khai báo trước, gán ở phần Xuất hiện
+local seenByPlayer: (Vector3, boolean?) -> boolean -- khai báo trước, gán ở phần Xuất hiện
 
 local function startTransfer(it: Intruder, route: Route, pos: Vector3, now: number): Vector3?
 	local from = it.building
@@ -989,9 +989,11 @@ end
 
 -- Biến mất ở chỗ đang đứng rồi xuất hiện luôn ở một điểm của tuyến tòa đích (Thành 02/12): ưu tiên điểm an toàn
 -- (khuất mắt, xa người chơi), không có thì điểm tuyến xa người chơi nhất. Có người đang nhìn thì chưa biến mất.
-local function finishTransfer(it: Intruder, pos: Vector3, now: number): boolean
+-- force: đổi tòa quá TransferForceSeconds thì biến mất bất chấp có người nhìn (trước đây đứng chờ mãi, 02/12)
+local function finishTransfer(it: Intruder, pos: Vector3, now: number, force: boolean?): boolean
 	local t = it.transfer :: Transfer
-	if seenByPlayer(pos) then
+	if not force and seenByPlayer(pos, true) then
+		t.seenSince = t.seenSince or now
 		return false
 	end
 	local index = routeSpawnIndex(t.route, false) or routeSpawnIndex(t.route, true) or 1
@@ -1030,8 +1032,29 @@ local function transferStep(it: Intruder, pos: Vector3, now: number): Vector3?
 			return t.exit
 		end
 	end
-	finishTransfer(it, pos, now) -- có người đang nhìn thì đứng chờ, lần hỏi sau thử lại
-	return nil
+	if finishTransfer(it, pos, now) then
+		return nil
+	end
+	-- Có người đang nhìn: không đứng yên chờ (Thành 02/12), đi tiếp ra xa người gần nhất cho khuất mắt;
+	-- đổi tòa quá TransferForceSeconds mà vẫn có người nhìn thì biến mất bất chấp
+	if now - t.startedAt >= c.TransferForceSeconds then
+		finishTransfer(it, pos, now, true)
+		return nil
+	end
+	local nearest: Vector3? = nil
+	local best = math.huge
+	for _, p in Players:GetPlayers() do
+		local root = playerRoot(p)
+		if root and (root.Position - pos).Magnitude < best then
+			nearest, best = root.Position, (root.Position - pos).Magnitude
+		end
+	end
+	local away = if nearest then Vector3.new(pos.X - nearest.X, 0, pos.Z - nearest.Z) else Vector3.zero
+	if away.Magnitude < 0.1 then
+		local angle = math.random() * 2 * math.pi
+		away = Vector3.new(math.cos(angle), 0, math.sin(angle))
+	end
+	return pos + away.Unit * c.TransferAwayStep
 end
 
 local TRANSFER_CHECK = 0.5
@@ -1047,8 +1070,9 @@ local function watchTransfers()
 			if t and root and not it.busy and state ~= "Chase" and state ~= "Catch" then
 				local pos = root.Position
 				local away = t.from == nil or outsideBy(t.from, pos) >= c.TransferExitStep / 2
-				if away or now - t.startedAt >= c.TransferMaxSeconds then
-					finishTransfer(it, pos, now)
+				local force = now - t.startedAt >= c.TransferForceSeconds
+				if away or force or now - t.startedAt >= c.TransferMaxSeconds then
+					finishTransfer(it, pos, now, force)
 				end
 			end
 		end
@@ -1285,7 +1309,8 @@ end
 -- Thả quái
 
 -- Có người chơi nào nhìn thấy điểm này không (tia từ đầu người chơi tới điểm không bị chắn)
-seenByPlayer = function(pos: Vector3): boolean
+-- activeOnly: bỏ qua người đang nằm bò / đã chết (vừa bị bắt thì nằm nhìn quái, không tính là "thấy")
+seenByPlayer = function(pos: Vector3, activeOnly: boolean?): boolean
 	local exclude: { Instance } = {}
 	for _, model in services.MonsterAI.All() do
 		table.insert(exclude, model)
@@ -1301,6 +1326,10 @@ seenByPlayer = function(pos: Vector3): boolean
 	local target = pos + Vector3.new(0, 2, 0)
 	for _, p in Players:GetPlayers() do
 		local head = p.Character and p.Character:FindFirstChild("Head")
+		local state = if activeOnly then services.PlayerState.Get(p) else nil
+		if activeOnly and (state == "Downed" or state == "Dead") then
+			continue
+		end
 		if head and head:IsA("BasePart") then
 			local offset = target - head.Position
 			if workspace:Raycast(head.Position, offset, params) == nil then

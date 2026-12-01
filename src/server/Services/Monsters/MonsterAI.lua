@@ -131,6 +131,11 @@ type Monster = {
 	lastSeenPos: Vector3?,
 	lastSeenAt: number,
 	noisePos: Vector3?, -- tiếng ồn mới nghe, think() sẽ xử lý
+	noiseSource: string?, -- nguồn của noisePos: "task", "run", "door", "footsteps", "lost", "other", "debug"
+	lureBox: { cf: CFrame, size: Vector3 }?, -- StayOutdoors: tòa có tiếng ồn gần nhất (chống dụ, LureEnterCount)
+	lureAt: number,
+	lureCount: number, -- số lần liền nghe ồn trong cùng tòa đó, mỗi lần cách nhau không quá LureWindowSeconds
+	lureIgnoreUntil: number, -- bị dụ: bỏ qua tiếng ồn của lureBox tới mốc này
 	quietUntil: number, -- trước mốc này quái bỏ qua mắt và tai
 	quietAfterSearch: boolean, -- mất dấu: lục (nhìn quanh) xong mới bắt đầu yên CooldownSeconds
 	searchUntil: number, -- Suspicious: os.clock() lúc hết nhìn quanh; 0 = chưa bắt đầu nhìn quanh
@@ -590,7 +595,28 @@ end
 
 -- pos ở trong tòa thì trả về chỗ ngoài trời sát bức tường gần pos nhất (ra ngoài OUTDOOR_STEP stud), cao
 -- ngang `y` (chân quái đang đứng, MoveTo tự tìm sàn bên dưới). pos ngoài trời thì nil.
+-- Thử 4 mặt tòa từ gần tới xa, lấy mặt đầu tiên mà chỗ đó ngoài trời thật: không nằm trong tòa nào và không có
+-- mái phía trên (Thành 02/12: mặt nam hội trường 12 rơi vào khu sân khấu nối dài, đường tới đó xuyên qua hội
+-- trường). Không mặt nào đạt thì lấy mặt gần nhất như trước.
 local OUTDOOR_STEP = 4
+local ROOF_PROBE = 60 -- stud: dò mái phía trên chỗ ngoài trời
+local function underRoof(pos: Vector3): boolean
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = {}
+	for model in monsters do
+		table.insert(exclude, model)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = exclude
+	params.RespectCanCollide = true
+	return workspace:Raycast(pos + Vector3.new(0, 3, 0), Vector3.new(0, ROOF_PROBE, 0), params) ~= nil
+end
+
 local function outsideOf(pos: Vector3, y: number): Vector3?
 	local box = buildingBoxAt(pos)
 	if box == nil then
@@ -598,23 +624,64 @@ local function outsideOf(pos: Vector3, y: number): Vector3?
 	end
 	local p = box.cf:PointToObjectSpace(pos)
 	local half = box.size / 2
-	local out = if half.X - math.abs(p.X) < half.Z - math.abs(p.Z)
-		then Vector3.new((if p.X >= 0 then 1 else -1) * (half.X + OUTDOOR_STEP), p.Y, p.Z)
-		else Vector3.new(p.X, p.Y, (if p.Z >= 0 then 1 else -1) * (half.Z + OUTDOOR_STEP))
-	local world = box.cf:PointToWorldSpace(out)
+	local faces = {
+		{ gap = half.X - p.X, out = Vector3.new(half.X + OUTDOOR_STEP, p.Y, p.Z) },
+		{ gap = half.X + p.X, out = Vector3.new(-half.X - OUTDOOR_STEP, p.Y, p.Z) },
+		{ gap = half.Z - p.Z, out = Vector3.new(p.X, p.Y, half.Z + OUTDOOR_STEP) },
+		{ gap = half.Z + p.Z, out = Vector3.new(p.X, p.Y, -half.Z - OUTDOOR_STEP) },
+	}
+	table.sort(faces, function(a, b)
+		return a.gap < b.gap
+	end)
+	for _, face in faces do
+		local world = box.cf:PointToWorldSpace(face.out)
+		local spot = Vector3.new(world.X, y, world.Z)
+		if buildingBoxAt(spot) == nil and not underRoof(spot) then
+			return spot
+		end
+	end
+	local world = box.cf:PointToWorldSpace(faces[1].out)
 	return Vector3.new(world.X, y, world.Z)
 end
 
 -- Nghe ồn: tới chỗ ồn. Đang tới hoặc đang nhìn quanh mà có tiếng mới thì đổi đích.
 -- Loại quái có StayOutdoors (Guard): chỉ vào nhà khi đang dí; chỗ ồn trong tòa thì chỉ nghi ngờ: tới chỗ ngoài
 -- trời sát tường gần chỗ ồn nhất, đứng nhìn quanh rồi về tuyến (mất dấu trong tòa cũng vậy: GDD v1.0 5.4).
+--   Chống dụ (Thành 02/12): người chơi đứng trong nhà chạy / gây ồn liên tục để Guard ra sát tường, quay về, lại
+--   bị gọi ra, câu giờ cho người khác. Nghe ồn trong CÙNG một tòa lần thứ LureIgnoreCount, mỗi lần cách nhau không
+--   quá LureWindowSeconds, thì bỏ qua tiếng ồn của tòa đó LureIgnoreSeconds giây (còn ồn thì gia hạn), cứ đi tuần
+--   tiếp. Tiếng ồn của task và chỗ mất dấu không tính (làm task bình thường vẫn bị nghi ngờ từ ngoài).
 -- Loại quái có StayIndoors (Intruder): đang ở trong tòa mà chỗ ồn ở ngoài tòa đó thì chỉ nghi ngờ: đứng tại chỗ
 -- quay về phía tiếng ồn, nhìn quanh rồi đi tiếp, không ra ngoài.
 local function investigate(monster: Monster)
 	local noise = monster.noisePos :: Vector3
+	local source = monster.noiseSource
 	monster.noisePos = nil
+	monster.noiseSource = nil
 	monster.searchUntil = 0
 	if tuning(monster, "StayOutdoors") == true then
+		local box = buildingBoxAt(noise)
+		if box and source ~= "task" and source ~= "lost" then
+			local now = os.clock()
+			local ignoreFor = tuning(monster, "LureIgnoreSeconds") or 0
+			if monster.lureBox == box and now < monster.lureIgnoreUntil then
+				monster.lureIgnoreUntil = now + ignoreFor -- còn dụ thì còn bỏ qua
+				return -- giữ nguyên việc đang làm (đi tuần / nhìn quanh)
+			end
+			if monster.lureBox == box and now - monster.lureAt <= (tuning(monster, "LureWindowSeconds") or 0) then
+				monster.lureCount += 1
+			else
+				monster.lureCount = 1
+			end
+			monster.lureBox = box
+			monster.lureAt = now
+			if monster.lureCount >= (tuning(monster, "LureIgnoreCount") or math.huge) then
+				monster.lureCount = 0
+				monster.lureIgnoreUntil = now + ignoreFor
+				print(`[MonsterAI] {monster.model.Name} bị dụ: bỏ qua tiếng ồn trong tòa này {ignoreFor} giây`)
+				return
+			end
+		end
 		local outside = outsideOf(noise, monster.root.Position.Y)
 		if outside then
 			noise = outside
@@ -756,6 +823,7 @@ local function tryChase(monster: Monster, p: Player)
 		local root = rootOf(p)
 		if root and monster.state ~= "Suspicious" then
 			monster.noisePos = root.Position
+			monster.noiseSource = "other"
 		end
 		return
 	end
@@ -772,6 +840,7 @@ local function loseTrack(monster: Monster, reason: string)
 	if lastSeenPos and not services.WorldService.IsSafe(lastSeenPos) then
 		monster.quietAfterSearch = true
 		monster.noisePos = lastSeenPos
+		monster.noiseSource = "lost"
 		investigate(monster)
 	else
 		monster.quietAfterSearch = false
@@ -1862,6 +1931,7 @@ local function look(monster: Monster): Player?
 		if (face - here).Magnitude > 0.5 and forward:Dot((face - here).Unit) < minDot then
 			monster.root.CFrame = CFrame.lookAt(here, face)
 			monster.noisePos = heard
+			monster.noiseSource = "footsteps"
 		end
 	end
 
@@ -1907,6 +1977,7 @@ local function onHeard(pos: Vector3, radius: number, source: string)
 			continue
 		end
 		monster.noisePos = pos
+		monster.noiseSource = source
 		services.DebugDraw.Line("hearing", root.Position, pos, HEAR_COLOR, 2)
 		if services.DebugDraw.IsOn("hearing") then
 			print(`[MonsterAI] {monster.model.Name} nghe "{source}" cách {math.floor(distance)} stud`)
@@ -2008,6 +2079,11 @@ local function register(model: Model, kind: string): Monster?
 		variant = nil,
 		touchTime = {},
 		giveUpUntil = {},
+		noiseSource = nil,
+		lureBox = nil,
+		lureAt = 0,
+		lureCount = 0,
+		lureIgnoreUntil = 0,
 		chaseAnchor = Vector3.zero,
 		chaseBest = math.huge,
 		chaseProgressAt = 0,

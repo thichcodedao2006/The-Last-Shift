@@ -71,6 +71,8 @@ local LOOK = {
 		Dead = Color3.fromRGB(120, 120, 120),
 	},
 	ColorSpeed = 6, -- viền đổi màu mượt
+	FillSpeed = 8, -- (Thành 02/12) vành sanity rút dần theo chiều kim đồng hồ, chạy mượt tới số mới
+	TrackTransparency = 0.82, -- phần vành đã mất vẫn hiện mờ để thấy còn bao nhiêu
 	Downed = {
 		AvatarTransparency = 0.6,
 		OverlayTransparency = 0.45,
@@ -86,14 +88,17 @@ local LOOK = {
 	},
 	SlideY = 12, -- ô mới hạ xuống từ phía trên bao xa
 	MoveSeconds = 0.3,
-	Demo = true, -- true: hiện 3 đồng đội giả để chỉnh giao diện; đổi thành false khi thử nhiều người thật
+	Demo = false, -- true: hiện 3 đồng đội giả để chỉnh giao diện. false (Thành 02/12): người chơi thật, đọc Sanity, State… trên Player
 }
 
 type Source = { key: string, displayName: string, userId: number, inst: Instance }
 type Slot = {
 	source: Source,
 	frame: Frame,
-	ring: ImageLabel,
+	ring: ImageLabel, -- vành mờ phía sau (phần đã mất)
+	ringHalves: { ImageLabel }, -- nửa phải, nửa trái của vành đầy, cắt bằng UIGradient
+	ringGrads: { UIGradient },
+	fill: number, -- 0–1 đang hiện (chạy dần tới sanity / MaxSanity)
 	ringScale: UIScale,
 	portrait: ImageLabel,
 	initial: TextLabel,
@@ -162,18 +167,46 @@ local function makeSlot(source: Source): Slot
 	local inner = plainFrame("Inner", Vector2.new(look.Avatar, look.Avatar), Vector2.new(inset, inset), holder)
 	inner.ZIndex = 2
 
-	local ring = Instance.new("ImageLabel")
-	ring.Name = "Ring"
-	ring.Image = look.RingImage
-	ring.ImageColor3 = look.Colors.High
-	ring.BackgroundTransparency = 1
-	ring.AnchorPoint = Vector2.new(0.5, 0.5)
-	ring.Position = UDim2.fromScale(0.5, 0.5)
-	ring.Size = UDim2.fromScale(1, 1)
-	ring.ZIndex = 3
-	ring.Parent = holder
+	-- Vành sanity: một vành mờ phía sau (phần đã mất), phía trên là vành đầy cắt làm hai nửa. Mỗi nửa là ảnh vành
+	-- cỡ thật trong khung cắt (ClipsDescendants) và một UIGradient trong suốt nửa này, rõ nửa kia; xoay gradient thì
+	-- đường cắt quay quanh tâm: phần mất bắt đầu từ đỉnh, lan theo chiều kim đồng hồ.
+	local ringBox = plainFrame("RingBox", Vector2.new(look.Frame, look.Frame), Vector2.zero, holder)
+	ringBox.ZIndex = 3
 	local ringScale = Instance.new("UIScale")
-	ringScale.Parent = ring
+	ringScale.Parent = ringBox
+	local function ringImage(name: string, parent: Instance, x: number): ImageLabel
+		local img = Instance.new("ImageLabel")
+		img.Name = name
+		img.Image = look.RingImage
+		img.ImageColor3 = look.Colors.High
+		img.BackgroundTransparency = 1
+		img.Size = UDim2.fromOffset(look.Frame, look.Frame)
+		img.Position = UDim2.fromOffset(x, 0)
+		img.ZIndex = 3
+		img.Parent = parent
+		return img
+	end
+	local ring = ringImage("Ring", ringBox, 0)
+	ring.ImageTransparency = look.TrackTransparency
+	local halves: { ImageLabel } = {}
+	local grads: { UIGradient } = {}
+	local cut = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.5, 0),
+		NumberSequenceKeypoint.new(0.501, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	for i, side in { "Right", "Left" } do
+		local clip = plainFrame("Clip" .. side, Vector2.new(look.Frame / 2, look.Frame), Vector2.new(if i == 1 then look.Frame / 2 else 0, 0), ringBox)
+		clip.ClipsDescendants = true
+		clip.ZIndex = 3
+		local img = ringImage("Ring" .. side, clip, if i == 1 then -look.Frame / 2 else 0)
+		local grad = Instance.new("UIGradient")
+		grad.Transparency = cut
+		grad.Parent = img
+		halves[i] = img
+		grads[i] = grad
+	end
 
 	local portrait = Instance.new("ImageLabel")
 	portrait.Name = "Portrait"
@@ -219,6 +252,9 @@ local function makeSlot(source: Source): Slot
 		source = source,
 		frame = frame,
 		ring = ring,
+		ringHalves = halves,
+		ringGrads = grads,
+		fill = 1,
 		ringScale = ringScale,
 		portrait = portrait,
 		initial = initial,
@@ -330,6 +366,18 @@ local function renderSlot(slot: Slot, dt: number, now: number)
 	local target = if dead then look.Colors.Dead else sanityColor(sanity)
 	slot.color = slot.color:Lerp(target, math.min(1, dt * look.ColorSpeed))
 	slot.ring.ImageColor3 = slot.color
+	for _, half in slot.ringHalves do
+		half.ImageColor3 = slot.color
+	end
+	-- Vành còn lại = sanity / MaxSanity. Phần mất bắt đầu từ đỉnh và lan theo chiều kim đồng hồ: vành còn lại là
+	-- cung từ góc s = (1 − còn lại) × 360° (tính từ đỉnh, theo chiều kim đồng hồ) tới hết vòng.
+	-- Gradient xoay r độ thì hiện cung [r + 180°, r + 360°]; mỗi nửa chỉ thấy phần của mình.
+	local maxSanity = if type(rawMax) == "number" and rawMax > 0 then rawMax else Config.Sanity.Max
+	local wantFill = if dead then 0 else math.clamp(sanity / maxSanity, 0, 1)
+	slot.fill += (wantFill - slot.fill) * math.min(1, dt * look.FillSpeed)
+	local lost = (1 - slot.fill) * 360
+	slot.ringGrads[1].Rotation = math.clamp(lost, 0, 180) - 180 -- nửa phải: 0–180°
+	slot.ringGrads[2].Rotation = math.clamp(lost, 180, 360) - 180 -- nửa trái: 180–360°
 	-- Chỉ phồng khi tụt xuống mức tệ hơn, rỉ từng điểm trong cùng mức thì không
 	local tiers = Config.Sanity.Tiers
 	local tier = if sanity >= tiers.High then 3 elseif sanity >= tiers.Mid then 2 else 1

@@ -260,6 +260,9 @@ Config.Guard = {
 	SpawnMinSafeDistance = 60,    -- …và cách khu an toàn ít nhất bấy nhiêu stud
 	ReverseChance = 0.3,        -- tới cuối tuyến 30% đảo chiều
 	StayOutdoors = true,        -- chỉ vào nhà khi đang dí: nghe ồn / mất dấu trong tòa thì tới chỗ ngoài trời sát tường gần nhất (Thành 02/12)
+	LureIgnoreCount = 2,        -- chống dụ (Thành 02/12): nghe ồn trong cùng một tòa lần thứ bấy nhiêu thì bỏ qua tòa đó (ồn task không tính)…
+	LureWindowSeconds = 60,     -- …mỗi lần cách lần trước không quá bấy nhiêu giây…
+	LureIgnoreSeconds = 60,     -- …bỏ qua tiếng ồn của tòa đó bấy nhiêu giây, còn ồn thì gia hạn
 
 	LightSensitiveCount = 1,  -- mỗi đêm bấy nhiêu Guard nhạy sáng (D2.3)
 	LightSeconds = 1.5,       -- bị đèn pin chiếu thẳng mặt liên tục bấy nhiêu giây thì lao tới
@@ -318,7 +321,9 @@ Config.Intruder = {
 	ArriveDistance = 3,        -- stud: cách đích bấy nhiêu là tới
 	MaxRetries = 4,            -- đi không tới bấy nhiêu lần thì đổi cách (cửa sổ → cửa, tòa khác)
 	TransferExitStep = 8,      -- (Thành 02/12) đổi tòa: ra khỏi hộp tòa bấy nhiêu stud (phía gần nhất) rồi biến mất, hiện ở tòa đích
-	TransferMaxSeconds = 25,   -- đi ra mãi không được quá bấy nhiêu giây thì biến mất tại chỗ (vẫn phải khuất mắt người chơi)
+	TransferMaxSeconds = 10,   -- (25 → 10, Thành 02/12) đi ra mãi không được quá bấy nhiêu giây thì biến mất tại chỗ (khuất mắt người chơi)
+	TransferForceSeconds = 10, -- (20 → 10, Thành 02/12) đổi tòa quá bấy nhiêu giây (tính từ lúc bắt đầu rời tòa) thì biến mất bất chấp có người nhìn
+	TransferAwayStep = 20,     -- có người nhìn: đi tiếp bấy nhiêu stud ra xa người gần nhất thay vì đứng chờ
 	RedOutlineRange = 80,      -- stud: client vẽ viền đỏ quanh tòa có Intruder trong tầm này
 }
 
