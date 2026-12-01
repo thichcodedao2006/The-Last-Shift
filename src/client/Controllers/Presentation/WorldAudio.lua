@@ -187,6 +187,9 @@ end
 
 -- Vật không có Light thì luôn kêu; có Light thì kêu khi còn đèn sáng (hoặc vừa tắt chưa quá LIGHT_GRACE)
 local function isLit(item: Item, now: number): boolean
+	if item.instance:GetAttribute("AmBoQuaDen") == true then
+		return true -- vật kêu dù đèn bên trong tắt (HopCauChi Hội trường)
+	end
 	local hasLight = false
 	for _, descendant in item.instance:GetDescendants() do
 		if descendant:IsA("Light") then
@@ -211,7 +214,7 @@ local function updateObjects()
 	local nearby: { { item: Item, distance: number } } = {}
 	for _, item in items do
 		local distance = (item.position - origin).Magnitude
-		if distance <= item.range and isLit(item, now) then
+		if distance <= item.range and isLit(item, now) and item.instance:GetAttribute("AmTat") ~= true then
 			table.insert(nearby, { item = item, distance = distance })
 		end
 	end
