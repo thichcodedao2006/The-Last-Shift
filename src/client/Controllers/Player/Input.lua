@@ -36,11 +36,11 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	Item1 = { Enum.KeyCode.One },
 	Item2 = { Enum.KeyCode.Two },
 	Drop = { Enum.KeyCode.G },
-	TaskList = {Enum.KeyCode.J},
+	TaskList = { Enum.KeyCode.J, Enum.KeyCode.R }, -- J, thêm R (Thành 02/12)
 	MinigameHit = { Enum.KeyCode.Space }, -- bấm trong mini game (Canh nhịp); HUD tắt nhảy khi đang chơi
 	MinigameExit = { Enum.KeyCode.Q }, -- thoát mini game, giữ tiến độ
 	CursorToggle = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl }, -- bấm Ctrl để thả / khoá chuột
-	Map = { Enum.KeyCode.M }, -- bấm M mở / gập sơ đồ (Presentation/Minimap)
+	Map = { Enum.KeyCode.M, Enum.KeyCode.LeftControl }, -- bấm M hoặc Ctrl trái mở / gập sơ đồ (Presentation/Minimap); Ctrl trái thêm 02/12
 }
 
 -- Phím khi sổ tay nhiệm vụ đang mở (Presentation/Notebook, sổ một trang nên Q/E chỉ bị chặn). Context này ưu tiên cao hơn và Sink, nên Q/E/J không tới
@@ -48,7 +48,7 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 local NOTEBOOK_BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	PagePrev = { Enum.KeyCode.Q },
 	PageNext = { Enum.KeyCode.E },
-	NotebookClose = { Enum.KeyCode.J },
+	NotebookClose = { Enum.KeyCode.J, Enum.KeyCode.R }, -- đóng bằng đúng phím mở
 }
 local NOTEBOOK_PRIORITY = 2000 -- PlayerActions để mặc định (1000)
 
