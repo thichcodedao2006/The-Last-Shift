@@ -37,6 +37,7 @@ local DebugDraw = {}
 local DEFAULT_COLOR = Color3.new(1, 1, 1)
 local DEFAULT_SECONDS = 1
 local TRANSPARENCY = 0.5
+local SOFT_TRANSPARENCY = 0.88 -- SoftSphere: Neon (tự sáng, ban đêm vẫn thấy rõ), trong suốt để nhìn xuyên qua (vòng nghe của quái)
 local LINE_THICKNESS = 0.15 -- stud
 local CONE_EDGES = 8 -- số cạnh nối từ đỉnh nón ra vành
 local CONE_RING_SEGMENTS = 16 -- số đoạn của vành nón
@@ -62,6 +63,9 @@ local seen: { [string]: boolean } = {} -- nhóm đã từng gọi hàm vẽ
 local shapes: { HandleAdornment } = {} -- hình đang hiện, cũ nhất ở đầu
 local kept: { [string]: { HandleAdornment } } = {} -- hình giữ tới khi xoá (vết chân, tuyến), theo khoá
 local keepKey: string? = nil -- đang vẽ vào nhóm giữ lâu nào (nil = hình thường, tự xoá)
+-- SoftSphere: mỗi (chủ, ô) một quả cầu dùng lại, chỉ dời / đổi cỡ, không tạo mới mỗi nhịp nên không chớp
+type SoftShape = { shape: BasePart, mesh: SpecialMesh, expires: number }
+local soft: { [Instance]: { [string]: SoftShape } } = {}
 
 -- Kiểm tra nhóm có đang bật không, đồng thời ghi nhận tên nhóm để /debug draw liệt kê
 local function shouldDraw(group: string): boolean
@@ -120,6 +124,27 @@ local function clearShapes()
 		shape:Destroy()
 	end
 	table.clear(shapes)
+	for _, slots in soft do
+		for _, entry in slots do
+			entry.shape:Destroy()
+		end
+	end
+	table.clear(soft)
+end
+
+-- Xoá SoftSphere hết hạn (chủ không gọi vẽ tiếp: nhóm đã tắt, quái đã mất)
+local function expireSoft(now: number)
+	for owner, slots in soft do
+		for slot, entry in slots do
+			if now >= entry.expires or owner.Parent == nil then
+				entry.shape:Destroy()
+				slots[slot] = nil
+			end
+		end
+		if next(slots) == nil then
+			soft[owner] = nil
+		end
+	end
 end
 
 -- CFrame đặt tại `from`, nhìn về `to`. Khi nhìn gần thẳng đứng thì đổi vector "lên" để không lỗi.
@@ -558,6 +583,9 @@ function DebugDraw.Start()
 	end)
 	local elapsed = 0
 	RunService.Heartbeat:Connect(function(dt: number)
+		if next(soft) then
+			expireSoft(os.clock())
+		end
 		elapsed += dt
 		if elapsed >= TRAIL_TICK and next(trails) then
 			elapsed = 0
@@ -576,6 +604,45 @@ function DebugDraw.Sphere(group: string, pos: Vector3, radius: number, color: Co
 	if shouldDraw(group) then
 		drawSphere(pos, radius, color or DEFAULT_COLOR, seconds or DEFAULT_SECONDS)
 	end
+end
+
+-- Cầu (hoặc elip) mờ dùng lại theo (owner, slot): gọi mỗi nhịp để dời theo chủ; không gọi nữa thì tự mất sau
+-- `seconds`. height = nửa chiều cao (nil = cầu tròn, bằng radius). Part trong suốt SOFT_TRANSPARENCY, không va
+-- chạm, raycast không trúng; tường che phần khuất (khỏi chói như AlwaysOnTop).
+function DebugDraw.SoftSphere(group: string, owner: Instance, slot: string, pos: Vector3, radius: number, color: Color3?, seconds: number?, height: number?)
+	if not shouldDraw(group) then
+		return
+	end
+	local slots = soft[owner]
+	if slots == nil then
+		slots = {}
+		soft[owner] = slots
+	end
+	local entry = slots[slot]
+	if entry == nil or entry.shape.Parent == nil then
+		local part = Instance.new("Part")
+		part.Name = "SoftSphere"
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+		part.Material = Enum.Material.Neon -- SmoothPlastic bị đêm làm tối gần như không thấy
+		part.Transparency = SOFT_TRANSPARENCY
+		part.Size = Vector3.one
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = part
+		part.Parent = folder
+		entry = { shape = part, mesh = mesh, expires = 0 }
+		slots[slot] = entry
+	end
+	local e = entry :: SoftShape
+	local h = height or radius
+	e.mesh.Scale = Vector3.new(radius * 2, h * 2, radius * 2) -- Part 1×1×1, mesh phóng ra (Part lớn bị giới hạn 2048)
+	e.shape.CFrame = CFrame.new(pos)
+	e.shape.Color = color or DEFAULT_COLOR
+	e.expires = os.clock() + (seconds or DEFAULT_SECONDS)
 end
 
 function DebugDraw.Line(group: string, from: Vector3, to: Vector3, color: Color3?, seconds: number?)
