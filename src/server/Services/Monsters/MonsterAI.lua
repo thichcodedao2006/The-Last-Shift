@@ -80,6 +80,10 @@ local SUPPRESSED_FOLDER = "MonstersSuppressed" -- ServerStorage: chỗ cất qu�
 local PERF_WINDOW = 5 -- giây: /debug monster perf tính trung bình trong khoảng này
 local SIGHT_MAX_HOPS = 8 -- số vật nhìn xuyên tối đa trên một tia
 local SAFE_WARN_SECONDS = 5 -- in cảnh báo "mép khu an toàn" tối đa mỗi bấy nhiêu giây cho mỗi quái
+local REJOIN_MOVE = 4 -- stud: ngoài lúc dí, nhích khỏi chỗ cũ bấy nhiêu mới tính là đi được (RejoinStuckSeconds)
+local REJOIN_RETRY = 3 -- giây: dịch chuyển về tuyến mà chưa có điểm khuất mắt người chơi thì thử lại sau bấy nhiêu
+local CHASE_PROGRESS_MOVE = 5 -- stud: lúc dí, nhích khỏi chỗ cũ bấy nhiêu là còn tiến triển (ChaseStuckGiveUp)
+local CHASE_PROGRESS_CLOSER = 2 -- stud: hoặc lại gần người bị dí thêm bấy nhiêu
 local OUTDOOR_PROBE = 60 -- stud: dò mái phía trên người chơi để biết đang ở ngoài trời
 local STUCK_HOP_STEP = 0.5 -- stud: dò chỗ dịch chuyển khi kẹt mỗi bấy nhiêu stud dọc đường
 local STUCK_HOP_MIN = 1 -- stud: dịch chuyển ít nhất bấy nhiêu (tránh đặt lại đúng chỗ kẹt)
@@ -155,6 +159,14 @@ type Monster = {
 	slot: string?, -- chỗ của Guard (G1, G2, G3); mỗi chỗ có tối đa 3 tuyến theo kịch bản (Variant)
 	variant: string?, -- kịch bản tuyến đang đi: DauDem, GiuaDem, MatDien
 	touchTime: { [Player]: number }, -- giây người chơi ở liên tục trong vòng chạm (TouchRadius)
+	giveUpUntil: { [Player]: number }, -- kẹt lúc dí quá ChaseStuckGiveUp: quái này bỏ qua người đó tới mốc này
+	chaseAnchor: Vector3, -- Chase: chỗ đứng lúc còn tiến triển gần nhất
+	chaseBest: number, -- Chase: khoảng cách tới người bị dí lúc tiến triển gần nhất
+	chaseProgressAt: number, -- Chase: os.clock() lần tiến triển gần nhất
+	pathFails: number, -- ngoài lúc dí: số lần liền không tìm được đường
+	moveAnchor: Vector3, -- ngoài lúc dí: chỗ đứng lúc nhích được REJOIN_MOVE stud gần nhất
+	moveStuckTime: number, -- ngoài lúc dí: giây có đường mà không nhích khỏi moveAnchor
+	rejoinTryAt: number, -- dịch chuyển về tuyến: trước mốc này không thử lại
 }
 
 local services: { [string]: any } = {}
@@ -165,6 +177,7 @@ export type Behavior = {
 	-- Được dí người này không (vd Intruder không dí ra ngoài tòa quá ChaseLeash stud). Bỏ qua khi Alarm/Siren.
 	mayChase: ((Model, Player) -> boolean)?,
 	onCatch: ((Model, Player, Vector3) -> ())?, -- vừa bắt được người (vd Intruder đổi tòa)
+	rejoinPoints: ((Model) -> { Vector3 }?)?, -- điểm tuyến đang đi, để dịch chuyển về khi kẹt (mặc định monster.route)
 }
 local behaviors: { [string]: Behavior } = {}
 local mode: Types.MonsterMode = "Normal"
@@ -544,11 +557,80 @@ local function patrol(monster: Monster)
 	MonsterAI.MoveTo(monster.model, route[monster.routeIndex])
 end
 
+-- Hộp các tòa (tag Building: Part, hoặc Model lấy hộp bao), nạp lần đầu khi cần
+local buildingBoxes: { { cf: CFrame, size: Vector3 } }? = nil
+local function boxesOfBuildings(): { { cf: CFrame, size: Vector3 } }
+	if buildingBoxes == nil then
+		local list = {}
+		for _, inst in CollectionService:GetTagged("Building") do
+			if inst:IsA("BasePart") then
+				table.insert(list, { cf = inst.CFrame, size = inst.Size })
+			elseif inst:IsA("Model") then
+				local cf, size = inst:GetBoundingBox()
+				table.insert(list, { cf = cf, size = size })
+			end
+		end
+		buildingBoxes = list
+	end
+	return buildingBoxes :: { { cf: CFrame, size: Vector3 } }
+end
+
+-- Hộp tòa chứa pos (nil = ngoài trời)
+local function buildingBoxAt(pos: Vector3): { cf: CFrame, size: Vector3 }?
+	for _, box in boxesOfBuildings() do
+		local p = box.cf:PointToObjectSpace(pos)
+		local half = box.size / 2
+		if math.abs(p.X) <= half.X and math.abs(p.Y) <= half.Y and math.abs(p.Z) <= half.Z then
+			return box
+		end
+	end
+	return nil
+end
+
+-- pos ở trong tòa thì trả về chỗ ngoài trời sát bức tường gần pos nhất (ra ngoài OUTDOOR_STEP stud), cao
+-- ngang `y` (chân quái đang đứng, MoveTo tự tìm sàn bên dưới). pos ngoài trời thì nil.
+local OUTDOOR_STEP = 4
+local function outsideOf(pos: Vector3, y: number): Vector3?
+	local box = buildingBoxAt(pos)
+	if box == nil then
+		return nil
+	end
+	local p = box.cf:PointToObjectSpace(pos)
+	local half = box.size / 2
+	local out = if half.X - math.abs(p.X) < half.Z - math.abs(p.Z)
+		then Vector3.new((if p.X >= 0 then 1 else -1) * (half.X + OUTDOOR_STEP), p.Y, p.Z)
+		else Vector3.new(p.X, p.Y, (if p.Z >= 0 then 1 else -1) * (half.Z + OUTDOOR_STEP))
+	local world = box.cf:PointToWorldSpace(out)
+	return Vector3.new(world.X, y, world.Z)
+end
+
 -- Nghe ồn: tới chỗ ồn. Đang tới hoặc đang nhìn quanh mà có tiếng mới thì đổi đích.
+-- Loại quái có StayOutdoors (Guard): chỉ vào nhà khi đang dí; chỗ ồn trong tòa thì chỉ nghi ngờ: tới chỗ ngoài
+-- trời sát tường gần chỗ ồn nhất, đứng nhìn quanh rồi về tuyến (mất dấu trong tòa cũng vậy: GDD v1.0 5.4).
+-- Loại quái có StayIndoors (Intruder): đang ở trong tòa mà chỗ ồn ở ngoài tòa đó thì chỉ nghi ngờ: đứng tại chỗ
+-- quay về phía tiếng ồn, nhìn quanh rồi đi tiếp, không ra ngoài.
 local function investigate(monster: Monster)
 	local noise = monster.noisePos :: Vector3
 	monster.noisePos = nil
 	monster.searchUntil = 0
+	if tuning(monster, "StayOutdoors") == true then
+		local outside = outsideOf(noise, monster.root.Position.Y)
+		if outside then
+			noise = outside
+		end
+	elseif tuning(monster, "StayIndoors") == true then
+		local here = buildingBoxAt(monster.root.Position)
+		if here and buildingBoxAt(noise) ~= here then
+			local pos = monster.root.Position
+			local face = Vector3.new(noise.X, pos.Y, noise.Z)
+			if (face - pos).Magnitude > 0.5 then
+				monster.root.CFrame = CFrame.lookAt(pos, face)
+			end
+			setState(monster, "Suspicious")
+			stop(monster) -- đứng yên: suspicious() thấy không có đích thì bắt đầu nhìn quanh
+			return
+		end
+	end
 	setState(monster, "Suspicious")
 	MonsterAI.MoveTo(monster.model, noise)
 end
@@ -612,6 +694,9 @@ local function startChase(monster: Monster, p: Player)
 	monster.chaseStartedAt = os.clock()
 	monster.lunging = false
 	monster.safeWaitUntil = 0
+	monster.chaseAnchor = monster.root.Position
+	monster.chaseBest = math.huge
+	monster.chaseProgressAt = os.clock()
 	setState(monster, "Chase")
 	monster.model:SetAttribute("ChaseTarget", p.Name)
 	refreshChasedBy(p)
@@ -693,6 +778,21 @@ local function loseTrack(monster: Monster, reason: string)
 		monster.rejoin = true
 		setState(monster, "Patrol")
 	end
+end
+
+-- Kẹt lúc dí: ChaseStuckGiveUp giây không nhích được CHASE_PROGRESS_MOVE stud cũng không lại gần người bị dí
+-- (không có đường, người đứng trên bục cao...). Bỏ dí, về tuyến luôn (không lục), và bỏ qua người đó
+-- GiveUpIgnoreSeconds để không quay lại dí ngay.
+local function giveUpChase(monster: Monster, target: Player)
+	warn(`[MonsterAI] {monster.model.Name} kẹt {tuning(monster, "ChaseStuckGiveUp")} giây lúc dí {target.Name}: bỏ dí, về tuyến`)
+	endChase(monster)
+	monster.giveUpUntil[target] = os.clock() + (tuning(monster, "GiveUpIgnoreSeconds") or 0)
+	monster.noisePos = nil
+	monster.searchUntil = 0
+	monster.quietAfterSearch = false
+	stop(monster)
+	monster.rejoin = true
+	setState(monster, "Patrol")
 end
 
 -- Bắt và rời đi
@@ -824,6 +924,7 @@ local function chase(monster: Monster)
 	if targetRoot and services.WorldService.IsSafe(targetRoot.Position) then
 		-- Người chạy vào khu an toàn: đứng ngoài SafeZoneWaitSeconds (GDD 4.10) rồi bỏ đi; ra lại thì dí tiếp
 		local wait = tuning(monster, "SafeZoneWaitSeconds") or 0
+		monster.chaseProgressAt = now -- đứng chờ ngoài khu an toàn không tính là kẹt
 		if monster.safeWaitUntil == 0 and wait > 0 then
 			monster.safeWaitUntil = now + wait
 			monster.chaseGoal = nil
@@ -836,6 +937,18 @@ local function chase(monster: Monster)
 		return
 	end
 	monster.safeWaitUntil = 0
+	local here = monster.root.Position
+	local towards = if targetRoot then targetRoot.Position else monster.lastSeenPos
+	local gap = if towards then (towards - here).Magnitude else math.huge
+	if monster.breaching or (here - monster.chaseAnchor).Magnitude >= CHASE_PROGRESS_MOVE
+		or gap < monster.chaseBest - CHASE_PROGRESS_CLOSER then
+		monster.chaseAnchor = here
+		monster.chaseBest = gap
+		monster.chaseProgressAt = now
+	elseif now - monster.chaseProgressAt >= (tuning(monster, "ChaseStuckGiveUp") or math.huge) then
+		giveUpChase(monster, target)
+		return
+	end
 	local visible = seen == target and targetRoot ~= nil
 	if targetRoot and alarmReveals(target) then
 		visible = true -- Báo động / còi: quái biết chỗ người đang bị dí, trừ khi người đó đã khuất trong chỗ trốn
@@ -889,7 +1002,8 @@ local function nearestHuntable(monster: Monster): Player?
 	local bestDistance = math.huge
 	for _, p in Players:GetPlayers() do
 		local root = rootOf(p)
-		if root and alarmReveals(p) and not services.WorldService.IsSafe(root.Position) then
+		if root and alarmReveals(p) and not services.WorldService.IsSafe(root.Position)
+			and os.clock() >= (monster.giveUpUntil[p] or 0) then
 			local distance = (root.Position - monster.root.Position).Magnitude
 			if distance < bestDistance then
 				best, bestDistance = p, distance
@@ -1035,9 +1149,13 @@ local function computePath(monster: Monster)
 			then ` (chỉ có đường phải nhảy xuống cao hơn {m.MaxDropHeight} stud ở gần {lastBigDrop}: thang ở đó chưa đi được)`
 			else ""
 		warn(`[MonsterAI] {monster.model.Name} không tìm được đường tới {goal}{reason}`)
+		if monster.state ~= "Chase" then
+			monster.pathFails += 1
+		end
 		stop(monster)
 		return
 	end
+	monster.pathFails = 0
 	monster.waypoints = found:GetWaypoints()
 	monster.index = if #monster.waypoints > 1 then 2 else 1 -- waypoint 1 là chỗ đang đứng
 	monster.lastProgressPos = monster.root.Position
@@ -1095,7 +1213,7 @@ end
 -- Chỗ dịch chuyển khi kẹt: đi dọc đường đang đi từng STUCK_HOP_STEP stud, lấy chỗ GẦN NHẤT (ít nhất
 -- STUCK_HOP_MIN, tối đa StuckHopMax stud) có sàn dưới chân (groundedSpot) mà thân quái đứng lọt.
 -- Không có thì về waypoint đang nhắm như cũ, nếu waypoint đó cũng ở trên mặt đất.
-local function stuckHop(monster: Monster): (Vector3?, number)
+local function stuckHop(monster: Monster, avoid: Vector3?, avoidRadius: number): (Vector3?, number)
 	local waypoints = monster.waypoints
 	local size = monster.model:GetExtentsSize()
 	local width = math.max(math.min(size.X, size.Z), 1)
@@ -1117,7 +1235,8 @@ local function stuckHop(monster: Monster): (Vector3?, number)
 			end
 			if total >= STUCK_HOP_MIN then
 				local ground = groundedSpot(spot, here.Y - monster.humanoid.HipHeight - monster.root.Size.Y / 2)
-				if ground and bodyFits(monster, ground, body) then
+				if ground and bodyFits(monster, ground, body)
+					and (avoid == nil or (ground - avoid).Magnitude >= avoidRadius) then
 					return ground, i
 				end
 			end
@@ -1136,14 +1255,20 @@ local function onStuck(monster: Monster)
 	local waypoint = monster.waypoints[monster.index]
 	if monster.stuckCount > Config.Monster.StuckRetries and waypoint then
 		local here = monster.root.Position
-		local spot, index = stuckHop(monster)
+		-- Đang dí: không đặt quái sát người bị dí hơn ChaseHopMinPlayerDistance (dịch chuyển xong bắt ngay là bắt oan)
+		local prey = if monster.state == "Chase" and monster.target then rootOf(monster.target) else nil
+		local avoid = if prey then prey.Position else nil
+		local avoidRadius = tuning(monster, "ChaseHopMinPlayerDistance") or 0
+		local spot, index = stuckHop(monster, avoid, avoidRadius)
 		local target = spot
 			or groundedSpot(waypoint.Position, here.Y - monster.humanoid.HipHeight - monster.root.Size.Y / 2)
+		if target and avoid and spot == nil and (target - avoid).Magnitude < avoidRadius then
+			target = nil
+		end
 		if target == nil then
 			-- Không có chỗ nào trên mặt đất để đặt (mọi chỗ đều là mái, nóc vật, hoặc lơ lửng): không dịch chuyển,
-			-- tính lại đường; lần kẹt sau thử lại
+			-- tính lại đường. Không xóa stuckCount: kẹt mãi thì ChaseStuckGiveUp / RejoinStuckSeconds xử lý.
 			warn(`[MonsterAI] {monster.model.Name} kẹt ở {here}, không có chỗ trên mặt đất để dịch chuyển, tính lại đường`)
-			monster.stuckCount = 0
 			task.spawn(computePath, monster)
 			return
 		end
@@ -1380,6 +1505,16 @@ local function stepMovement(monster: Monster, dt: number)
 		monster.humanoid:Move(wanted)
 	end
 
+	-- Ngoài lúc dí: có đường mà RejoinStuckSeconds giây không nhích khỏi chỗ cũ REJOIN_MOVE stud thì dịch chuyển về tuyến
+	if monster.state ~= "Chase" then
+		if (pos - monster.moveAnchor).Magnitude >= REJOIN_MOVE then
+			monster.moveAnchor = pos
+			monster.moveStuckTime = 0
+		else
+			monster.moveStuckTime += dt
+		end
+	end
+
 	-- Phát hiện kẹt: đứng yên một chỗ, hoặc vẫn chạy nhưng không lại gần được điểm nhắm (đi vòng vòng)
 	if (pos - monster.lastProgressPos).Magnitude >= PROGRESS_DISTANCE then
 		monster.lastProgressPos = pos
@@ -1511,6 +1646,90 @@ local function drawSenses(monster: Monster, coneColor: Color3)
 	end
 end
 
+-- Kẹt không về được tuyến (RejoinFailLimit lần liền không tìm ra đường, hoặc có đường mà RejoinStuckSeconds giây
+-- không nhích khỏi chỗ cũ REJOIN_MOVE stud): dịch chuyển về điểm tuyến gần nhất mà không người chơi nào nhìn thấy
+-- và cách mọi người chơi ít nhất TeleportMinPlayerDistance. Chưa có điểm như vậy thì thử lại sau REJOIN_RETRY giây.
+local function rejoinIfStuck(monster: Monster)
+	if monster.state == "Chase" then
+		monster.pathFails = 0
+		monster.moveStuckTime = 0
+		return
+	end
+	if monster.pathFails < (tuning(monster, "RejoinFailLimit") or math.huge)
+		and monster.moveStuckTime < (tuning(monster, "RejoinStuckSeconds") or math.huge) then
+		return
+	end
+	local now = os.clock()
+	if now < monster.rejoinTryAt then
+		return
+	end
+	monster.rejoinTryAt = now + REJOIN_RETRY
+	local behavior = behaviors[monster.kind]
+	local points = if behavior and behavior.rejoinPoints then behavior.rejoinPoints(monster.model) else monster.route
+	if points == nil or #points == 0 then
+		monster.pathFails = 0
+		monster.moveStuckTime = 0
+		return -- không có tuyến để về
+	end
+	local minDistance = tuning(monster, "TeleportMinPlayerDistance") or 0
+	local exclude: { Instance } = {}
+	for model in monsters do
+		table.insert(exclude, model)
+	end
+	local eyes: { Vector3 } = {}
+	for _, p in Players:GetPlayers() do
+		local character = p.Character
+		local root = rootOf(p)
+		if character and root then
+			table.insert(exclude, character)
+			local head = character:FindFirstChild("Head")
+			table.insert(eyes, if head and head:IsA("BasePart") then head.Position else root.Position)
+		end
+	end
+	local here = monster.root.Position
+	local best: Vector3? = nil
+	local bestDistance = math.huge
+	for _, point in points do
+		local ground = groundBelow(point + Vector3.new(0, 2, 0))
+		local distance = (ground - here).Magnitude
+		if distance < bestDistance and not services.WorldService.IsSafe(ground) then
+			local body = ground + Vector3.new(0, 3, 0)
+			local hidden = true
+			for _, eye in eyes do
+				if (eye - body).Magnitude < minDistance or lineOfSight(eye, body, monster.model, exclude) then
+					hidden = false
+					break
+				end
+			end
+			if hidden then
+				best, bestDistance = ground, distance
+			end
+		end
+	end
+	if best == nil then
+		warn(`[MonsterAI] {monster.model.Name} kẹt không về được tuyến, chưa có điểm tuyến khuất mắt người chơi, {REJOIN_RETRY} giây nữa thử lại`)
+		return
+	end
+	local reason = if monster.pathFails >= (tuning(monster, "RejoinFailLimit") or math.huge)
+		then `{monster.pathFails} lần không tìm được đường`
+		else `{math.floor(monster.moveStuckTime)} giây không nhích được`
+	warn(`[MonsterAI] {monster.model.Name} kẹt ở {here} ({reason}): dịch chuyển về tuyến {best}`)
+	stop(monster)
+	monster.model:PivotTo(CFrame.new(best + Vector3.new(0, monster.humanoid.HipHeight + monster.root.Size.Y / 2, 0))
+		* monster.root.CFrame.Rotation)
+	monster.pathFails = 0
+	monster.moveStuckTime = 0
+	monster.moveAnchor = best
+	monster.lastProgressPos = best
+	monster.stuckCount = 0
+	monster.noisePos = nil
+	monster.searchUntil = 0
+	monster.rejoin = true
+	if monster.state ~= "Leave" then
+		setState(monster, "Patrol")
+	end
+end
+
 local function look(monster: Monster): Player?
 	local m = Config.Monster
 	local eye = monster.root.Position + Vector3.new(0, monster.eyeHeight, 0)
@@ -1541,6 +1760,7 @@ local function look(monster: Monster): Player?
 		local state = services.PlayerState.Get(p)
 		local exposed = (state == "Alive" or (state == "Hiding" and not services.HidingService.IsHidden(p)))
 			and os.clock() >= (ignoredUntil[p] or 0)
+			and os.clock() >= (monster.giveUpUntil[p] or 0) -- vừa bỏ dí người này vì kẹt (GiveUpIgnoreSeconds)
 		if character and root and exposed and not services.WorldService.IsSafe(root.Position) then
 			-- Cảm nhận gần 360° (GDD v1.0 5.1): người đi bộ/chạy trong vòng nghe thì quay về phía họ;
 			-- ở trong vòng chạm quá TouchSeconds (kể cả đứng yên sau lưng) thì bắt luôn, không cần nhìn
@@ -1560,7 +1780,8 @@ local function look(monster: Monster): Player?
 				local moving = Vector3.new(v.X, 0, v.Z).Magnitude > 1
 				local radius = hearRadiusFor(monster, moveMode) :: number
 				if moving and inHearRange(monster, root.Position - monster.root.Position, radius)
-					and (heard == nil or flat < (heard - monster.root.Position).Magnitude) then
+					and (heard == nil or flat < (heard - monster.root.Position).Magnitude)
+					and (m.HearThroughWalls or lineOfSight(eye, root.Position, character, exclude)) then
 					heard = root.Position
 				end
 			end
@@ -1762,6 +1983,14 @@ local function register(model: Model, kind: string): Monster?
 		slot = nil,
 		variant = nil,
 		touchTime = {},
+		giveUpUntil = {},
+		chaseAnchor = Vector3.zero,
+		chaseBest = math.huge,
+		chaseProgressAt = 0,
+		pathFails = 0,
+		moveAnchor = Vector3.zero,
+		moveStuckTime = 0,
+		rejoinTryAt = 0,
 	}
 	for _, path in { monster.path, monster.jumpPath } do
 		path.Blocked:Connect(function(blockedIndex: number)
@@ -2206,7 +2435,8 @@ local function worldBounds(inst: Instance): (Vector3?, Vector3?)
 	return lo, hi
 end
 
--- Config.Monster.ExtraBlockers: { Path = "Khu1.…" } (tên cuối trùng nhiều anh em thì chắn hết) hoặc { Center, Size }
+-- Config.Monster.ExtraBlockers: { Path = "Khu1.…" } (tên nào trên đường trùng nhiều anh em thì đi hết các nhánh,
+-- vd "Khu2.12_HoiTruong.Cot.ThanCot" chắn thân của mọi model Cot) hoặc { Center, Size }
 local function addExtraBlockers(root: Instance, folder: Instance): number
 	local margin = Config.Monster.ExtraBlockerMargin
 	local minSide = Config.Monster.ExtraBlockerMin
@@ -2218,15 +2448,20 @@ local function addExtraBlockers(root: Instance, folder: Instance): number
 			continue
 		end
 		local segments = string.split(spec.Path or "", ".")
-		local parent: Instance? = root
-		for i = 1, #segments - 1 do
-			parent = if parent then parent:FindFirstChild(segments[i]) else nil
+		local matches: { Instance } = { root }
+		for _, segment in segments do
+			local nextMatches: { Instance } = {}
+			for _, parent in matches do
+				for _, child in parent:GetChildren() do
+					if child.Name == segment then
+						table.insert(nextMatches, child)
+					end
+				end
+			end
+			matches = nextMatches
 		end
 		local found = 0
-		for _, inst in (if parent then parent:GetChildren() else {}) do
-			if inst.Name ~= segments[#segments] then
-				continue
-			end
+		for _, inst in matches do
 			local lo, hi = worldBounds(inst)
 			if lo and hi then
 				local size = hi - lo
@@ -2580,6 +2815,7 @@ function MonsterAI.Start()
 					continue
 				end
 				monster.seen = look(monster)
+				rejoinIfStuck(monster)
 				think(monster)
 			end
 			perf.senseTicks += 1

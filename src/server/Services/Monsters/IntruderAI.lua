@@ -941,8 +941,9 @@ local function routeRoam(it: Intruder, pos: Vector3): Vector3?
 		it.routeIndex = it.routeIndex % #route.points + 1
 		it.pauseUntil = 0
 		it.retries = 0
-	elseif (target - pos).Magnitude > ROUTE_REJOIN then
-		-- vừa dí xong (hoặc vừa đổi tuyến): về điểm tuyến gần nhất
+	elseif (target - pos).Magnitude > ROUTE_REJOIN and nearestRouteIndex(route, pos) ~= it.routeIndex then
+		-- vừa dí xong (hoặc vừa đổi tuyến): về điểm tuyến gần nhất. Đang nhắm sẵn điểm gần nhất mà vẫn chưa tới
+		-- thì xuống nhánh dưới đếm retries (trước đây xóa retries mỗi lần, đi không tới thì thử mãi một điểm)
 		it.routeIndex = nearestRouteIndex(route, pos)
 		it.pauseUntil = 0
 		it.retries = 0
@@ -1587,7 +1588,18 @@ function IntruderAI.Start()
 	end
 	CollectionService:GetInstanceAddedSignal(POINT_TAG):Connect(hidePoint)
 	-- Catalog nạp lần đầu khi cần (thả quái, nghe ồn, lệnh debug): WorldService phải dựng khu xong trước
-	services.MonsterAI.SetBehavior(KIND, { roam = roam, beforeDoor = beforeDoor, mayChase = mayChase, onCatch = onCatch })
+	services.MonsterAI.SetBehavior(KIND, {
+		roam = roam,
+		beforeDoor = beforeDoor,
+		mayChase = mayChase,
+		onCatch = onCatch,
+		-- kẹt không về được tuyến: MonsterAI dịch chuyển về điểm tuyến tòa đang ở
+		rejoinPoints = function(model: Model): { Vector3 }?
+			local it = intruders[model]
+			local route = it and it.route
+			return if route then route.points else nil
+		end,
+	})
 	task.spawn(trackQuiet)
 	services.NoiseService.Heard:Connect(onHeard)
 	services.DebugService.Register("intruder", intruderCommand)

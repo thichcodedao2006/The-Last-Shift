@@ -133,7 +133,7 @@ Config.Knockdown = {
 	DownedSeconds = 30,
 	SanityLossByNight = { 30, 35, 40 }, -- tổng sanity mất khi nằm bò, theo đêm 1/2/3
 	ReviveHoldSeconds = 3,
-	ImmuneSeconds = 5,
+	ImmuneSeconds = 3,            -- (5 → 3, Thành 02/12) bất tử bấy nhiêu giây sau khi đứng dậy
 }
 
 Config.Monster = {
@@ -163,11 +163,17 @@ Config.Monster = {
 	LookAheadDistance = 3,        -- nhắm điểm trên đường cách bấy nhiêu stud phía trước (lớn = rẽ mượt hơn nhưng cắt góc nhiều hơn)
 	ArriveDistance = 1,           -- cách đích bấy nhiêu stud là tới nơi
 	TurnSpeed = 540,              -- độ/giây: tốc độ xoay hướng đi tối đa
-	StuckSeconds = 1.5,           -- không nhích được 0,5 stud trong bấy nhiêu giây là kẹt
+	StuckSeconds = 1,             -- không nhích được 0,5 stud trong bấy nhiêu giây là kẹt
 	MaxDropHeight = 5,            -- đường có nhảy: không nhảy xuống chỗ thấp hơn bấy nhiêu stud (ban công)
-	StuckRetries = 2,             -- kẹt bấy nhiêu lần (mỗi lần tính lại đường) thì dịch chuyển qua chỗ kẹt
+	StuckRetries = 1,             -- kẹt bấy nhiêu lần (mỗi lần tính lại đường) thì dịch chuyển qua chỗ kẹt (1 → kẹt 2 giây là dịch chuyển)
 	StuckHopMax = 6,              -- dịch chuyển khi kẹt: tối đa bấy nhiêu stud dọc đường (lấy chỗ trống gần nhất)
 	StuckHopMaxRise = 4,          -- dịch chuyển khi kẹt: sàn chỗ đặt cao hơn chân quái tối đa bấy nhiêu stud (cầu thang được, mái nhà thì không)
+	ChaseHopMinPlayerDistance = 8, -- đang dí mà dịch chuyển khi kẹt: không đặt quái gần người bị dí hơn bấy nhiêu stud
+	ChaseStuckGiveUp = 10,        -- đang dí mà bấy nhiêu giây không nhích 5 stud, không lại gần người được thì bỏ dí, về tuyến
+	GiveUpIgnoreSeconds = 15,     -- bỏ dí vì kẹt xong: quái đó bỏ qua người vừa dí bấy nhiêu giây (không dí lại ngay)
+	RejoinFailLimit = 3,          -- ngoài lúc dí: bấy nhiêu lần liền không tìm được đường thì dịch chuyển về tuyến
+	RejoinStuckSeconds = 10,      -- ngoài lúc dí: có đường mà bấy nhiêu giây không nhích được 4 stud thì dịch chuyển về tuyến
+	TeleportMinPlayerDistance = 30, -- dịch chuyển về tuyến: điểm đặt khuất mắt mọi người chơi và cách họ ít nhất bấy nhiêu stud
 
 	-- Khối chắn riêng cho Pathfinding (MonsterAI, Workspace/MonsterPathBlockers): vật trong nhà hoặc dưới mái mà
 	-- luật chắn vật mỏng ngoài trời bỏ qua, chạy thử thấy quái kẹt. Path tính từ Workspace/CaTrucCuoi (tên cuối trùng
@@ -182,11 +188,14 @@ Config.Monster = {
 		{ Name = "BacDa_0712_Nam", Center = Vector3.new(-223.5, 5, -202.4), Size = Vector3.new(5, 6, 3.5),
 			Note = "hai bên bậc đá lên hành lang có mái 07–12: quái cắt góc vào mép sàn hành lang" },
 		{ Name = "BacDa_0712_Bac", Center = Vector3.new(-223.5, 5, -190.4), Size = Vector3.new(5, 6, 3.5) },
+		{ Path = "Khu2.12_HoiTruong.Cot.ThanCot",
+			Note = "8 cột hành lang hội trường 12 (rộng 1,7 stud): Guard Khu2 đi sát hàng cột, cạ cột kẹt rồi dịch chuyển qua từng cột" },
 	},
 
 	-- Mắt và tai (tạm, GDD chưa ghi số)
 	SightRange = 60,              -- stud, nhân với Detection.Multiplier
 	HearHeight = 10,              -- vòng nghe là elip dẹt: nửa chiều cao bấy nhiêu stud (tầng cách nhau ~8; > 8 thì nghe được tầng kề ở gần)
+	HearThroughWalls = true,      -- vòng nghe bước chân 360° nghe xuyên tường; false = có tường chắn thì không nghe (tiếng ồn task, cửa, chạy luôn xuyên tường)
 	SightAngle = 110,             -- độ, cả nón nhìn
 	SenseSeconds = 0.2,           -- nhịp kiểm tra nhìn
 	SeeThroughTransparency = 0.5, -- mắt quái nhìn xuyên part có Transparency từ mức này (kính CuaSo = 0.55)
@@ -240,6 +249,7 @@ Config.Guard = {
 	SpawnMinPlayerDistance = 120, -- xuất hiện cách mọi người chơi ít nhất bấy nhiêu stud…
 	SpawnMinSafeDistance = 60,    -- …và cách khu an toàn ít nhất bấy nhiêu stud
 	ReverseChance = 0.3,        -- tới cuối tuyến 30% đảo chiều
+	StayOutdoors = true,        -- chỉ vào nhà khi đang dí: nghe ồn / mất dấu trong tòa thì tới chỗ ngoài trời sát tường gần nhất (Thành 02/12)
 
 	LightSensitiveCount = 1,  -- mỗi đêm bấy nhiêu Guard nhạy sáng (D2.3)
 	LightSeconds = 1.5,       -- bị đèn pin chiếu thẳng mặt liên tục bấy nhiêu giây thì lao tới
@@ -265,6 +275,7 @@ Config.Intruder = {
 	QuietNearMonster = 20,     -- stud: quái ở gần hơn bấy nhiêu thì người đó không còn "lặng"
 	InRoomBias = 0.6,          -- trong tòa: 60% đi về phía phòng có người, 40% lảng vảng giữa các IntruderPoint
 	ChaseLeash = 10,           -- không dí ra ngoài tòa quá bấy nhiêu stud (trừ Alarm/Siren)
+	StayIndoors = true,        -- đang ở trong tòa mà nghe ồn ngoài tòa thì chỉ nghi ngờ (quay nhìn tại chỗ), không ra ngoài (Thành 02/12)
 	SightRange = 40,           -- ✻ (25 → 40, Thành 01/12) thấy người trong bấy nhiêu stud (trong tòa) thì dí
 	HearRadiusRun = 25,        -- người chạy (Thành 01/12)
 	HearRadius = 18,           -- người đi bộ; cảm nhận gần 360° như Guard (10 → 18, Thành 01/12)
