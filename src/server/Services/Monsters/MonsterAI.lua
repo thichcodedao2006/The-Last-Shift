@@ -75,6 +75,7 @@ local SAW_HIDE_SECONDS = 1 -- thấy người trong bấy nhiêu giây trước 
 -- vẽ đường xuyên qua cửa khóa; nhớ cửa này một lúc để không lặp lại phá cửa liên tục.
 local LOCKED_DOOR_MEMORY = 10
 local BREACH_REPATH_DELAY = 0.4 -- giây: phá cửa xong chờ bấy nhiêu rồi tính lại đường (cánh mở chắn đường cũ)
+local TWIN_DOOR_RANGE = 8 -- stud: cửa 2 cánh tách 2 Model cùng tên cùng cha, cách nhau trong bấy nhiêu thì phá cả hai
 local DEBUG_SPAWN_DISTANCE = 25 -- /debug monster spawn: đặt quái trước mặt người gõ bấy nhiêu stud
 local SUPPRESSED_FOLDER = "MonstersSuppressed" -- ServerStorage: chỗ cất quái lúc Suppressed
 local PERF_WINDOW = 5 -- giây: /debug monster perf tính trung bình trong khoảng này
@@ -1336,6 +1337,26 @@ chaseDirect = function(monster: Monster, goal: Vector3): boolean
 	return true
 end
 
+-- Cửa 2 cánh tách thành 2 Model cùng tên, cùng cha (vd CuaTren_2 hội trường 12, CuaChinh nhà ăn): cánh kia nếu
+-- đang đóng. Chỉ phá một cánh thì lối còn nửa cửa (~2,7 stud), quái cạ cánh đóng rồi kẹt.
+local function twinDoors(door: Instance): { Instance }
+	local list: { Instance } = {}
+	local parent = door.Parent
+	if parent == nil or not door:IsA("PVInstance") then
+		return list
+	end
+	local here = door:GetPivot().Position
+	for _, other in parent:GetChildren() do
+		if other ~= door and other.Name == door.Name and other:IsA("PVInstance")
+			and CollectionService:HasTag(other, "Door")
+			and (other:GetPivot().Position - here).Magnitude <= TWIN_DOOR_RANGE
+			and services.DoorService.IsClosed(other) then
+			table.insert(list, other)
+		end
+	end
+	return list
+end
+
 -- Cửa đóng ngay phía trước thì phá (DoorService.Breach chờ BreachSeconds rồi mở), đứng chờ tới khi xong.
 -- Cửa khóa: Breach trả false thì bỏ đích (xem LOCKED_DOOR_MEMORY).
 local function breachAhead(monster: Monster, direction: Vector3): boolean
@@ -1375,6 +1396,9 @@ local function breachAhead(monster: Monster, direction: Vector3): boolean
 		end
 		monster.model:SetAttribute("Breaching", true)
 		print(`[MonsterAI] {monster.model.Name} phá cửa {door.Name}`)
+		for _, twin in twinDoors(door) do
+			task.spawn(services.DoorService.Breach, twin) -- mở cùng lúc cánh kia của cửa 2 cánh
+		end
 		local ok = services.DoorService.Breach(door)
 		monster.breaching = false
 		monster.model:SetAttribute("Breaching", nil)
