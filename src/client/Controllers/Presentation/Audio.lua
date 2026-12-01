@@ -6,7 +6,8 @@
 --   - Quái (Model trong Workspace có Attribute Kind): tự gắn âm lặp lên HumanoidRootPart theo AIState,
 --     đổi âm khi AIState đổi, dọn khi quái rời Workspace (bị cất lúc Suppressed, bị xóa) hoặc
 --     HumanoidRootPart bị streaming gỡ.
---   - Mình vừa bị dí (Attribute ChasedBy từ "" sang mã quái): phát ChaseStinger 2D.
+--   - Mình vừa bị dí (Attribute ChasedBy từ "" sang mã quái): phát ChaseStinger 2D. File stinger tải sẵn lúc vào game
+--     để quái vừa phát hiện và bắt đầu dí là kêu ngay, không chờ tải file lần đầu.
 -- id chưa có Asset thì bỏ qua và cảnh báo một lần (xem Shared/Defs/AudioDefs).
 -- API:
 --   Audio.Play2D(id) → Handle?             âm không vị trí (UI, stinger)
@@ -376,6 +377,8 @@ local function onWorkspaceChildRemoved(child: Instance)
 	end
 end
 
+local playStinger: (string) -> () -- khai báo trước, gán ở phần stinger dựng sẵn
+
 -- Mình vừa bị dí (ChasedBy từ "" sang mã quái): phát stinger của loại quái đó
 local function watchChase()
 	local last = player:GetAttribute("ChasedBy")
@@ -389,9 +392,45 @@ local function watchChase()
 		local spec = AudioDefs.Monsters[now]
 		local stinger = spec and spec.ChaseStinger
 		if stinger then
-			Audio.Play2D(stinger)
+			playStinger(stinger)
 		end
 	end)
+end
+
+-- Stinger dựng sẵn (Thành 02/12): AudioPlayer tạo mới phải tải file (~0,5 giây) nên kêu trễ sau lúc quái phát
+-- hiện. Mỗi stinger giữ một AudioPlayer đã nối loa và đã tải xong; bị dí thì tua về 0 và phát ngay.
+local warmStingers: { [string]: AudioPlayer } = {}
+
+local function warmStinger(id: string)
+	if warmStingers[id] then
+		return
+	end
+	local def, asset = resolve(id)
+	if def == nil or asset == nil then
+		return
+	end
+	local entry = newEntry(def, asset, SoundService)
+	entry.player.Name = `Stinger_{id}`
+	connect(entry.player, getOutput())
+	warmStingers[id] = entry.player
+end
+
+local function preloadStingers()
+	for _, spec in AudioDefs.Monsters do
+		if spec.ChaseStinger then
+			warmStinger(spec.ChaseStinger)
+		end
+	end
+end
+
+playStinger = function(id: string)
+	local warm = warmStingers[id]
+	if warm and warm.Parent and warm.IsReady then
+		warm.TimePosition = 0
+		warm:Play()
+		return
+	end
+	Audio.Play2D(id) -- chưa tải xong: phát như cũ (trễ một chút)
 end
 
 -- Mã âm mà Monsters dùng phải có trong Sounds (gõ sai tên thì báo ngay lúc vào game)
@@ -433,6 +472,7 @@ function Audio.Start()
 	if output and output:IsA("AudioDeviceOutput") then
 		deviceOutput = output
 	end
+	preloadStingers()
 end
 
 return Audio

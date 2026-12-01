@@ -5,6 +5,9 @@
 --   cũ, viền tối mảnh + bóng đổ để đọc được cả ở chỗ sáng. Hợp với sổ giao ca kiểu giấy cũ.
 --   Đọc ReplicatedStorage.NightState: Clock (phút game 0–360), Alarm (Báo động → chữ đỏ, nhấp nháy).
 --   Dấu hai chấm nhấp nháy mỗi giây; giờ nhảy (task xong +18 phút) thì cả mặt số phóng to một nhịp.
+--   Mình đang gục (State = Downed, Thành 02/12): ngay dưới đồng hồ hiện đếm ngược tới lúc hết gục (DownedUntil,
+--   giờ server), chữ đỏ cùng font.
+local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local Util = require(script.Parent.Util)
@@ -36,6 +39,7 @@ local LOOK = {
 	PulseMinMinutes = 5, -- giờ nhảy từ 5 phút trở lên thì phóng to một nhịp
 	PulseScale = 1.12,
 	PulseSeconds = 0.35,
+	Downed = { Y = 54, Height = 44, TextSize = 38, Color = Color3.fromRGB(214, 40, 30) }, -- đếm ngược khi gục, dưới đồng hồ
 }
 
 type Part = { main: TextLabel, shadow: TextLabel }
@@ -46,6 +50,9 @@ local colon: Part
 local minutes: Part
 local nightState: Instance? = nil
 local lastClock: number? = nil
+local downed: Part
+local downedFrame: Frame
+local player = Players.LocalPlayer
 
 -- Một ô chữ: bóng đen lệch xuống dưới phải, chữ chính phía trên
 local function part(parent: Instance, name: string, x: number, width: number, align: Enum.TextXAlignment): Part
@@ -99,9 +106,33 @@ local function build(ctx: Util.Context)
 	colon = part(face, "Colon", half, look.ColonWidth, Enum.TextXAlignment.Center)
 	minutes = part(face, "Minutes", half + look.ColonWidth, half, Enum.TextXAlignment.Left)
 	setText(colon, ":")
+
+	-- Đếm ngược khi gục: một ô chữ rộng bằng đồng hồ, ngay dưới
+	local d = look.Downed
+	downedFrame = plainFrame("Downed", Vector2.new(look.Size.X, d.Height), Vector2.new(0, d.Y), clock)
+	downedFrame.Visible = false
+	downed = part(downedFrame, "DownedTimer", 0, look.Size.X, Enum.TextXAlignment.Center)
+	for _, t in { downed.main, downed.shadow } do
+		t.TextSize = d.TextSize
+		t.Size = UDim2.fromOffset(look.Size.X, d.Height)
+	end
+	downed.main.TextColor3 = d.Color
+end
+
+local function renderDowned()
+	local isDowned = player:GetAttribute("State") == "Downed"
+	local untilTime = player:GetAttribute("DownedUntil")
+	if not isDowned or type(untilTime) ~= "number" then
+		downedFrame.Visible = false
+		return
+	end
+	local left = math.max(0, math.ceil(untilTime - workspace:GetServerTimeNow()))
+	downedFrame.Visible = true
+	setText(downed, string.format("%02d:%02d", left // 60, left % 60))
 end
 
 local function render(now: number)
+	renderDowned()
 	local state = nightState
 	if state == nil then
 		return

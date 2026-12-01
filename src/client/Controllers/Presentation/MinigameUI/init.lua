@@ -9,6 +9,7 @@
 --   Pull   · Kéo cần MG5 (kéo cầu dao tắt đèn pha); mở khi server giao mini game MG5, bản chơi thử: lệnh chat /keo
 --   Gauge  · Giữ kim MG6 (nạp bình chữa cháy); mở khi server giao mini game MG6, bản chơi thử: lệnh chat /kim
 --   Shelf  · Xếp MG7 (xếp hồ sơ lên kệ); mở khi server giao mini game MG7, bản chơi thử: lệnh chat /xep
+--   Lockpick · Bẻ khoá MG8 (mở cửa bị khoá sẵn); bản chơi thử: lệnh chat /bekhoa
 -- Mỗi mini game có LOOK riêng ở đầu file và các hàm Build(ctx), Start(ctx)?, Render(dt, now), giống các phần của HUD.
 -- Rojo dựng thư mục có init.lua thành một ModuleScript tên MinigameUI; các file khác là con của nó nên Main
 -- chỉ nạp MinigameUI làm controller. Hàm và kiểu chung lấy từ HUD/Util qua MinigameUI/Util.
@@ -31,6 +32,7 @@ local GAMES: { Game } = {
 	require(script.Pull) :: any,
 	require(script.Gauge) :: any,
 	require(script.Shelf) :: any,
+	require(script.Lockpick) :: any,
 }
 
 local DISPLAY_ORDER = 5 -- nằm trên HUD (HUD để mặc định 0)

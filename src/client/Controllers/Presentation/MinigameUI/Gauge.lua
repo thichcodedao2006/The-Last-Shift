@@ -1,6 +1,6 @@
 --!strict
 -- Controllers/Presentation/MinigameUI/Gauge (cụm K7 Trình bày, phía client)
--- Mini game Giữ kim (MG6) · Nạp áp bình chữa cháy mới (bước "Thay bình chữa cháy" của task Đóng khối nhà).
+-- Mini game Giữ kim (MG6) · Nạp áp bình chữa cháy mới (bước "Thay bình chữa cháy" của task Dọn dẹp dãy nhà).
 --   Panel căng giữa màn hình: dải "Đang làm" + [Q] Thoát → bình chữa cháy có cò bóp (trái) và đồng hồ áp suất
 --   lớn (phải) → hàng dưới: biểu tượng giữ + "Giữ kim trong vùng xanh", thanh tiến độ, số giây.
 --   Luật: giữ chuột trái (hoặc Space) thì van mở, áp tăng, cò bị ấn xuống; thả ra thì áp tụt. Kim còn bị khí giật
@@ -200,7 +200,7 @@ end
 -- Tìm node đang tương tác và dòng task của nó để biết tên toà và số bình đã thay
 local function readTask(id: string)
 	countDone, countMax = 0, 0
-	local title, where = "Đóng khối nhà", ""
+	local title, where = "Dọn dẹp dãy nhà", ""
 	local node: Instance? = nil
 	for _, inst in CollectionService:GetTagged("Interactable") do
 		if inst:GetAttribute("InteractId") == id then
@@ -282,7 +282,7 @@ local function openGame(id: string, isDemo: boolean)
 	gustAt = 0
 	if isDemo then
 		countDone, countMax = demoCount, 2
-		setDoing("Đóng khối nhà", string.format("Dãy nhà 01 — bình %d/2", demoCount + 1))
+		setDoing("Dọn dẹp dãy nhà", string.format("Dãy nhà 01 — bình %d/2", demoCount + 1))
 	else
 		readTask(id)
 	end

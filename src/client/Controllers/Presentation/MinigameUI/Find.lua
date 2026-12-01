@@ -56,9 +56,9 @@ local LOOK = {
 	HintImage = "rbxassetid://130231721641474", -- timdung_hint_drag 80×80 trắng
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	ScreenPoint = Vector2.new(0.5, 0.5),
-	Offset = Vector2.new(0, 0),
+	Offset = Vector2.new(0, -40), -- nhích lên để mép dưới không đè tên vật phẩm trên hàng ô
 	MinScale = 0.5,
-	Scale = 1.6, -- căng giữa màn hình, phóng to để đọc được biển số
+	Scale = 2.15, -- (1.6 → 2.15, Thành 02/12) màn 1920×1080 panel cao ~2/3 màn hình, đọc rõ biển số
 	Size = Vector2.new(520, 344),
 	Hand = { X = 14, Y = 44, Gap = 86 }, -- cột chìa đang cầm, mỗi chìa một khung 100×80
 	Cabinet = { X = 128, Y = 44, W = 380, H = 260 },
@@ -97,7 +97,9 @@ type Round = { keys: { KeyData }, hooks: { HookData } }
 type HookView = { button: TextButton, label: ImageLabel, labelBase: UDim2, stroke: UIStroke, hung: Frame }
 
 local root: Frame
-local scale: UIScale
+local scale: UIScale -- scale thật của panel = fitScale × pop
+local fitScale: UIScale -- hệ số theo màn hình (ctx.addScaled ghi vào), không gắn vào đâu, chỉ giữ số
+local pop = 1 -- hiệu ứng bật lên lúc mở: 0,96 → 1
 local toast: TextLabel
 local cardStroke: UIStroke
 local doing: TextLabel
@@ -436,7 +438,8 @@ local function openGame(id: string, isDemo: boolean)
 	round = r
 	renderRound()
 	root.Visible = true
-	scale.Scale = 0.96
+	pop = 0.96
+	scale.Scale = fitScale.Scale * pop
 	cabinet.Modal = true -- góc nhìn thứ nhất khoá chuột; Modal thả chuột ra để kéo chìa
 end
 
@@ -579,7 +582,10 @@ local function build(ctx: Util.Context)
 	root.Visible = false
 	scale = Instance.new("UIScale")
 	scale.Parent = root
-	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale })
+	-- Trước đây addScaled ghi thẳng vào `scale` rồi hiệu ứng bật lên kéo scale về 1 mỗi frame, nên Scale bị bỏ qua
+	-- (panel luôn 520×344 px). Giờ addScaled ghi vào fitScale, scale = fitScale × pop.
+	fitScale = Instance.new("UIScale")
+	ctx.addScaled({ frame = root, scale = fitScale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale })
 
 	local panel = image("Panel", look.PanelImage, root, look.Size)
 	panel.ScaleType = Enum.ScaleType.Slice
@@ -761,7 +767,8 @@ local function render(dt: number, now: number)
 	if not open then
 		return
 	end
-	scale.Scale = Util.approach(scale.Scale, 1, 14, dt)
+	pop = Util.approach(pop, 1, 14, dt)
+	scale.Scale = fitScale.Scale * pop
 
 	local h = humanoid
 	if h and h.MoveDirection.Magnitude > 0.1 and not finishing then
@@ -793,12 +800,14 @@ local function trackHumanoid(character: Model?)
 	humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 end
 
+-- Toạ độ con trỏ cùng hệ với AbsolutePosition (gốc ở dưới thanh trên cùng, như Mouse.X/Y). GetMouseLocation
+-- tính từ mép trên màn hình nên phải trừ GuiInset; trước đây cộng ngược lại nên chìa đang kéo và chỗ thả lệch
+-- xuống dưới con trỏ đúng bằng chiều cao thanh trên (58 px).
 local function screenPosition(input: InputObject): Vector2
 	if input.UserInputType == Enum.UserInputType.Touch then
-		local inset = GuiService:GetGuiInset()
-		return Vector2.new(input.Position.X, input.Position.Y) + inset
+		return Vector2.new(input.Position.X, input.Position.Y)
 	end
-	return UserInputService:GetMouseLocation()
+	return UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
 end
 
 local function onMinigameChanged()

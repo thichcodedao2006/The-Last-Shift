@@ -50,6 +50,7 @@ local LOOK = {
 	FlashSeconds = 0.4,
 	LossFlash = Color3.fromRGB(255, 255, 255),
 	GainFlash = Color3.fromRGB(170, 255, 190),
+	LossPop = { Seconds = 0.35, Scale = 1.4 }, -- (Thành 02/12) bị trừ sanity: số to lên rồi nhỏ lại; Scale = 1 là tắt
 }
 
 -- Sanity
@@ -67,6 +68,7 @@ local currentWave = ""
 local lastSanity: number? = nil
 local flashColor = Color3.new(1, 1, 1)
 local flashUntil = 0
+local popUntil = 0 -- bị trừ sanity: số đang phồng tới mốc này
 
 -- Số sanity: bóng đen lệch xuống dưới phải, chữ chính phía trên (font máy đánh chữ cũ, giống đồng hồ)
 local function numberLabel(parent: Instance, isShadow: boolean): TextLabel
@@ -202,6 +204,7 @@ local function render(dt: number, now: number)
 		flashUntil = now + look.FlashSeconds
 		if sanity < lastSanity then
 			wavePhase = (wavePhase + 0.5) % 1 -- sóng giật một cái
+			popUntil = now + look.LossPop.Seconds
 		end
 	end
 	lastSanity = sanity
@@ -239,6 +242,11 @@ local function render(dt: number, now: number)
 	numberText.Text = text
 	numberShadow.Text = text
 	numberText.TextColor3 = numberColor
+	-- Bị trừ: số to lên rồi nhỏ lại (nửa vòng sin trong LossPop.Seconds)
+	local popLeft = math.clamp((popUntil - now) / look.LossPop.Seconds, 0, 1)
+	local popSize = math.floor(look.Number.Size * (1 + (look.LossPop.Scale - 1) * math.sin(math.pi * popLeft)) + 0.5)
+	numberText.TextSize = popSize
+	numberShadow.TextSize = popSize
 	numberText.TextTransparency = if downed then look.DownedTransparency else 0
 	numberShadow.TextTransparency = if downed then 1 else look.ShadowTransparency
 

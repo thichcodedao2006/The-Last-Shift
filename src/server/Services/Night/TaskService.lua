@@ -263,7 +263,7 @@ local function stepLabel(run: TaskRun, step: StepRun): (string, string, string)
 	for _, node in step.nodes do
 		local own = node:GetAttribute("Nhom") ~= "*"
 		local action = node:GetAttribute("ActionText")
-		if own and text == nil and typeof(action) == "string" and action ~= "" then
+		if own and text == nil and not step.def.Lockpick and typeof(action) == "string" and action ~= "" then
 			text = action
 		end
 		local code = node:GetAttribute("Building")
@@ -504,6 +504,9 @@ end
 
 -- Loại mini game: Kieu trên node, không có thì Minigame của bước. Kieu khác MG… (Hold, CanhNhip) thì trả về nil
 local function minigameKind(node: Instance, stepDef: StepDef): string?
+	if stepDef.Lockpick and stepDef.Minigame then
+		return stepDef.Minigame -- bẻ khoá: node cũ còn Kieu = Hold của bước "đóng và khoá cửa"
+	end
 	local kind = node:GetAttribute("Kieu")
 	local value = if typeof(kind) == "string" then kind else stepDef.Minigame
 	return if value and string.sub(value, 1, 2) == "MG" then value else nil
@@ -931,11 +934,14 @@ function TaskService.Start()
 			return ref.seconds
 		end,
 		Text = function(node: Instance): string
+			local ref = nodeRefs[node]
+			if ref and ref.run.steps[ref.step].def.Lockpick then
+				return ref.run.steps[ref.step].def.Text -- ActionText cũ trên node là "Đóng và khoá cửa"
+			end
 			local text = node:GetAttribute("ActionText")
 			if typeof(text) == "string" and text ~= "" then
 				return text
 			end
-			local ref = nodeRefs[node]
 			return if ref then ref.run.steps[ref.step].def.Text else ""
 		end,
 		CanUse = canUse,
