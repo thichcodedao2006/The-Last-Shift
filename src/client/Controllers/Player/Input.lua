@@ -40,7 +40,7 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	MinigameHit = { Enum.KeyCode.Space }, -- bấm trong mini game (Canh nhịp); HUD tắt nhảy khi đang chơi
 	MinigameExit = { Enum.KeyCode.Q }, -- thoát mini game, giữ tiến độ
 	CursorToggle = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl }, -- bấm Ctrl để thả / khoá chuột
-	Map = { Enum.KeyCode.M, Enum.KeyCode.LeftControl }, -- bấm M hoặc Ctrl trái mở / gập sơ đồ (Presentation/Minimap); Ctrl trái thêm 02/12
+	Map = { Enum.KeyCode.M, Enum.KeyCode.Tab }, -- bấm M hoặc Tab mở / gập sơ đồ (Presentation/Minimap); Ctrl trái → Tab 02/12
 }
 
 -- Phím khi sổ tay nhiệm vụ đang mở (Presentation/Notebook, sổ một trang nên Q/E chỉ bị chặn). Context này ưu tiên cao hơn và Sink, nên Q/E/J không tới
@@ -118,6 +118,7 @@ end
 
 function Input.Start()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false) -- tắt bảng người chơi của Roblox (Tab dùng mở sơ đồ)
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	context.Parent = playerGui
 	notebookContext.Parent = playerGui
