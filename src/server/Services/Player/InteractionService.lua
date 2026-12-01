@@ -36,6 +36,7 @@ export type Spec = {
 	DoneSound: boolean?,
 	Compact: boolean?,
 	Tap: ((target: Instance) -> boolean)?, -- true: bấm E một lần mở mini game, client không vẽ vòng giữ
+	OnProgress: ((p: Player, target: Instance, part: number) -> ())?, -- mini game báo xong một phần (MG4: chìa thứ n)
 }
 
 type Target = { instance: Instance, tag: string }
@@ -204,7 +205,7 @@ local function addTarget(tag: string, instance: Instance)
 	instance:SetAttribute("InteractRange", rangeOf(spec))
 	instance:SetAttribute("InteractSight", spec.RequireSight ~= false)
 	instance:SetAttribute("InteractStates", table.concat(spec.States or { "Alive" }, ",")) -- client ẩn "E" khi State không hợp
-	instance:SetAttribute("InteractDoneSound", spec.DoneSound ~= false)
+	instance:SetAttribute("InteractDoneSound", spec.DoneSound == true) -- "ting" lúc giữ E xong: chỉ loại nào Register với DoneSound = true
 	instance:SetAttribute("InteractCompact", spec.Compact == true)
 	instance:SetAttribute("InteractTap", spec.Tap ~= nil and spec.Tap(instance))
 	CollectionService:AddTag(instance, INTERACTABLE_TAG)
@@ -293,6 +294,12 @@ function InteractionService.Start()
 			complete(p, hold)
 		elseif result == "Fail" then
 			cancel(p, "failed")
+		elseif string.sub(result, 1, 9) == "Progress:" then
+			local part = tonumber(string.sub(result, 10))
+			local onProgress = hold.spec.OnProgress
+			if onProgress and part then
+				task.spawn(onProgress, p, hold.target.instance, part)
+			end
 		end
 	end)
 

@@ -54,14 +54,26 @@ local Sounds: { [string]: Sound } = {
 	Vat_LuaLo = { Asset = "rbxassetid://77097682387615", Volume = 0.7, Looping = true, MinDistance = 3, MaxDistance = 25 },
 	Vat_DienRe = { Asset = "rbxassetid://109031963015631", Volume = 0.5, Looping = true, MinDistance = 2, MaxDistance = 15 },
 	Vat_TiviNhieu = { Asset = "rbxassetid://89933708070291", Volume = 0.6, Looping = true, MinDistance = 3, MaxDistance = 30 },
+	Vat_TuLoaDien = { Asset = "rbxassetid://85729788527520", Volume = 0.7, Looping = true, MinDistance = 3, MaxDistance = 30 }, -- tủ loa Hội trường (HopCauChi), im khi tắt tủ loa xong
+	Vat_NuocNho = { Asset = "rbxassetid://107134834778262", Volume = 0.6, Looping = true, MinDistance = 2, MaxDistance = 20 }, -- vòi rỉ của task Khoá vòi (3D tại vòi)
+	
 
 	-- Ưu tiên 2: một lần khi tương tác
-	Mot_CuaKeo = { Asset = "rbxassetid://84375407770645", Volume = 0.8, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 5, MaxDistance = 40 },
-	Mot_CuaSat = { Asset = "rbxassetid://92029466174014", Volume = 0.9, MinDistance = 5, MaxDistance = 50 },
+	Mot_CuaKeo = { Asset = "rbxassetid://99299851060798", Volume = 1, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 5, MaxDistance = 40 },
+	Mot_CuaSat = { Asset = "rbxassetid://92403687663100", Volume = 2, MinDistance = 5, MaxDistance = 50 },
 	Mot_CauDao = { Asset = "rbxassetid://138864028623497", Volume = 0.9, MinDistance = 3, MaxDistance = 30 },
 	Mot_TiaLua = { Asset = "rbxassetid://90508955104118", Volume = 0.9, MinDistance = 3, MaxDistance = 35 },
 	Mot_GiuE_Xong = { Asset = "rbxassetid://75491188043898", Volume = 0.7, Group = "UI" }, -- 2D
 	Mot_ThiTham = { Asset = "rbxassetid://132321938133219", Volume = 0.8, MinDistance = 3, MaxDistance = 25 },
+	Mot_MoKhoa = { Asset = "rbxassetid://111814498531587", Volume = 1, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 4, MaxDistance = 30 }, -- vặn chìa mở cửa khoá (3D tại cửa)
+	Mot_RutChia = { Asset = "rbxassetid://115549157998863", Volume = 0.9, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 3, MaxDistance = 20 }, -- rút chìa khỏi xe (3D tại xe)
+	Mot_LayChia = { Asset = "rbxassetid://110345145460929", Volume = 1, PitchMin = 0.95, PitchMax = 1.08, MinDistance = 2, MaxDistance = 15 }, -- lấy chìa: mini game tủ chìa (2D), bảng tin, tủ chìa (3D)
+	-- Đèn pin, chỗ trốn (Controllers/Presentation/PlayerAudio): mỗi loại một file dùng cho cả hai chiều
+	Mot_DenPin = { Asset = "rbxassetid://80868935794739", Volume = 0.8, PitchMin = 0.97, PitchMax = 1.03, MinDistance = 2, MaxDistance = 15 }, -- bật và tắt đèn pin
+	Mot_TuTron = { Asset = "rbxassetid://73994723508931", Volume = 1.5, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 4, MaxDistance = 30 }, -- vào và ra tủ sắt
+	Mot_KhoaCua = { Asset = "rbxassetid://122882313060575", Volume = 1, MinDistance = 4, MaxDistance = 30 }, -- giữ E khoá cửa chính Hội trường, thả tay thì ngắt
+	Mot_VanVoi = { Asset = "rbxassetid://76929429436928", Volume = 0.8, Looping = true }, -- 2D, lặp khi đang xoay tay van (mini game Vặn)
+
 
 	-- Ưu tiên 3: bước chân (3D, một lần mỗi bước)
 	Buoc_Gach = { Asset = "rbxassetid://74248045236792", Volume = 0.5, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 3, MaxDistance = 30 },
@@ -108,6 +120,39 @@ local Doors: { [string]: string } = {
 	Keo = "Mot_CuaSat",
 }
 
+-- Âm phát ngay khi bắt đầu giữ E (Controllers/Presentation/PlayerAudio), 3D tại vật, ai ở gần cũng nghe.
+-- Thứ tự: Attribute AmBatDau trên node ("" = im)
+--   → node có KeyId: vật không phải cửa thì LayChia; vật là cửa đang khoá cùng KeyId thì MoKhoa
+--   → theo Nhom.
+-- MinigameOpen: 2D cho chính mình khi server mở mini game.
+local InteractStart: { MoKhoa: string, LayChia: string, MinigameOpen: string, ByNhom: { [string]: string } } = {
+	MoKhoa = "Mot_MoKhoa",
+	LayChia = "Mot_LayChia",
+	MinigameOpen = "Mot_GiuE_Xong",
+	ByNhom = {
+		ThuChiaXe_44 = "Mot_RutChia",
+	},
+}
+
+-- Đèn pin: theo Attribute FlashlightOn của từng người chơi; 3D tại đầu nhân vật.
+-- Bật và tắt đang dùng chung một âm; muốn tách thì thêm id mới vào Sounds rồi đổi Off.
+local Flashlight: { On: string, Off: string } = {
+	On = "Mot_DenPin",
+	Off = "Mot_DenPin",
+}
+
+-- Chỗ trốn theo Attribute Kind của Model tag HidingSpot (Locker | Bed | Toilet); 3D tại chỗ trốn.
+-- Vào và ra đang dùng chung một âm. Loại nào không có trong bảng thì im.
+-- Ghi đè riêng một chỗ: Attribute AmVao / AmRa trên Model ("" = im).
+local Hiding: { Enter: { [string]: string }, Exit: { [string]: string } } = {
+	Enter = {
+		Locker = "Mot_TuTron",
+	},
+	Exit = {
+		Locker = "Mot_TuTron",
+	},
+}
+
 -- Âm nền 2D: Indoor khi camera trong khối tag Building, Outdoor khi ở ngoài, Always phát suốt
 local Ambience: { [string]: { string } } = {
 	Indoor = { "Nen_PhongTrong" },
@@ -150,6 +195,10 @@ return DeepFreeze({
 	GroupVolumes = GroupVolumes,
 	Objects = Objects,
 	Doors = Doors,
+	InteractStart = InteractStart,
+	Flashlight = Flashlight,
+	Hiding = Hiding,
 	Ambience = Ambience,
 	Footsteps = Footsteps,
+
 })

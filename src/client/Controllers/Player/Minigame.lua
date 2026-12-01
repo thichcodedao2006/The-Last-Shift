@@ -49,6 +49,11 @@ function Minigame.Report(id: string, result: "Done" | "Fail")
 	Net.Fire("MinigameResult", id, result)
 end
 
+-- Giao diện báo xong một phần (MG4: treo xong chìa thứ n) để thế giới hiện ngay; không làm xong bước
+function Minigame.Progress(id: string, part: number)
+	Net.Fire("MinigameResult", id, "Progress:" .. tostring(part))
+end
+
 function Minigame.Start()
 	player:GetAttributeChangedSignal("InteractMinigame"):Connect(onChanged)
 end

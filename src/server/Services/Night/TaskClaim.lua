@@ -32,9 +32,26 @@ local HOLD_SECONDS = 0.5 -- tạm: giữ E bấy nhiêu giây để mở bảng
 local BOARD_RANGE = 10 -- tạm: bảng to, đứng xa hơn tầm mặc định
 local CLAIM_RANGE = 16 -- chọn việc khi UI đang mở: cho xê dịch một chút so với lúc mở bảng
 
+
 local Services: { [string]: any } = {}
 local claims: { [string]: Player } = {} -- mã task → người đang cầm (việc chưa xong)
 local boardOpenUntil: { [Player]: number } = {} -- /debug viec bang: cho chọn việc dù đứng xa bảng
+
+-- Bảng chỉ mở khi đã vào ca: Phase = "Night" và hết đếm ngược đầu ca (StartAt = nil).
+-- Lúc chờ người, đếm ngược, hay từ 6h trở đi thì bảng tắt: không hiện "E", server không nhận việc.
+local function boardsOpen(): boolean
+	local nightState = ReplicatedStorage:FindFirstChild("NightState")
+	return nightState ~= nil
+		and nightState:GetAttribute("Phase") == "Night"
+		and nightState:GetAttribute("StartAt") == nil
+end
+
+local function refreshBoards()
+	local open = boardsOpen()
+	for _, board in CollectionService:GetTagged(BOARD_TAG) do
+		Services.InteractionService.SetEnabled(board, open)
+	end
+end
 
 local function tasksFolder(): Instance?
 	local nightState = ReplicatedStorage:FindFirstChild("NightState")
@@ -207,6 +224,11 @@ function TaskClaim.Start()
 		boardOpenUntil[p] = nil
 	end)
 
+	refreshBoards() -- vào game là tắt bảng ngay (NightState chưa có cũng tính là chưa vào ca)
+	CollectionService:GetInstanceAddedSignal(BOARD_TAG):Connect(function(board)
+		Services.InteractionService.SetEnabled(board, boardsOpen())
+	end)
+
 	Services.InteractionService.Register(BOARD_TAG, {
 		HoldSeconds = HOLD_SECONDS,
 		MaxDistance = BOARD_RANGE,
@@ -217,6 +239,9 @@ function TaskClaim.Start()
 	})
 
 	Net.OnServer("ClaimTask", function(p: Player, id: string)
+		if not boardsOpen() and (boardOpenUntil[p] or 0) <= os.clock() then
+			return -- chưa vào ca (lệnh /debug viec bang vẫn dùng được để test)
+		end
 		if not nearBoard(p) then
 			return -- đứng xa bảng: bỏ qua
 		end
@@ -230,6 +255,9 @@ function TaskClaim.Start()
 
 	task.spawn(function()
 		local nightState = ReplicatedStorage:WaitForChild("NightState")
+		refreshBoards()
+		nightState:GetAttributeChangedSignal("Phase"):Connect(refreshBoards)
+		nightState:GetAttributeChangedSignal("StartAt"):Connect(refreshBoards)
 		local folder = nightState:FindFirstChild("Tasks")
 		if folder then
 			watchTasks(folder)
