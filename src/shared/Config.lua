@@ -138,8 +138,8 @@ Config.Knockdown = {
 
 Config.Monster = {
 	PatrolSpeed = 16,
-	ChaseSpeed = 23,
-	ChaseRampSeconds = 4,         -- tăng tốc 16 → 23 trong 4 giây
+	ChaseSpeed = 25,              -- 23 → 25 (Thành 01/12)
+	ChaseRampSeconds = 4,         -- tăng tốc ChaseStartSpeed → 25 trong 4 giây
 	StartAcceleration = 16, 	  -- đứng yên thì tăng từ 0 -> 16 trong 1s
 	LoseTrackSeconds = 8,
 	CooldownSeconds = 30,         -- yên 30 giây sau mỗi lần bắt hoặc mất dấu
@@ -186,6 +186,7 @@ Config.Monster = {
 
 	-- Mắt và tai (tạm, GDD chưa ghi số)
 	SightRange = 60,              -- stud, nhân với Detection.Multiplier
+	HearHeight = 10,              -- vòng nghe là elip dẹt: nửa chiều cao bấy nhiêu stud (tầng cách nhau ~8; > 8 thì nghe được tầng kề ở gần)
 	SightAngle = 110,             -- độ, cả nón nhìn
 	SenseSeconds = 0.2,           -- nhịp kiểm tra nhìn
 	SeeThroughTransparency = 0.5, -- mắt quái nhìn xuyên part có Transparency từ mức này (kính CuaSo = 0.55)
@@ -212,20 +213,21 @@ Config.Monster = {
 -- cho riêng Guard (MonsterAI đọc qua tuning). Bảng { đêm 1, đêm 2, đêm 3 } thì lấy theo đêm.
 -- Số theo GDD v1.0 mục 5.1, 5.4, 6.1, 6.2; dấu ✻ là số đề xuất, chỉnh sau playtest.
 Config.Guard = {
-	PatrolSpeed = 8,            -- tuần tra 8 stud/giây (chậm hơn người đi bộ 12)
+	PatrolSpeed = 12,           -- tuần tra 12 stud/giây, bằng người đi bộ (GDD 8; Thành 01/12)
 	AgentRadius = 1,            -- dí: bán kính 1 để còn lọt cửa (GDD v1.0 6.2)
 	PatrolAgentRadius = 2,      -- đi tuần: bán kính 2 để không cọ tường, kẹt góc
 	AgentHeight = 7,            -- Guard đã phóng to 20% (cao ~6,6)
-	ChaseStartSpeed = 16,       -- dí: tăng nhanh lên 16 rồi 16 → 23 trong ChaseRampSeconds (4 giây)
-	SightRange = 50,            -- nón nhìn xa 50 stud
-	SightAngle = 100,           -- độ, cả nón nhìn
+	ChaseStartSpeed = 18,       -- dí: tăng nhanh lên 18 rồi 18 → 25 trong ChaseRampSeconds (4 giây) (GDD 16 → 23; Thành 01/12)
+	SightRange = 80,            -- nón nhìn xa 80 stud (GDD 50; Thành 01/12)
+	SightAngle = 75,            -- độ, cả nón nhìn (GDD 100; Thành 01/12)
 	InstantRange = 20,          -- trong nón mà gần hơn bấy nhiêu stud thì dí ngay
-	NoticeSeconds = 1.5,        -- xa hơn InstantRange: phải thấy liên tục bấy nhiêu giây mới dí
+	NoticeSeconds = 1,          -- xa hơn InstantRange: phải thấy liên tục bấy nhiêu giây mới dí (GDD 1,5; Thành 01/12)
 	LitNoticeFactor = 0.5,      -- người đứng trong vùng sáng: ×0,5
 	SlowNoticeFactor = 2,       -- người đang đi chậm (C): ×2
 	SoloNoticeMultiplier = 1.2, -- chơi một mình: ×1,2
-	HearRadius = 10,            -- ✻ vòng nghe 360°: người đi bộ/chạy trong bấy nhiêu stud thì quay về phía họ
-	HearRadiusSlow = 5,         -- ✻ người đi chậm: vòng nghe nhỏ lại
+	HearRadiusRun = 50,         -- ✻ (Thành 01/12) vòng nghe 360°: người đang chạy trong bấy nhiêu stud thì quay về phía họ
+	HearRadius = 30,            -- ✻ (10 → 30, Thành 01/12) vòng nghe 360°: người đi bộ
+	HearRadiusSlow = 10,        -- ✻ (5 → 10) người đi chậm: vòng nghe nhỏ lại
 	TouchRadius = 4,            -- ✻ vòng chạm 360°: ở trong vòng…
 	TouchSeconds = 0.5,         -- ✻ …quá bấy nhiêu giây (kể cả đứng yên sau lưng) thì bị bắt luôn
 	DetectionCap = 2,           -- trần Detection.Multiplier cho Guard
@@ -263,12 +265,13 @@ Config.Intruder = {
 	QuietNearMonster = 20,     -- stud: quái ở gần hơn bấy nhiêu thì người đó không còn "lặng"
 	InRoomBias = 0.6,          -- trong tòa: 60% đi về phía phòng có người, 40% lảng vảng giữa các IntruderPoint
 	ChaseLeash = 10,           -- không dí ra ngoài tòa quá bấy nhiêu stud (trừ Alarm/Siren)
-	SightRange = 25,           -- ✻ thấy người trong bấy nhiêu stud (trong tòa) thì dí
-	HearRadius = 10,           -- cảm nhận gần 360° như Guard
-	HearRadiusSlow = 5,
+	SightRange = 40,           -- ✻ (25 → 40, Thành 01/12) thấy người trong bấy nhiêu stud (trong tòa) thì dí
+	HearRadiusRun = 25,        -- người chạy (Thành 01/12)
+	HearRadius = 18,           -- người đi bộ; cảm nhận gần 360° như Guard (10 → 18, Thành 01/12)
+	HearRadiusSlow = 10,       -- 5 → 10
 	TouchRadius = 4,
 	TouchSeconds = 0.5,
-	ChaseStartSpeed = 16,      -- dí 16 → 23 stud/giây
+	ChaseStartSpeed = 18,      -- dí 18 → 25 stud/giây (16 → 23 trước 01/12)
 	SearchSeconds = 6,
 	LoseQuietSeconds = 15,
 	CatchQuietSeconds = 15,

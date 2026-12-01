@@ -26,7 +26,7 @@
 --             | freeze [giây] | off | on | mode <Normal|Alarm|Siren|Suppressed> | perf
 -- Vẽ debug: /debug draw path on (đường đi), /debug draw vision on (nón nhìn: xanh = chưa thấy, đỏ = thấy),
 --           /debug draw hearing on (tiếng ồn quái nghe được)
---           /debug draw hear on (vòng nghe 360°: cam đi thường, vàng đi chậm; vòng chạm đỏ)
+--           /debug draw hear on (vòng nghe 360°: hồng người chạy, cam đi bộ, vàng đi chậm; vòng chạm đỏ)
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
 local PhysicsService = game:GetService("PhysicsService")
@@ -60,6 +60,7 @@ local SEEN_COLOR = Color3.fromRGB(255, 60, 60)
 local PATH_COLOR = Color3.fromRGB(80, 160, 255)
 local HEAR_COLOR = Color3.fromRGB(255, 170, 0)
 local HEAR_SLOW_COLOR = Color3.fromRGB(255, 230, 80)
+local HEAR_RUN_COLOR = Color3.fromRGB(255, 90, 170)
 local ROUTE_COLOR = Color3.fromRGB(200, 120, 255)
 local LOOK_AROUND_ANGLE = 75 -- độ: lúc tìm, quay sang mỗi bên bấy nhiêu
 local LOOK_AROUND_PERIOD = 3 -- giây cho một lượt quay trái → phải → về giữa
@@ -231,6 +232,30 @@ local function tuning(monster: Monster, key: string): any
 		return value[currentNight()] or value[1]
 	end
 	return value
+end
+
+-- Bán kính nghe theo cách người chơi đang đi (MoveMode): chạy HearRadiusRun, đi chậm HearRadiusSlow, còn lại
+-- (đi bộ) HearRadius. Loại quái thiếu khóa chạy / chậm thì dùng HearRadius. nil = loại quái không nghe 360°
+local function hearRadiusFor(monster: Monster, moveMode: any): number?
+	local walk = tuning(monster, "HearRadius")
+	if walk == nil then
+		return nil
+	end
+	if moveMode == "Run" then
+		return tuning(monster, "HearRadiusRun") or walk
+	elseif moveMode == "Slow" then
+		return tuning(monster, "HearRadiusSlow") or walk
+	end
+	return walk
+end
+
+-- Người ở `offset` (vị trí người - vị trí quái) có lọt vòng nghe bán kính ngang `radius` không. Vòng nghe là
+-- elip dẹt: ngang `radius`, đứng Config.Monster.HearHeight (đè theo loại quái), để không nghe xuyên tầng
+local function inHearRange(monster: Monster, offset: Vector3, radius: number): boolean
+	local height = tuning(monster, "HearHeight") or radius
+	local h = (offset.X * offset.X + offset.Z * offset.Z) / (radius * radius)
+	local v = (offset.Y * offset.Y) / (height * height)
+	return h + v <= 1
 end
 
 -- Dem dạng "1,2,3". Điểm không có Dem thì coi như chạy mọi đêm.
@@ -819,9 +844,9 @@ local function chase(monster: Monster)
 	local hearRadius = tuning(monster, "HearRadius")
 	if not visible and targetRoot and hearRadius and not services.HidingService.IsHidden(target) then
 		local v = targetRoot.AssemblyLinearVelocity
-		local radius = if target:GetAttribute("MoveMode") == "Slow" then tuning(monster, "HearRadiusSlow") or hearRadius else hearRadius
+		local radius = hearRadiusFor(monster, target:GetAttribute("MoveMode")) :: number
 		local offset = targetRoot.Position - monster.root.Position
-		if Vector3.new(v.X, 0, v.Z).Magnitude > 1 and Vector3.new(offset.X, 0, offset.Z).Magnitude <= radius then
+		if Vector3.new(v.X, 0, v.Z).Magnitude > 1 and inHearRange(monster, offset, radius) then
 			visible = true
 		end
 	end
@@ -1452,6 +1477,40 @@ end
 -- người đã bị PHÁT HIỆN (dùng để bắt đầu dí). Loại quái không có NoticeSeconds: thấy là phát hiện, tầm nhìn
 -- nhân Detection.Multiplier (như cũ). Có NoticeSeconds (Guard): tầm nhìn cố định, gần dưới InstantRange thì
 -- phát hiện ngay, xa hơn phải thấy liên tục seeSeconds(); khuất giữa chừng thì tính lại từ đầu.
+-- Vẽ debug nón nhìn (/debug draw vision on) và vòng nghe, vòng chạm (/debug draw hear on) của quái.
+-- look() gọi mỗi nhịp; /debug monster off (quái đứng im) cũng gọi để vẫn thấy nón và vòng.
+local function drawSenses(monster: Monster, coneColor: Color3)
+	local m = Config.Monster
+	local eye = monster.root.Position + Vector3.new(0, monster.eyeHeight, 0)
+	services.DebugDraw.Cone("vision", eye, monster.root.CFrame.LookVector, tuning(monster, "SightAngle"),
+		tuning(monster, "SightRange"), coneColor, m.SenseSeconds + 0.05)
+	if not services.DebugDraw.IsOn("hear") then
+		return
+	end
+	-- vòng nghe 360° (hồng: người chạy, cam: đi bộ, vàng: đi chậm) và vòng chạm (đỏ); cầu mờ dùng lại theo quái
+	-- (DebugDraw.SoftSphere): không chớp, nhìn xuyên qua được
+	local feet = monster.root.Position
+	local seconds = m.SenseSeconds * 3
+	local model = monster.model
+	local height = tuning(monster, "HearHeight")
+	local hearRadius = tuning(monster, "HearRadius")
+	if typeof(hearRadius) == "number" then
+		local run = tuning(monster, "HearRadiusRun")
+		if typeof(run) == "number" and run ~= hearRadius then
+			services.DebugDraw.SoftSphere("hear", model, "run", feet, run, HEAR_RUN_COLOR, seconds, height)
+		end
+		services.DebugDraw.SoftSphere("hear", model, "walk", feet, hearRadius, HEAR_COLOR, seconds, height)
+		local slow = tuning(monster, "HearRadiusSlow")
+		if typeof(slow) == "number" then
+			services.DebugDraw.SoftSphere("hear", model, "slow", feet, slow, HEAR_SLOW_COLOR, seconds, height)
+		end
+	end
+	local touchRadius = tuning(monster, "TouchRadius")
+	if typeof(touchRadius) == "number" then
+		services.DebugDraw.SoftSphere("hear", model, "touch", feet, touchRadius, SEEN_COLOR, seconds)
+	end
+end
+
 local function look(monster: Monster): Player?
 	local m = Config.Monster
 	local eye = monster.root.Position + Vector3.new(0, monster.eyeHeight, 0)
@@ -1499,8 +1558,9 @@ local function look(monster: Monster): Player?
 				local moveMode = p:GetAttribute("MoveMode")
 				local v = root.AssemblyLinearVelocity
 				local moving = Vector3.new(v.X, 0, v.Z).Magnitude > 1
-				local radius = if moveMode == "Slow" then tuning(monster, "HearRadiusSlow") or hearRadius else hearRadius
-				if moving and flat <= radius and (heard == nil or flat < (heard - monster.root.Position).Magnitude) then
+				local radius = hearRadiusFor(monster, moveMode) :: number
+				if moving and inHearRange(monster, root.Position - monster.root.Position, radius)
+					and (heard == nil or flat < (heard - monster.root.Position).Magnitude) then
 					heard = root.Position
 				end
 			end
@@ -1560,23 +1620,7 @@ local function look(monster: Monster): Player?
 		end
 	end
 
-	services.DebugDraw.Cone("vision", eye, forward, sightAngle, sightRange,
-		if spotted then SEEN_COLOR elseif best then HEAR_COLOR else VISION_COLOR, m.SenseSeconds + 0.05)
-	-- /debug draw hear on: vòng nghe 360° (cam: người đi thường, vàng: người đi chậm) và vòng chạm (đỏ)
-	if services.DebugDraw.IsOn("hear") then
-		local feet = monster.root.Position
-		local seconds = m.SenseSeconds + 0.05
-		if typeof(hearRadius) == "number" then
-			services.DebugDraw.Sphere("hear", feet, hearRadius, HEAR_COLOR, seconds)
-			local slow = tuning(monster, "HearRadiusSlow")
-			if typeof(slow) == "number" then
-				services.DebugDraw.Sphere("hear", feet, slow, HEAR_SLOW_COLOR, seconds)
-			end
-		end
-		if typeof(touchRadius) == "number" then
-			services.DebugDraw.Sphere("hear", feet, touchRadius, SEEN_COLOR, seconds)
-		end
-	end
+	drawSenses(monster, if spotted then SEEN_COLOR elseif best then HEAR_COLOR else VISION_COLOR)
 	if best then
 		monster.lastSeenPlayer = best
 		monster.lastSeenAt = os.clock()
@@ -2391,8 +2435,8 @@ local function refreshDoorBlockers(door: Instance)
 		blocker:Destroy()
 	end
 	doorBlockers[door] = nil
-	if door.Parent == nil then
-		return
+	if door.Parent == nil or door:GetAttribute("LoaiCua") == "CuaSo" then
+		return -- cửa sổ (Door có LoaiCua = "CuaSo") cao hơn sàn, không chắn đường đi của quái
 	end
 	local locked = door:GetAttribute("Locked") == true
 	local nodes: { Instance } = leavesOf(door)
@@ -2530,6 +2574,9 @@ function MonsterAI.Start()
 					monster.seen = nil
 					monster.spotted = nil
 					table.clear(monster.sightTime)
+					if monster.suppressedAt == nil then
+						drawSenses(monster, VISION_COLOR) -- đứng im (AI tắt, choáng, bị giữ) vẫn vẽ nón và vòng nghe
+					end
 					continue
 				end
 				monster.seen = look(monster)
