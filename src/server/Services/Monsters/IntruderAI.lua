@@ -83,6 +83,8 @@ type Route = {
 	building: Building?, -- tòa của tuyến (thuộc tính Building), cho mayChase và đèn đỏ
 }
 type Phase = "Travel" | "WindowIn" | "WindowOut" | "Roam"
+-- Đổi tòa theo tuyến: đang đi ra khỏi tòa cũ, ra xong thì biến mất và hiện ở tuyến tòa đích
+type Transfer = { route: Route, from: Building?, exit: Vector3?, startedAt: number, tries: number }
 type Intruder = {
 	model: Model,
 	building: Building?, -- tòa đang ở hoặc đang đi tới
@@ -100,6 +102,7 @@ type Intruder = {
 	knocked: { [Instance]: number }, -- cửa → os.clock() lúc gõ
 	route: Route?, -- đang đi tuyến cố định (IntruderRoute)
 	routeIndex: number, -- điểm tuyến đang đi tới
+	transfer: Transfer?, -- đang đổi tòa (ra khỏi tòa cũ, chờ biến mất)
 }
 
 local IntruderAI = {}
@@ -905,9 +908,159 @@ end
 
 -- Đi tuyến: tới điểm (đứng Dung giây nếu có) thì sang điểm kế, hết tuyến quay về điểm 1. MonsterAI chỉ hỏi
 -- khi đang đứng yên: tới nơi, đi không tới, hoặc vừa dí xong.
+-- Đổi tòa (tuyến cố định, Thành 02/12): đi ra khỏi tòa đang ở một đoạn (TransferExitStep stud ngoài hộp tòa, phía
+-- gần nhất), lúc không người chơi nào nhìn thấy thì biến mất và hiện luôn ở một điểm IntruderRoute của tuyến tòa
+-- đích (ưu tiên điểm khuất mắt, cách người chơi SpawnMinPlayerDistance; không có thì điểm xa người chơi nhất).
+-- Đi ra mãi không được (quá MaxRetries lần hoặc TransferMaxSeconds giây) thì biến mất tại chỗ, vẫn phải khuất mắt.
+local function exitSpot(b: Building, pos: Vector3): Vector3?
+	local half = b.size / 2
+	local p = b.cframe:PointToObjectSpace(pos)
+	local step = Config.Intruder.TransferExitStep
+	local alongX = half.X - math.abs(p.X) < half.Z - math.abs(p.Z) -- ra phía mặt X (gần hơn) hay mặt Z
+	local exclude: { Instance } = {}
+	for _, model in services.MonsterAI.All() do
+		table.insert(exclude, model)
+	end
+	for _, pl in Players:GetPlayers() do
+		if pl.Character then
+			table.insert(exclude, pl.Character)
+		end
+	end
+	for _, name in { "MonsterPathBlockers", "MonsterDoorBlockers" } do -- khối chắn vô hình cho Pathfinding
+		local folder = workspace:FindFirstChild(name)
+		if folder then
+			table.insert(exclude, folder)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	overlap.FilterDescendantsInstances = exclude
+	overlap.RespectCanCollide = true
+	local body = Vector3.new(2, 5, 2)
+	-- thử ngay trước mặt gần nhất, rồi dịch sang hai bên dọc mặt đó
+	for _, slide in { 0, 6, -6, 12, -12 } do
+		local out = if alongX
+			then Vector3.new((if p.X >= 0 then 1 else -1) * (half.X + step), half.Y, p.Z + slide)
+			else Vector3.new(p.X + slide, half.Y, (if p.Z >= 0 then 1 else -1) * (half.Z + step))
+		local top = b.cframe:PointToWorldSpace(out)
+		-- Mọi mặt chạm theo chiều dọc (mái hiên, sàn hành lang, bậc, đất...), rồi lấy mặt THẤP NHẤT có chỗ trống
+		-- phía trên cho thân quái: lấy mặt chạm đầu tiên thì chỗ ra nằm trên mái; lấy mặt thấp nhất thì có khi là
+		-- đất bị bó vỉa che kín, không đứng được
+		local surfaces: { Vector3 } = {}
+		local from = top + Vector3.new(0, 5, 0)
+		local bottom = top.Y - b.size.Y - 40
+		local seen = table.clone(exclude)
+		for _ = 1, 10 do
+			params.FilterDescendantsInstances = seen
+			local hit = workspace:Raycast(from, Vector3.new(0, bottom - from.Y, 0), params)
+			if hit == nil then
+				break
+			end
+			table.insert(surfaces, hit.Position)
+			if hit.Instance == workspace.Terrain then
+				break
+			end
+			table.insert(seen, hit.Instance)
+			from = hit.Position
+		end
+		for i = #surfaces, 1, -1 do
+			local spot = surfaces[i]
+			if #workspace:GetPartBoundsInBox(CFrame.new(spot + Vector3.new(0, 0.3 + body.Y / 2, 0)), body, overlap) == 0 then
+				return spot
+			end
+		end
+	end
+	return nil
+end
+
+local routeSpawnIndex: (Route, boolean?) -> number? -- khai báo trước, gán ở phần Xuất hiện
+local seenByPlayer: (Vector3) -> boolean -- khai báo trước, gán ở phần Xuất hiện
+
+local function startTransfer(it: Intruder, route: Route, pos: Vector3, now: number): Vector3?
+	local from = it.building
+	local exit = if from then exitSpot(from, pos) else nil
+	it.transfer = { route = route, from = from, exit = exit, startedAt = now, tries = 0 }
+	print(`[IntruderAI] {it.model.Name} rời tòa {if from then from.id else "?"}, ra ngoài rồi sang tòa {if route.building then route.building.id else "?"}`)
+	return exit
+end
+
+-- Biến mất ở chỗ đang đứng rồi xuất hiện luôn ở một điểm của tuyến tòa đích (Thành 02/12): ưu tiên điểm an toàn
+-- (khuất mắt, xa người chơi), không có thì điểm tuyến xa người chơi nhất. Có người đang nhìn thì chưa biến mất.
+local function finishTransfer(it: Intruder, pos: Vector3, now: number): boolean
+	local t = it.transfer :: Transfer
+	if seenByPlayer(pos) then
+		return false
+	end
+	local index = routeSpawnIndex(t.route, false) or routeSpawnIndex(t.route, true) or 1
+	if t.from then
+		visitedAt[t.from.id] = now
+	end
+	it.transfer = nil
+	local spot = t.route.points[index]
+	local root = rootOf(it.model)
+	local rotation = if root then root.CFrame.Rotation else CFrame.identity
+	it.model:PivotTo(CFrame.new(spot + Vector3.new(0, 4, 0)) * rotation)
+	assignRoute(it, t.route, index)
+	services.MonsterAI.MoveTo(it.model, spot) -- bỏ đích cũ (chỗ ra khỏi tòa cũ), đứng tại điểm vừa xuất hiện
+	print(`[IntruderAI] {it.model.Name} biến mất ở {pos}, xuất hiện ở tuyến {t.route.name} điểm {index}`)
+	return true
+end
+
+-- Ra khỏi hộp tòa cũ được bao nhiêu stud (âm: còn ở trong)
+local function outsideBy(b: Building, pos: Vector3): number
+	local p = b.cframe:PointToObjectSpace(pos)
+	local half = b.size / 2
+	return math.max(math.abs(p.X) - half.X, math.abs(p.Z) - half.Z)
+end
+
+-- roam chỉ được hỏi khi quái đứng yên (tới chỗ ra, hoặc không tìm được đường); watchTransfers kiểm tra thêm
+-- mỗi TRANSFER_CHECK giây, vì quái đi lòng vòng gần chỗ ra (không tới hẳn) thì roam không được hỏi lại
+local function transferStep(it: Intruder, pos: Vector3, now: number): Vector3?
+	local c = Config.Intruder
+	local t = it.transfer :: Transfer
+	local from = t.from
+	local out = from == nil or not inside(from, pos)
+	local late = now - t.startedAt >= c.TransferMaxSeconds
+	if not out and not late and t.exit then
+		t.tries += 1
+		if t.tries <= c.MaxRetries then
+			return t.exit
+		end
+	end
+	finishTransfer(it, pos, now) -- có người đang nhìn thì đứng chờ, lần hỏi sau thử lại
+	return nil
+end
+
+local TRANSFER_CHECK = 0.5
+local function watchTransfers()
+	while true do
+		task.wait(TRANSFER_CHECK)
+		local now = os.clock()
+		local c = Config.Intruder
+		for _, it in intruders do
+			local t = it.transfer
+			local root = rootOf(it.model)
+			local state = it.model:GetAttribute("AIState")
+			if t and root and not it.busy and state ~= "Chase" and state ~= "Catch" then
+				local pos = root.Position
+				local away = t.from == nil or outsideBy(t.from, pos) >= c.TransferExitStep / 2
+				if away or now - t.startedAt >= c.TransferMaxSeconds then
+					finishTransfer(it, pos, now)
+				end
+			end
+		end
+	end
+end
+
 local function routeRoam(it: Intruder, pos: Vector3): Vector3?
 	local c = Config.Intruder
 	local now = os.clock()
+	if it.transfer then
+		return transferStep(it, pos, now)
+	end
 	local here = it.building
 	if it.leaveAt == math.huge and (here == nil or inside(here, pos)) then
 		it.leaveAt = now + byNight(c.RoamSeconds, 60) -- vừa vào tòa
@@ -916,7 +1069,13 @@ local function routeRoam(it: Intruder, pos: Vector3): Vector3?
 		-- ở đủ giờ hoặc vừa bắt người: chọn tòa kế theo 5 mức ưu tiên, trong các tòa có tuyến (GDD v1.0 6.3)
 		local nextBuilding = chooseBuilding(it, hasRoute)
 		local nextRoute = if nextBuilding then routeOf(nextBuilding) else nil
-		if nextRoute then
+		if nextRoute and here and nextRoute.building ~= here then
+			local exit = startTransfer(it, nextRoute, pos, now)
+			if exit then
+				return exit
+			end
+			return transferStep(it, pos, now) -- không tìm được chỗ ra: biến mất tại chỗ khi khuất mắt
+		elseif nextRoute then
 			if here then
 				visitedAt[here.id] = now
 			end
@@ -976,6 +1135,7 @@ local function track(model: Model): Intruder
 		knocked = {},
 		route = nil,
 		routeIndex = 1,
+		transfer = nil,
 	}
 	intruders[model] = it
 	model.Destroying:Connect(function()
@@ -1125,7 +1285,7 @@ end
 -- Thả quái
 
 -- Có người chơi nào nhìn thấy điểm này không (tia từ đầu người chơi tới điểm không bị chắn)
-local function seenByPlayer(pos: Vector3): boolean
+seenByPlayer = function(pos: Vector3): boolean
 	local exclude: { Instance } = {}
 	for _, model in services.MonsterAI.All() do
 		table.insert(exclude, model)
@@ -1260,7 +1420,7 @@ end
 
 -- Điểm xuất hiện trên tuyến (GDD v1.0 6.4): xa người chơi nhất mà không ai nhìn thấy, cách người chơi và khu an
 -- toàn đủ xa (như safeSpawnPoint). force = true (lệnh debug) thì bỏ qua luật an toàn.
-local function routeSpawnIndex(chosen: Route, force: boolean?): number?
+routeSpawnIndex = function(chosen: Route, force: boolean?): number?
 	local c = Config.Intruder
 	local best, bestScore = nil :: number?, -math.huge
 	for i, point in chosen.points do
@@ -1601,6 +1761,7 @@ function IntruderAI.Start()
 		end,
 	})
 	task.spawn(trackQuiet)
+	task.spawn(watchTransfers)
 	services.NoiseService.Heard:Connect(onHeard)
 	services.DebugService.Register("intruder", intruderCommand)
 end

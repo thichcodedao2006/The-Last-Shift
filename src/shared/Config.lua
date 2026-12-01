@@ -204,7 +204,7 @@ Config.Monster = {
 	-- Mắt và tai (tạm, GDD chưa ghi số)
 	SightRange = 60,              -- stud, nhân với Detection.Multiplier
 	HearHeight = 10,              -- vòng nghe là elip dẹt: nửa chiều cao bấy nhiêu stud (tầng cách nhau ~8; > 8 thì nghe được tầng kề ở gần)
-	HearThroughWalls = true,      -- vòng nghe bước chân 360° nghe xuyên tường; false = có tường chắn thì không nghe (tiếng ồn task, cửa, chạy luôn xuyên tường)
+	HearThroughWalls = false,     -- (Thành 02/12) vòng nghe bước chân 360°: có tường chắn thì không nghe; true = nghe xuyên tường (tiếng ồn task, cửa vẫn luôn xuyên tường)
 	SightAngle = 110,             -- độ, cả nón nhìn
 	SenseSeconds = 0.2,           -- nhịp kiểm tra nhìn
 	SeeThroughTransparency = 0.5, -- mắt quái nhìn xuyên part có Transparency từ mức này (kính CuaSo = 0.55)
@@ -235,9 +235,10 @@ Config.Guard = {
 	AgentRadius = 1,            -- dí: bán kính 1 để còn lọt cửa (GDD v1.0 6.2)
 	PatrolAgentRadius = 2,      -- đi tuần: bán kính 2 để không cọ tường, kẹt góc
 	AgentHeight = 7,            -- Guard đã phóng to 20% (cao ~6,6)
-	ChaseStartSpeed = 18,       -- dí: tăng nhanh lên 18 rồi 18 → 25 trong ChaseRampSeconds (4 giây) (GDD 16 → 23; Thành 01/12)
-	SightRange = 80,            -- nón nhìn xa 80 stud (GDD 50; Thành 01/12)
-	SightAngle = 75,            -- độ, cả nón nhìn (GDD 100; Thành 01/12)
+	ChaseStartSpeed = 18,       -- dí: tăng nhanh lên 18 rồi 18 → 22 trong ChaseRampSeconds (4 giây) (GDD 16 → 23; Thành 01/12)
+	ChaseSpeed = 22,            -- (25 → 22, Thành 02/12) tốc độ dí tối đa riêng Guard (Config.Monster.ChaseSpeed 25 vẫn cho Intruder)
+	SightRange = 70,            -- nón nhìn xa 70 stud (GDD 50; 80 → 70 Thành 02/12)
+	SightAngle = 65,            -- độ, cả nón nhìn (GDD 100; 75 → 65 Thành 02/12)
 	InstantRange = 20,          -- trong nón mà gần hơn bấy nhiêu stud thì dí ngay
 	NoticeSeconds = 1,          -- xa hơn InstantRange: phải thấy liên tục bấy nhiêu giây mới dí (GDD 1,5; Thành 01/12)
 	LitNoticeFactor = 0.5,      -- người đứng trong vùng sáng: ×0,5
@@ -291,7 +292,8 @@ Config.Intruder = {
 	HearRadiusSlow = 10,       -- 5 → 10
 	TouchRadius = 4,
 	TouchSeconds = 0.5,
-	ChaseStartSpeed = 18,      -- dí 18 → 25 stud/giây (16 → 23 trước 01/12)
+	ChaseStartSpeed = 18,      -- dí 18 → 22 stud/giây (16 → 23 trước 01/12)
+	ChaseSpeed = 22,           -- (25 → 22, Thành 02/12) tốc độ dí tối đa riêng Intruder
 	SearchSeconds = 6,
 	LoseQuietSeconds = 15,
 	CatchQuietSeconds = 15,
@@ -315,6 +317,8 @@ Config.Intruder = {
 	BuildingMargin = 6,        -- stud: nới hộp tòa khi tự tính từ IntruderPoint (tòa chưa có khối Building)
 	ArriveDistance = 3,        -- stud: cách đích bấy nhiêu là tới
 	MaxRetries = 4,            -- đi không tới bấy nhiêu lần thì đổi cách (cửa sổ → cửa, tòa khác)
+	TransferExitStep = 8,      -- (Thành 02/12) đổi tòa: ra khỏi hộp tòa bấy nhiêu stud (phía gần nhất) rồi biến mất, hiện ở tòa đích
+	TransferMaxSeconds = 25,   -- đi ra mãi không được quá bấy nhiêu giây thì biến mất tại chỗ (vẫn phải khuất mắt người chơi)
 	RedOutlineRange = 80,      -- stud: client vẽ viền đỏ quanh tòa có Intruder trong tầm này
 }
 
