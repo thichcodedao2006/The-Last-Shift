@@ -1,0 +1,764 @@
+--!strict
+-- Cảnh hù phía client (K5, Thành 02/12, bản thử). Server Monsters/ScareService gửi Fx "Scare":
+--   ("Scare", "Door", CFrame chỗ đứng [, "Stand"]): quái hiện tại chỗ đó (chỉ máy mình thấy), lao tới, hết animation
+--        thì biến mất. "Stand" (mở cửa thường): chỉ đứng yên DoorStandSeconds rồi biến mất.
+--   ("Scare", "Mirror", part gương, đèn phòng?): đèn phòng tắt hẳn (chỉ máy mình), đèn vô hình rọi gương, mặt quái
+--        hiện trong gương (nền vẫn là mặt kính) lao tới; hết animation thì biến mất, đèn phòng trả về như server.
+--   ("Scare", "Ajar", cánh cửa, true/false): hé cánh cửa AjarDegrees độ / khép lại (chỉ máy mình). Server mở
+--        cửa thật thì vị trí cánh từ server đè lên, không cần trả lại.
+-- Model: ReplicatedStorage/ScareModels/<Config.Scare.Model> (R15). Animation tùy chọn: Folder "Anims" trong
+-- model, Animation tên "Door" / "Mirror" (Attribute StartAt / EndAt: chỉ phát đoạn giữa hai mốc, tới EndAt thì dừng hình); không có thì chỉ lao bằng tween.
+-- Vào game là nạp trước model (mesh, da, animation) và vẽ thử một lần trong khung ẩn, để lần hù đầu
+-- không thấy model hiện dần; lỡ bị hù khi chưa nạp xong thì chờ tối đa READY_WAIT giây.
+local ContentProvider = game:GetService("ContentProvider")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+
+local ScareFx = {}
+
+local SHAKE_STEP = "ScareFxShake"
+local STINGER = "Stinger_Chase" -- AudioDefs (K7): tạm dùng chung âm giật mình với lúc bị dí
+local WHISPER = "Mot_ThiTham"
+local GLOW_COLOR = Color3.fromRGB(170, 190, 255)
+local FACE_TINT = Color3.fromRGB(155, 162, 188) -- nhuộm da quái hù cửa cho giống mặt trong gương
+local FACE_FILL = Color3.fromRGB(20, 24, 34) -- phủ tối, phẳng như trong gương
+local FACE_LIGHT = Color3.fromRGB(205, 215, 235)
+local AJAR_SECONDS = 1.6 -- cánh hé từ từ
+local MIRROR_LIGHT = Color3.fromRGB(200, 212, 235) -- đèn vô hình rọi gương khi đèn phòng tắt
+local MIRROR_FOV = 18 -- độ: ống kính camera trong gương (hẹp: cắt bớt đuôi tóc, ViewportFrame vẽ tóc không mượt)
+local MIRROR_FAR = 12 -- stud: camera lúc đầu (mặt quái nhỏ, ở xa trong gương)
+local MIRROR_NEAR = 2.6 -- stud: camera lúc lao tới (mặt kín gương)
+local WARM_SECONDS = 2 -- vẽ thử model trong khung ẩn bấy nhiêu giây cho máy nạp xong mesh và da
+local READY_WAIT = 3 -- bị hù khi chưa nạp xong: chờ tối đa bấy nhiêu giây
+local PRELOAD_WAIT = 15 -- chờ tải mesh, ảnh da, animation tối đa bấy nhiêu giây
+
+local player = Players.LocalPlayer
+local controllers: { [string]: any } = {}
+local warned = false
+local ready = false
+
+local function template(): Model?
+	local folder = ReplicatedStorage:FindFirstChild("ScareModels")
+	local model = folder and folder:FindFirstChild(Config.Scare.Model)
+	if model and model:IsA("Model") then
+		return model
+	end
+	if not warned then
+		warned = true
+		warn(`[ScareFx] Chưa có model ReplicatedStorage/ScareModels/{Config.Scare.Model}`)
+	end
+	return nil
+end
+
+-- Nạp trước: tải mesh, da (SurfaceAppearance), animation; rồi vẽ thử bản sao trong ViewportFrame 2×2 px
+-- gần như trong suốt (vẽ thật mới đẩy da lên card màn hình), phát thử animation, xong mới bật `ready`
+local function preloadBody()
+	local folder = ReplicatedStorage:WaitForChild("ScareModels", 15)
+	local base = folder and folder:WaitForChild(Config.Scare.Model, 5)
+	if not (base and base:IsA("Model")) then
+		ready = true
+		return
+	end
+	-- PreloadAsync(model) không kéo ảnh của SurfaceAppearance, và script game không đọc được ColorMap… (chỉ plugin
+	-- đọc được): danh sách id ảnh da ghi sẵn trên model ở Attribute "PreloadIds" (cách nhau dấu phẩy, ghi bằng plugin
+	-- lúc đặt model). Thêm mesh và animation đọc được trực tiếp.
+	local anims = base:FindFirstChild("Anims")
+	local ids: { string } = {}
+	local listed = base:GetAttribute("PreloadIds")
+	if type(listed) == "string" then
+		for id in string.gmatch(listed, "[^,%s]+") do
+			table.insert(ids, id)
+		end
+	end
+	for _, d in base:GetDescendants() do
+		if d:IsA("MeshPart") and d.MeshId ~= "" then
+			table.insert(ids, d.MeshId)
+		elseif d:IsA("Animation") and d.AnimationId ~= "" then
+			table.insert(ids, d.AnimationId)
+		end
+	end
+	pcall(function()
+		ContentProvider:PreloadAsync(ids)
+	end)
+	-- PreloadAsync có thể trả về khi ảnh còn đang tải: chờ tới khi tải xong hết (tối đa PRELOAD_WAIT giây)
+	local started = os.clock()
+	while os.clock() - started < PRELOAD_WAIT do
+		local pending = false
+		for _, id in ids do
+			local status = ContentProvider:GetAssetFetchStatus(id)
+			if status ~= Enum.AssetFetchStatus.Success and status ~= Enum.AssetFetchStatus.Failure then
+				pending = true
+				break
+			end
+		end
+		if not pending then
+			break
+		end
+		task.wait(0.2)
+	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "ScareWarm"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	local frame = Instance.new("ViewportFrame")
+	frame.Size = UDim2.fromOffset(2, 2)
+	frame.BackgroundTransparency = 1
+	frame.ImageTransparency = 0.98
+	frame.Parent = gui
+	local world = Instance.new("WorldModel")
+	world.Parent = frame
+	local model = base:Clone()
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = d.Name == "HumanoidRootPart"
+		end
+	end
+	model:PivotTo(CFrame.new())
+	model.Parent = world
+	local view = Instance.new("Camera")
+	view.CFrame = CFrame.lookAt(Vector3.new(0, 1, -8), Vector3.new(0, 1, 0))
+	view.Parent = frame
+	frame.CurrentCamera = view
+	gui.Parent = player:WaitForChild("PlayerGui")
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid and anims then
+		local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", humanoid)
+		for _, a in anims:GetChildren() do
+			if a:IsA("Animation") then
+				pcall(function()
+					(animator :: Animator):LoadAnimation(a):Play()
+				end)
+			end
+		end
+	end
+	task.wait(WARM_SECONDS)
+	gui:Destroy()
+	ready = true
+end
+
+local function preload()
+	local ok, err = pcall(preloadBody)
+	if not ok then
+		warn(`[ScareFx] Nạp trước quái lỗi: {err}`)
+	end
+	ready = true
+end
+
+local function waitReady()
+	local started = os.clock()
+	while not ready and os.clock() - started < READY_WAIT do
+		task.wait(0.05)
+	end
+end
+
+local function play2D(id: string)
+	local audio = controllers.Audio
+	if audio and audio.Play2D then
+		audio.Play2D(id)
+	end
+end
+
+local function playAt(id: string, pos: Vector3)
+	local audio = controllers.Audio
+	if audio and audio.PlayAt then
+		audio.PlayAt(id, pos)
+	end
+end
+
+-- Rung camera + giật FOV
+local function shake(seconds: number, strength: number)
+	local camera = workspace.CurrentCamera
+	if camera == nil then
+		return
+	end
+	local started = os.clock()
+	local baseFov = camera.FieldOfView
+	RunService:UnbindFromRenderStep(SHAKE_STEP)
+	RunService:BindToRenderStep(SHAKE_STEP, Enum.RenderPriority.Camera.Value + 2, function()
+		local t = os.clock() - started
+		if t >= seconds then
+			RunService:UnbindFromRenderStep(SHAKE_STEP)
+			camera.FieldOfView = baseFov
+			return
+		end
+		local k = (1 - t / seconds) * strength
+		camera.CFrame *= CFrame.Angles(math.rad((math.random() - 0.5) * k), math.rad((math.random() - 0.5) * k), 0)
+		camera.FieldOfView = baseFov - 8 * (1 - t / seconds)
+	end)
+end
+
+-- Chuẩn bị bản sao: chỉ neo HumanoidRootPart (để Animator còn chạy), không va chạm, không chặn tia
+local function prepare(model: Model)
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.CastShadow = false
+			d.Anchored = d.Name == "HumanoidRootPart"
+		elseif d:IsA("Script") or d:IsA("LocalScript") then
+			d:Destroy()
+		end
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		humanoid.PlatformStand = true
+	end
+end
+
+-- Phát animation một lần (không lặp). Trả về số giây tới lúc hết đoạn cần phát (tới EndAt hoặc hết clip),
+-- nil nếu không có animation
+local function playAnim(model: Model, name: string): number?
+	local anims = model:FindFirstChild("Anims")
+	local anim = anims and anims:FindFirstChild(name)
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if not (anim and anim:IsA("Animation") and humanoid) then
+		return nil
+	end
+	local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", humanoid)
+	local ok, track = pcall(function()
+		return (animator :: Animator):LoadAnimation(anim :: Animation)
+	end)
+	if not (ok and track) then
+		return nil
+	end
+	track.Priority = Enum.AnimationPriority.Action
+	track.Looped = false
+	track:Play(0.05)
+	-- Attribute StartAt trên Animation: bỏ qua đoạn đầu clip (vd nhịp lấy đà ngả ra sau)
+	local startAt = anim:GetAttribute("StartAt")
+	if type(startAt) == "number" and startAt > 0 then
+		track.TimePosition = startAt
+	else
+		startAt = 0
+	end
+	local length = track.Length
+	local waited = 0
+	while length <= 0 and waited < 0.5 do -- clip chưa nạp xong thì chưa biết độ dài
+		waited += task.wait()
+		length = track.Length
+	end
+	-- Attribute EndAt: tới giây đó thì dừng hình, bỏ đoạn sau của clip
+	local endAt = anim:GetAttribute("EndAt")
+	if type(endAt) == "number" and endAt > (startAt :: number) then
+		task.delay(endAt - (startAt :: number), function()
+			if track.IsPlaying then
+				track:AdjustSpeed(0)
+			end
+		end)
+		return endAt - (startAt :: number)
+	end
+	if length > 0 then
+		return length - (startAt :: number)
+	end
+	return nil
+end
+
+-- Đặt model sao cho đáy khung bao chạm `feet`, mặt theo hướng của `feet`
+local function place(model: Model, feet: CFrame)
+	model:PivotTo(feet)
+	local box, size = model:GetBoundingBox()
+	local bottom = box.Position.Y - size.Y / 2
+	model:PivotTo(feet + Vector3.new(0, feet.Position.Y - bottom, 0))
+end
+
+local function fadeAndDestroy(model: Model, seconds: number)
+	local info = TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d.Transparency < 1 then
+			TweenService:Create(d, info, { Transparency = 1 }):Play()
+		elseif d:IsA("Decal") then
+			TweenService:Create(d, info, { Transparency = 1 }):Play()
+		elseif d:IsA("PointLight") then
+			TweenService:Create(d, info, { Brightness = 0 }):Play()
+		elseif d:IsA("Highlight") then
+			TweenService:Create(d, info, { FillTransparency = 1 }):Play()
+		end
+	end
+	task.delay(seconds + 0.05, function()
+		model:Destroy()
+	end)
+end
+
+-- Cho quái ngoài đời trông giống mặt trong gương (ViewportFrame): da xám xanh lạnh, tối và phẳng,
+-- hốc mắt đen, ánh sáng lạnh rọi thẳng vào mặt từ phía trước (nhấp nháy)
+local function ghostLook(model: Model)
+	for _, d in model:GetDescendants() do
+		if d:IsA("SurfaceAppearance") then
+			d.Color = FACE_TINT
+		end
+	end
+	local highlight = Instance.new("Highlight")
+	highlight.Adornee = model
+	highlight.FillColor = FACE_FILL
+	highlight.FillTransparency = 0.62
+	highlight.OutlineTransparency = 1
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	highlight.Parent = model
+
+	local head = model:FindFirstChild("Head")
+	if not (head and head:IsA("BasePart")) then
+		return
+	end
+	local front = Instance.new("Attachment")
+	front.Name = "FaceLight"
+	front.CFrame = CFrame.new(0, 0.4, -2) -- trước mặt (mặt quái nhìn về -Z)
+	front.Parent = head
+	local light = Instance.new("PointLight")
+	light.Color = FACE_LIGHT
+	light.Range = 7
+	light.Brightness = 2.2
+	light.Shadows = false
+	light.Parent = front
+	task.spawn(function()
+		while light.Parent do
+			light.Brightness = if math.random() < 0.25 then 0.5 else 2.2
+			task.wait(0.06 + math.random() * 0.08)
+		end
+	end)
+end
+
+-- Cửa: quái đứng sau khung cửa, lao tới DoorLunge stud
+local function scareDoor(spot: CFrame, hold: number?)
+	waitReady()
+	local base = template()
+	if base == nil then
+		return
+	end
+	local model = base:Clone()
+	prepare(model)
+	place(model, spot)
+	ghostLook(model)
+	model.Parent = workspace
+	play2D(STINGER)
+	playAt(WHISPER, spot.Position)
+	shake(0.6, 3)
+
+	local start = model:GetPivot()
+	local lunge = start + start.LookVector * Config.Scare.DoorLunge
+	local value = Instance.new("CFrameValue")
+	value.Value = start
+	value.Changed:Connect(function(cf: CFrame)
+		if model.Parent then
+			model:PivotTo(cf)
+		end
+	end)
+	task.delay(0.12, function()
+		TweenService:Create(value, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = lunge }):Play()
+	end)
+	-- phát hết đoạn animation là biến mất luôn (không có animation thì giữ ShowSeconds)
+	local animSeconds = playAnim(model, "Door")
+	local show = hold or animSeconds or Config.Scare.ShowSeconds
+	task.delay(show, function()
+		fadeAndDestroy(model, 0.12)
+		value:Destroy()
+	end)
+end
+
+-- Khớp của part (AnimationConstraint hoặc Motor6D nối part cha → part này): khung khớp trên part cha (thế giới)
+-- và hàm ghi Transform. Part1 = Part0 * A0 * Transform * A1⁻¹
+local function jointOf(part: BasePart): (CFrame?, ((CFrame) -> ())?)
+	for _, c in part:GetChildren() do
+		if c:IsA("AnimationConstraint") then
+			local a0, a1 = c.Attachment0, c.Attachment1
+			if a0 and a1 and a1.Parent == part and a0.Parent and a0.Parent:IsA("BasePart") then
+				local frame = (a0.Parent :: BasePart).CFrame * a0.CFrame
+				return frame, function(t: CFrame)
+					c.Transform = t
+				end
+			end
+		elseif c:IsA("Motor6D") and c.Part1 == part and c.Part0 then
+			local frame = c.Part0.CFrame * c.C0
+			return frame, function(t: CFrame)
+				c.Transform = t
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- Phép quay (quanh gốc) đưa hướng a về hướng b
+local function rotationBetween(a: Vector3, b: Vector3): CFrame
+	local ua, ub = a.Unit, b.Unit
+	local axis = ua:Cross(ub)
+	local dot = math.clamp(ua:Dot(ub), -1, 1)
+	if axis.Magnitude < 1e-4 then
+		return CFrame.identity
+	end
+	return CFrame.fromAxisAngle(axis.Unit, math.acos(dot))
+end
+
+local function rotationOnly(cf: CFrame): CFrame
+	return cf - cf.Position
+end
+
+-- Quay khớp sao cho phần thân con quay thêm D (quay trong không gian thế giới, tính từ tư thế nghỉ Transform = I)
+local function rotateJoint(part: BasePart, worldDelta: CFrame)
+	local frame, set = jointOf(part)
+	if frame and set then
+		local j = rotationOnly(frame)
+		set(j:Inverse() * worldDelta * j)
+	end
+end
+
+-- Dáng đứng khi mở cửa thường: hai tay buông xuôi, mặt nhìn thẳng vào mặt người chơi (cập nhật mỗi frame)
+local function standPose(model: Model): () -> ()
+	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local torso = model:FindFirstChild("UpperTorso") :: BasePart?
+	local head = model:FindFirstChild("Head") :: BasePart?
+	if not (root and torso and head) then
+		return function() end
+	end
+	-- tay: hướng vai → khuỷu ở tư thế nghỉ, quay cho chỉ xuống đất (hơi xoè ra 6° cho khỏi lẫn vào hông)
+	for _, side in { "Right", "Left" } do
+		local upper = model:FindFirstChild(side .. "UpperArm") :: BasePart?
+		local shoulder = upper and upper:FindFirstChild(side .. "ShoulderRigAttachment")
+		local elbow = upper and upper:FindFirstChild(side .. "ElbowRigAttachment")
+		if upper and shoulder and elbow and shoulder:IsA("Attachment") and elbow:IsA("Attachment") then
+			local frame = jointOf(upper)
+			if frame then
+				-- tư thế nghỉ của cánh tay (Transform = I): Part1 = frame * A1⁻¹
+				local rest = frame * shoulder.CFrame:Inverse()
+				local armDir = rest:VectorToWorldSpace(elbow.Position - shoulder.Position)
+				local outward = root.CFrame.RightVector * (if side == "Right" then 1 else -1)
+				local target = (-root.CFrame.UpVector * math.cos(math.rad(6)) + outward * math.sin(math.rad(6)))
+				rotateJoint(upper, rotationBetween(armDir, target))
+			end
+		end
+	end
+	-- đầu: mỗi frame quay về phía camera (mặt người chơi), giới hạn 70°
+	local connection = RunService.RenderStepped:Connect(function()
+		local camera = workspace.CurrentCamera
+		if camera == nil or head.Parent == nil then
+			return
+		end
+		local frame = jointOf(head)
+		local neckAtt = head:FindFirstChild("NeckRigAttachment")
+		if frame == nil or not (neckAtt and neckAtt:IsA("Attachment")) then
+			return
+		end
+		local rest = frame * neckAtt.CFrame:Inverse()
+		local want = camera.CFrame.Position - rest.Position
+		local look = rest.LookVector
+		local angle = math.acos(math.clamp(look.Unit:Dot(want.Unit), -1, 1))
+		local limit = math.rad(70)
+		local delta = rotationBetween(look, want)
+		if angle > limit then
+			local axis = look:Cross(want)
+			delta = if axis.Magnitude > 1e-4 then CFrame.fromAxisAngle(axis.Unit, limit) else CFrame.identity
+		end
+		rotateJoint(head, delta)
+	end)
+	return function()
+		connection:Disconnect()
+	end
+end
+
+-- Mở cửa thường: quái chỉ đứng yên sau khung cửa (hai tay buông xuôi, mặt nhìn người chơi), không lao tới,
+-- không rung màn hình; sau DoorStandSeconds thì biến mất
+local function scareDoorStand(spot: CFrame, hold: number?)
+	waitReady()
+	local base = template()
+	if base == nil then
+		return
+	end
+	local model = base:Clone()
+	prepare(model)
+	place(model, spot)
+	ghostLook(model)
+	model.Parent = workspace
+	RunService.Heartbeat:Wait() -- cho khớp đặt part đúng chỗ rồi mới tính dáng
+	local stopPose = standPose(model)
+	playAt(WHISPER, spot.Position)
+	task.delay(hold or Config.Scare.DoorStandSeconds, function()
+		stopPose()
+		fadeAndDestroy(model, 0.12)
+	end)
+end
+
+-- Gương: SurfaceGui trên mặt gương quay về phía camera, ViewportFrame chiếu mặt quái lao tới
+local function faceToward(part: BasePart, point: Vector3): Enum.NormalId
+	local rel = part.CFrame:PointToObjectSpace(point)
+	local s = part.Size
+	-- trục mỏng nhất là mặt gương
+	if s.X <= s.Y and s.X <= s.Z then
+		return if rel.X >= 0 then Enum.NormalId.Right else Enum.NormalId.Left
+	elseif s.Y <= s.Z then
+		return if rel.Y >= 0 then Enum.NormalId.Top else Enum.NormalId.Bottom
+	end
+	return if rel.Z >= 0 then Enum.NormalId.Back else Enum.NormalId.Front
+end
+
+-- Tắt hẳn đèn phòng (chỉ máy mình) trong lúc hù gương. Server vẫn điều khiển đèn (LightingService), nên giữ tắt
+-- mỗi frame; trả về hàm trả đèn lại: đèn sáng (trừ khi cả map mất điện, NightState.PowerOut), phần bóng Neon từng
+-- thấy sáng thì trả lại Neon. Không lấy giá trị Enabled server đẩy trong lúc hù: tín hiệu Changed chạy trễ (Deferred)
+-- nên lẫn cả giá trị false do chính mình ép, đèn kẹt tắt sau cảnh hù.
+local function darkenLamp(lamp: Instance?): () -> ()
+	if lamp == nil then
+		return function() end
+	end
+	local lights: { [Light]: boolean } = {}
+	local parts: { [BasePart]: Enum.Material } = {}
+	local neonSeen: { [BasePart]: boolean } = {}
+	local conns: { RBXScriptConnection } = {}
+	local function watch(d: Instance)
+		if d:IsA("Light") then
+			lights[d] = true
+			-- server đẩy đèn sáng (nhịp chớp cuối) thì tắt lại ngay, không đợi Heartbeat, khỏi lóe 1 frame
+			table.insert(conns, d:GetPropertyChangedSignal("Enabled"):Connect(function()
+				if d.Enabled then
+					d.Enabled = false
+				end
+			end))
+		elseif d:IsA("BasePart") and (d.Material == Enum.Material.Neon or d.Material == Enum.Material.SmoothPlastic) then
+			parts[d] = d.Material
+			neonSeen[d] = d.Material == Enum.Material.Neon
+			table.insert(conns, d:GetPropertyChangedSignal("Material"):Connect(function()
+				if d.Material == Enum.Material.Neon then
+					neonSeen[d] = true
+					d.Material = Enum.Material.SmoothPlastic
+				end
+			end))
+		end
+	end
+	watch(lamp)
+	for _, d in lamp:GetDescendants() do
+		watch(d)
+	end
+	local function force()
+		for light in lights do
+			light.Enabled = false
+		end
+		for part in parts do
+			part.Material = Enum.Material.SmoothPlastic
+		end
+	end
+	force()
+	table.insert(conns, RunService.Heartbeat:Connect(force))
+	return function()
+		for _, c in conns do
+			c:Disconnect()
+		end
+		local nightState = ReplicatedStorage:FindFirstChild("NightState")
+		local powered = not (nightState and nightState:GetAttribute("PowerOut") == true)
+		local anyOn = false
+		for light in lights do
+			light.Enabled = powered
+			anyOn = anyOn or powered
+		end
+		for part, material in parts do
+			part.Material = if anyOn and neonSeen[part] then Enum.Material.Neon
+				elseif anyOn then material
+				else Enum.Material.SmoothPlastic
+		end
+	end
+end
+
+-- Đèn vô hình (chỉ máy mình) rọi vào mặt gương cho thấy rõ gương và mặt quái khi đèn phòng đã tắt
+local function mirrorLight(mirror: BasePart, toward: Vector3): BasePart
+	local holder = Instance.new("Part")
+	holder.Name = "ScareMirrorLight"
+	holder.Anchored = true
+	holder.CanCollide = false
+	holder.CanQuery = false
+	holder.CanTouch = false
+	holder.CastShadow = false
+	holder.Transparency = 1
+	holder.Size = Vector3.new(0.2, 0.2, 0.2)
+	holder.Position = mirror.Position + toward * 2.5 + Vector3.new(0, 0.5, 0)
+	local light = Instance.new("PointLight")
+	light.Color = MIRROR_LIGHT
+	light.Range = 9
+	light.Brightness = 1.4
+	light.Shadows = false
+	light.Parent = holder
+	holder.Parent = workspace
+	return holder
+end
+
+local function scareMirror(mirror: BasePart, hold: number?, lamp: Instance?)
+	waitReady()
+	local base = template()
+	local camera = workspace.CurrentCamera
+	if base == nil or camera == nil then
+		return
+	end
+	local face = faceToward(mirror, camera.CFrame.Position)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "ScareMirror"
+	gui.Adornee = mirror
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 80
+	gui.LightInfluence = 0
+	gui.ResetOnSpawn = false
+
+	local frame = Instance.new("ViewportFrame")
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundTransparency = 1 -- nền trong suốt: vẫn thấy mặt kính gương thật, chỉ có mặt quái hiện lên
+	frame.ImageTransparency = 1
+	frame.Ambient = Color3.fromRGB(120, 130, 150)
+	frame.LightColor = GLOW_COLOR
+	frame.LightDirection = Vector3.new(0, -0.4, -1)
+	frame.Parent = gui
+
+	local world = Instance.new("WorldModel")
+	world.Parent = frame
+	local model = base:Clone()
+	prepare(model)
+	model:PivotTo(CFrame.new())
+	model.Parent = world
+
+	local head = model:FindFirstChild("Head")
+	local headPos = if head and head:IsA("BasePart") then head.Position else model:GetBoundingBox().Position + Vector3.new(0, 2, 0)
+	local view = Instance.new("Camera")
+	-- ống kính hẹp, camera lùi xa: lúc lao tới mặt vẫn kín gương nhưng camera không sát đầu, tóc không bị cắt
+	view.FieldOfView = MIRROR_FOV
+	frame.CurrentCamera = view
+	view.Parent = frame
+	-- camera trước mặt quái (model nhìn về -Z), lùi xa rồi quái "lao" tới bằng cách kéo camera lại gần
+	local far = CFrame.lookAt(headPos + Vector3.new(0, -0.3, -MIRROR_FAR), headPos + Vector3.new(0, -0.3, 0))
+	local near = CFrame.lookAt(headPos + Vector3.new(0, 0.05, -MIRROR_NEAR), headPos + Vector3.new(0, 0.05, 0))
+	view.CFrame = far
+
+	-- đèn phòng tắt hẳn, chỉ còn đèn vô hình rọi gương
+	local restoreLamp = darkenLamp(lamp)
+	local toward = (camera.CFrame.Position - mirror.Position)
+	local normal = mirror.CFrame:VectorToWorldSpace(Vector3.FromNormalId(face))
+	local glow = mirrorLight(mirror, if normal:Dot(toward) >= 0 then normal else -normal)
+
+	gui.Parent = player:WaitForChild("PlayerGui")
+	local animSeconds = playAnim(model, "Mirror")
+
+	-- mặt quái hiện dần trong gương (nền giữ màu gương)
+	TweenService:Create(frame, TweenInfo.new(0.15), { ImageTransparency = 0 }):Play()
+	-- đứng im nhìn một nhịp rồi lao tới
+	task.delay(0.35, function()
+		if view.Parent then
+			TweenService:Create(view, TweenInfo.new(0.28, Enum.EasingStyle.Quart, Enum.EasingDirection.In), { CFrame = near }):Play()
+		end
+	end)
+	task.delay(0.6, function()
+		play2D(STINGER)
+		shake(0.7, 3.5)
+	end)
+	playAt(WHISPER, mirror.Position)
+	-- phát hết animation là biến mất luôn, đèn phòng sáng lại
+	local show = hold or animSeconds or Config.Scare.ShowSeconds
+	task.delay(show, function()
+		local fade = TweenService:Create(frame, TweenInfo.new(0.12), { ImageTransparency = 1 })
+		fade:Play()
+		fade.Completed:Wait()
+		gui:Destroy()
+		glow:Destroy()
+		restoreLamp()
+	end)
+end
+
+-- Cửa hé ---------------------------------------------------------------------
+
+local ajarClosed: { [Instance]: CFrame } = {} -- cánh đang hé → pivot lúc đóng
+
+local function rotateAbout(cf: CFrame, pivot: Vector3, angle: number): CFrame
+	return CFrame.new(pivot) * CFrame.Angles(0, angle, 0) * CFrame.new(-pivot) * cf
+end
+
+local function setAjar(leaf: Instance, open: boolean)
+	if not leaf:IsA("PVInstance") then
+		return
+	end
+	local node = leaf :: PVInstance
+	if not open then
+		local closed = ajarClosed[node]
+		ajarClosed[node] = nil
+		if closed and node:GetAttribute("Open") == false then
+			node:PivotTo(closed)
+		end
+		return
+	end
+	local hinge = node:FindFirstChild("BanLe", true)
+	if not (hinge and hinge:IsA("Attachment")) or ajarClosed[node] then
+		return
+	end
+	local huong = node:GetAttribute("HuongMo")
+	local current: Instance? = node.Parent
+	while huong == nil and current and current ~= workspace do
+		huong = current:GetAttribute("HuongMo")
+		current = current.Parent
+	end
+	if huong ~= 1 and huong ~= -1 then
+		huong = 1
+	end
+	local closed = node:GetPivot()
+	ajarClosed[node] = closed
+	-- server mở / đóng cửa thật: vị trí cánh từ server đè lên, bỏ trạng thái hé
+	local conn: RBXScriptConnection? = nil
+	conn = node:GetAttributeChangedSignal("Open"):Connect(function()
+		if ajarClosed[node] == closed then
+			ajarClosed[node] = nil
+		end
+		if conn then
+			conn:Disconnect()
+		end
+	end)
+	local pivot = (hinge :: Attachment).WorldPosition
+	local angle = -(huong :: number) * math.rad(Config.Scare.AjarDegrees)
+	local value = Instance.new("NumberValue")
+	value.Changed:Connect(function(a: number)
+		if ajarClosed[node] == closed and node:GetAttribute("Open") == false then
+			node:PivotTo(rotateAbout(closed, pivot, angle * a))
+		end
+	end)
+	local tween = TweenService:Create(value, TweenInfo.new(AJAR_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Value = 1 })
+	tween.Completed:Connect(function()
+		value:Destroy()
+	end)
+	tween:Play()
+end
+
+-- Chạy cảnh hù ngay trên máy này (thử / xem model). hold: giữ quái bấy nhiêu giây thay cho ShowSeconds
+function ScareFx.Play(kind: string, arg: any, hold: number?, extra: any?)
+	if kind == "Door" and typeof(arg) == "CFrame" then
+		if extra == "Stand" then
+			scareDoorStand(arg, hold)
+		else
+			scareDoor(arg, hold)
+		end
+	elseif kind == "Mirror" and typeof(arg) == "Instance" and arg:IsA("BasePart") then
+		scareMirror(arg, hold, if typeof(extra) == "Instance" then extra else nil)
+	end
+end
+
+function ScareFx.Ajar(leaf: Instance, open: boolean)
+	setAjar(leaf, open)
+end
+
+function ScareFx.Init(c: { [string]: any })
+	controllers = c
+end
+
+function ScareFx.Start()
+	Net.OnClient("Fx", function(kind: any, scareKind: any, arg: any, extra: any)
+		if kind ~= "Scare" then
+			return
+		end
+		if scareKind == "Ajar" then
+			if typeof(arg) == "Instance" then
+				setAjar(arg, extra == true)
+			end
+			return
+		end
+		ScareFx.Play(scareKind, arg, nil, extra)
+	end)
+	task.spawn(preload)
+end
+
+return ScareFx

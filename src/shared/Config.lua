@@ -327,6 +327,52 @@ Config.Intruder = {
 	RedOutlineRange = 80,      -- stud: client vẽ viền đỏ quanh tòa có Intruder trong tầm này
 }
 
+-- Cảnh hù ngẫu nhiên (Thành 02/12, bản thử; Monsters/ScareService + client Monsters/ScareFx).
+-- Chỉ người bị hù thấy quái (dựng ở client), trừ SanityLoss. Model: ReplicatedStorage/ScareModels/<Model>.
+Config.Scare = {
+	Enabled = true,
+	Model = "Ghost",              -- tên model trong ReplicatedStorage/ScareModels
+	SanityLoss = 5,               -- mỗi lần bị hù
+	StartGraceSeconds = 0,        -- vào đêm bấy nhiêu giây mới bắt đầu hù (60 → 30 → 0: hù ngay từ đầu, Thành 02/12)
+	CooldownSeconds = 90,         -- mỗi người: hai lần hù cách nhau ít nhất bấy nhiêu giây
+	MaxPerNight = 4,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần
+	QuietMonsterDistance = 40,    -- stud: quái thật gần hơn thì không hù (đang căng sẵn); đang bị dí cũng không
+	ShowSeconds = 1.3,            -- quái hiện bấy nhiêu giây rồi biến mất
+
+	-- Mở cửa: người vừa mở (gần cửa nhất, trong DoorOpenerRange) có DoorChanceFirst bị hù nếu đêm nay chưa bị
+	-- hù kiểu này lần nào, đã bị rồi thì DoorChance (Thành 02/12)
+	DoorChanceFirst = 0.6,
+	DoorChance = 0.1,
+	DoorStandSeconds = 1.5,       -- (Thành 02/12, cần test lại) mở cửa thường: quái chỉ đứng yên bấy nhiêu giây rồi biến mất
+	DoorSanityLoss = 0,           -- mở cửa thường không trừ sanity (cửa hé, gương vẫn trừ SanityLoss)
+	DoorOpenerRange = 9,
+	DoorBehind = 4,               -- stud: quái đứng phía bên kia khung cửa, cách tâm cửa bấy nhiêu
+	DoorLunge = 2.5,              -- stud: lao về phía người chơi
+
+	-- Gương (Thành 02/12): part tag ScareMirror hoặc tên Guong. Hết StartGraceSeconds, mỗi gương có MirrorArmChance
+	-- được "gài" cho cả đêm: đèn phòng đó (đèn tag PowerGrid/FlickerLight gần nhất phía mặt soi, trong MirrorLampRange)
+	-- chớp tắt. Ai đứng trong MirrorRange nhìn vào gương gài (lệch tối đa MirrorLookAngle độ) liên tục MirrorLookSeconds
+	-- là chắc chắn bị hù (bỏ qua cooldown, giới hạn mỗi đêm), xong gương hết gài, đèn sáng lại bình thường.
+	-- Gương không gài thì không hù, đèn sáng bình thường.
+	MirrorScare = true,
+	MirrorArmChance = 0.5,
+	MirrorLampRange = 18,
+	MirrorRange = 10,
+	MirrorLookAngle = 30,
+	MirrorLookSeconds = 0.8,
+
+	-- Cửa hé: người lại gần (AjarMinRange–AjarRange stud, cửa trước mặt, nhìn thấy) một cửa bản lề đang đóng,
+	-- không khoá thì có AjarChanceFirst / AjarChance cửa đó hé ra AjarDegrees độ (chỉ máy người đó thấy). Người đó mở cửa ấy ra
+	-- là bị hù (quái sau cửa). Không mở trong AjarSeconds thì cửa khép lại. Mỗi cửa gieo lại sau AjarRetrySeconds
+	AjarChanceFirst = 0.6,        -- đêm nay chưa bị hù cửa hé lần nào (Thành 02/12)
+	AjarChance = 0.15,            -- đã bị hù cửa hé rồi
+	AjarRange = 16,
+	AjarMinRange = 6,
+	AjarDegrees = 10,
+	AjarSeconds = 45,
+	AjarRetrySeconds = 60,
+}
+
 Config.Lighting = {
 	FlickerStepSeconds = 0.08,    -- nhịp đổi sáng/tắt khi đèn chập chờn
 	FlickerOnChance = 0.6,        -- xác suất đèn sáng ở mỗi nhịp chập chờn
