@@ -331,7 +331,7 @@ local function makeLabel(point: Vector3, text: string): Instance
 	anchor.Name = "RouteLabel"
 	anchor.WorldPosition = point + Vector3.new(0, ROUTE_LABEL_HEIGHT, 0)
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(40, 24)
+	gui.Size = UDim2.fromOffset(120, 72) -- gấp 3 bản đầu (40 × 24) cho dễ đọc khi đi đặt tuyến
 	gui.AlwaysOnTop = true
 	gui.LightInfluence = 0
 	gui.Parent = anchor

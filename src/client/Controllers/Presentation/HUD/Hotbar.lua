@@ -110,6 +110,8 @@ local LOOK = {
 	PickupNameSize = 14,
 	UseSeconds = 0.25, -- icon thu nhỏ khi dùng/bỏ đồ
 	DropHint = "bỏ", -- "[G] bỏ"
+	DropHintSize = 18, -- chữ thường "bỏ" cỡ này thì cao ngang chữ G trong ô phím (Key.TextSize 13, chữ hoa)
+	DropHintScale = 1.25, -- phóng cả cụm "[G] bỏ" (ô phím G và chữ), canh giữa theo chiều cao ô
 	DropKey = "G",
 	DemoItems = true, -- true: 2 ô đồ chạy dữ liệu giả (ItemService còn stub); false: đọc Item1/Item2 thật
 }
@@ -521,17 +523,21 @@ function Hotbar.Build(ctx: Util.Context)
 	table.insert(itemSlots, buildItemSlot("Item2", "2", itemX + look.SlotSize + look.SlotGap))
 
 	-- Gợi ý "[G] bỏ" bên phải hàng ô, chỉ hiện khi đang có đồ
-	dropHint = plainFrame("DropHint", Vector2.new(60, look.Key.H), Vector2.new(width + 10, (look.SlotSize - look.Key.H) / 2), root)
+	dropHint = plainFrame("DropHint", Vector2.new(60, look.Key.H), Vector2.new(width + 10, look.SlotSize / 2), root)
+	dropHint.AnchorPoint = Vector2.new(0, 0.5) -- phóng quanh mép trái, giữa chiều cao
+	local dropScale = Instance.new("UIScale")
+	dropScale.Scale = look.DropHintScale
+	dropScale.Parent = dropHint
 	keyChip(look.DropKey, dropHint, UDim2.fromOffset(0, 0), Vector2.zero)
 	local hint = Instance.new("TextLabel")
 	hint.BackgroundTransparency = 1
 	hint.Position = UDim2.fromOffset(look.Key.W + 6, 0)
 	hint.Size = UDim2.fromOffset(40, look.Key.H)
 	hint.FontFace = look.NameFont
-	hint.TextSize = 13
+	hint.TextSize = look.DropHintSize
 	hint.TextXAlignment = Enum.TextXAlignment.Left
 	hint.TextColor3 = look.TextColor
-	hint.TextTransparency = 0.3
+	hint.TextTransparency = 0
 	hint.TextStrokeTransparency = look.TextStrokeTransparency
 	hint.Text = look.DropHint
 	hint.Parent = dropHint
