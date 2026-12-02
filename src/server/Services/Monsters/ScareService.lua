@@ -4,9 +4,10 @@
 --        DoorChanceFirst (lần đầu trong đêm) / DoorChance bị hù: quái đứng yên phía bên kia khung cửa DoorStandSeconds
 --        rồi biến mất, không trừ sanity (DoorSanityLoss).
 --   Gương (tắt khi Config.Scare.MirrorScare = false): part tag ScareMirror hoặc tên "Guong". Hết StartGraceSeconds,
---        mỗi gương có MirrorArmChance được gài cho cả đêm: đèn phòng đó chớp tắt (LightingService.Flicker liên tục).
+--        gài 1 gương ngẫu nhiên (mỗi lúc chỉ 1 gương): đèn phòng đó chớp tắt (LightingService.Flicker liên tục).
 --        Ai nhìn vào gương gài liên tục MirrorLookSeconds là chắc chắn bị hù (bỏ qua cooldown và giới hạn đêm):
---        trong gương hiện mặt quái lao tới mặt kính; xong gương hết gài, đèn sáng lại. Gương không gài: không hù.
+--        trong gương hiện mặt quái lao tới mặt kính; xong gương hết gài, đèn sáng lại, MirrorRearmSeconds sau gài
+--        gương khác. Gương không gài: không hù.
 --   Cửa hé: người lại gần một cửa bản lề đang đóng (trước mặt, nhìn thấy) có AjarChanceFirst (chưa bị hù cửa hé
 --        lần nào trong đêm) / AjarChance cửa đó hé ra một chút
 --        (chỉ máy người đó thấy, Fx "Scare" "Ajar"). Người đó mở cửa ấy ra là luôn bị hù: quái sau cửa phát animation
@@ -14,7 +15,7 @@
 --   Chỉ người bị hù thấy (server gửi Fx "Scare", client Monsters/ScareFx dựng quái cục bộ), trừ SanityLoss.
 --   Không hù khi: chưa vào đêm đủ StartGraceSeconds, không Alive, đang bị dí (ChasedBy), quái thật trong
 --   QuietMonsterDistance, chưa hết CooldownSeconds, đã đủ MaxPerNight.
--- Lệnh debug: /debug scare door | mirror | ajar | arm [all|off] | here | info
+-- Lệnh debug: /debug scare door | mirror | ajar | arm [all|off] | here [stand] | info
 --   door: cửa gần nhất; mirror: gương gần nhất; ajar: hé cửa gần nhất (mở ra là bị hù);
 --   arm: gài gương gần nhất (all: gài mọi gương, off: gỡ hết); here [stand] (stand: kiểu mở cửa thường, đứng yên); here: quái hiện trước mặt (xem model). Bỏ qua tỉ lệ và cooldown.
 local CollectionService = game:GetService("CollectionService")
@@ -46,7 +47,8 @@ local services: { [string]: any } = {}
 local tracks: { [Player]: PlayerTrack } = {}
 local mirrors: { BasePart } = {}
 local nightStarted: number? = nil
-local armRolled = false -- đêm nay đã gieo gài gương chưa
+local nextArmAt: number? = nil -- os.clock() lúc được gài gương tiếp theo (nil: ngoài đêm)
+local lastMirror: BasePart? = nil -- gương vừa hù, lần gài sau ưu tiên gương khác
 local armed: { [BasePart]: Instance } = {} -- gương đang gài → đèn của phòng đó
 local FLICKER_PULSE = 0.6 -- giây: mỗi nhịp gia hạn chập chờn cho đèn phòng có gương gài
 local LAMP_RADIUS = 1.5 -- stud: Flicker quanh tâm đèn, chỉ trúng đúng đèn đó
@@ -430,19 +432,33 @@ local function armMirror(mirror: BasePart): boolean
 	return true
 end
 
--- Hết thời gian đầu đêm: mỗi gương gieo MirrorArmChance để gài cả đêm
-local function rollArms()
-	table.clear(armed)
+-- Gài 1 gương ngẫu nhiên (ưu tiên khác gương vừa hù; gương không có đèn thì thử gương khác)
+local function armRandom()
+	local pool: { BasePart } = {}
 	for _, mirror in mirrors do
-		if mirror.Parent ~= nil and math.random() < Config.Scare.MirrorArmChance then
-			armMirror(mirror)
+		if mirror.Parent ~= nil and mirror ~= lastMirror then
+			table.insert(pool, mirror)
 		end
 	end
-	local n = 0
-	for _ in armed do
-		n += 1
+	if #pool == 0 and lastMirror and lastMirror.Parent ~= nil then
+		table.insert(pool, lastMirror)
 	end
-	print(`[ScareService] Gài {n}/{#mirrors} gương đêm nay`)
+	while #pool > 0 do
+		local mirror = table.remove(pool, math.random(#pool)) :: BasePart
+		if armMirror(mirror) then
+			print(`[ScareService] Gài gương {mirror:GetFullName()}`)
+			return
+		end
+	end
+end
+
+-- Gương gài vừa hù xong: hết gài, MirrorRearmSeconds sau mới gài gương tiếp
+local function mirrorFired(mirror: BasePart)
+	armed[mirror] = nil
+	lastMirror = mirror
+	if nextArmAt ~= nil then
+		nextArmAt = os.clock() + Config.Scare.MirrorRearmSeconds
+	end
 end
 
 -- Đèn phòng có gương gài: gia hạn chập chờn liên tục; gỡ gài thì hết nhịp là đèn sáng lại
@@ -494,7 +510,7 @@ local function stepMirrors(dt: number, _now: number)
 			continue
 		end
 		local lamp = armed[mirror]
-		armed[mirror] = nil -- hết gài: đèn thôi chớp (client tắt hẳn đèn trong lúc hù rồi trả về bình thường)
+		mirrorFired(mirror) -- hết gài: đèn thôi chớp (client tắt hẳn đèn trong lúc hù rồi trả về bình thường)
 		t.lookMirror, t.lookTime = nil, 0
 		fire(p, "Mirror", mirror, lamp)
 	end
@@ -542,7 +558,9 @@ local function registerDebug()
 			end
 			local m = mirror :: BasePart
 			local lamp = armed[m] or lampOf(m)
-			armed[m] = nil
+			if armed[m] then
+				mirrorFired(m)
+			end
 			fire(p, "Mirror", mirror, lamp)
 			print(`[ScareService] Hù gương {mirror:GetFullName()} (cách {math.floor(((mirror :: BasePart).Position - root.Position).Magnitude)} stud)`)
 		elseif what == "ajar" then
@@ -568,13 +586,19 @@ local function registerDebug()
 		elseif what == "arm" then
 			if arg2 == "off" then
 				table.clear(armed)
-				print("[ScareService] Gỡ gài mọi gương")
+				if nextArmAt ~= nil then
+					nextArmAt = os.clock() + Config.Scare.MirrorRearmSeconds
+				end
+				print(`[ScareService] Gỡ gài mọi gương, {Config.Scare.MirrorRearmSeconds} giây sau gài lại`)
 			elseif arg2 == "all" then
+				-- chỉ để thử: gài cùng lúc mọi gương
 				for _, mirror in mirrors do
 					armMirror(mirror)
 				end
 			else
+				-- gài gương gần nhất, gỡ gương đang gài khác (vẫn chỉ 1 gương)
 				local mirror = nearest(mirrors :: any, root.Position)
+				table.clear(armed)
 				if mirror and armMirror(mirror :: BasePart) then
 					print(`[ScareService] Gài {mirror:GetFullName()}, đèn {armed[mirror :: BasePart]:GetFullName()}`)
 				end
@@ -594,6 +618,9 @@ local function registerDebug()
 			print(`[ScareService] {#mirrors} gương; {p.Name}: đã hù {t.count}/{Config.Scare.MaxPerNight} (cửa {t.doorCount}, cửa hé {t.ajarCount}), lần trước cách {math.floor(os.clock() - t.last)} giây, được hù ngay: {canScare(p, os.clock())}, vào đêm: {nightStarted ~= nil}`)
 			for mirror, lamp in armed do
 				print(`[ScareService]   gài: {mirror:GetFullName()} → đèn {lamp:GetFullName()}`)
+			end
+			if next(armed) == nil and nextArmAt ~= nil then
+				print(`[ScareService]   chưa gài gương nào, gài lại sau {math.max(0, math.ceil(nextArmAt - os.clock()))} giây`)
 			end
 		end
 	end)
@@ -640,18 +667,20 @@ function ScareService.Start()
 						t.last = now - Config.Scare.CooldownSeconds + Config.Scare.StartGraceSeconds
 					end
 				end
-				if not armRolled and now - (nightStarted :: number) >= Config.Scare.StartGraceSeconds then
-					armRolled = true
-					if Config.Scare.MirrorScare then
-						rollArms()
-					end
+				if nextArmAt == nil then
+					nextArmAt = (nightStarted :: number) + Config.Scare.StartGraceSeconds
+				end
+				if Config.Scare.MirrorScare and next(armed) == nil and now >= (nextArmAt :: number) then
+					nextArmAt = now + Config.Scare.MirrorRearmSeconds -- không gài được (không gương có đèn) thì thử lại sau
+					armRandom()
 				end
 				pulseLamps()
 				stepMirrors(dt, now)
 				stepAjar(now)
 			elseif nightStarted ~= nil then
 				nightStarted = nil
-				armRolled = false
+				nextArmAt = nil
+				lastMirror = nil
 				table.clear(armed)
 				for _, p in Players:GetPlayers() do
 					clearAjar(p)
