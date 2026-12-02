@@ -103,8 +103,33 @@ local function onCharacter(character: Model)
 	end
 end
 
+-- Tìm lại đèn server trên đầu hiện tại (Head có thể bị thay khi MacDongPhuc mặc đồ)
+local function currentServerHotspot(): SpotLight?
+	local current = serverHotspot
+	if current and current:IsDescendantOf(workspace) then
+		return current
+	end
+	serverHotspot = nil
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	local attachment = head and head:FindFirstChild(SERVER_ATTACHMENT)
+	if attachment == nil then
+		return nil
+	end
+	for _, light in attachment:GetChildren() do
+		if light:IsA("Light") then
+			light.Brightness = 0 -- chỉ trên máy này
+			if light.Name == "Hotspot" and light:IsA("SpotLight") then
+				serverHotspot = light
+			end
+		end
+	end
+	return serverHotspot
+end
+
 local function updateRig(dt: number, camera: Camera)
-	local lit = serverHotspot ~= nil and serverHotspot.Enabled
+	local found = currentServerHotspot()
+	local lit = found ~= nil and found.Enabled
 	hotspot.Enabled = lit
 	if spill then
 		spill.Enabled = lit
