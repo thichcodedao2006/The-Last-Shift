@@ -152,12 +152,22 @@ local function setup(p: Player)
 	p:SetAttribute("Battery", 1)
 	p:SetAttribute("FlashlightOn", false)
 
-	if p.Character then
-		task.spawn(attachLight, state, p.Character)
-	end
-	p.CharacterAdded:Connect(function(character)
+	-- Gắn đèn khi có nhân vật; Head bị thay (MacDongPhuc gọi ApplyDescription, đổi vai trò...) thì gắn lại
+	local function watch(character: Model)
 		attachLight(state, character)
-	end)
+		character.ChildAdded:Connect(function(child)
+			if child.Name == "Head" and child:IsA("BasePart") then
+				local current = state.attachment
+				if current == nil or current.Parent ~= child then
+					attachLight(state, character)
+				end
+			end
+		end)
+	end
+	if p.Character then
+		task.spawn(watch, p.Character)
+	end
+	p.CharacterAdded:Connect(watch)
 end
 
 local function canToggle(p: Player): boolean

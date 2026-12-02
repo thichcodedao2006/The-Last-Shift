@@ -1,78 +1,67 @@
 --!strict
--- Controllers/Player/PlayerAnimation (bản 2, đề xuất 30/11)
--- Phát animation cho nhân vật của chính mình. Rig FBX có AnimationController giống quái; Animator phải có sẵn
--- trong AnimationController của model (tạo trên server) thì người khác mới thấy.
--- Clip lấy từ folder "Animations" trong character; không có thì ReplicatedStorage/Shared/Animations/NguoiChoi.
---   Di chuyển (lặp): Dung, Di, Chay, DiCham (nhận cả Idle, Walk, Run, SlowWalk)
---   Nằm:             Guc  State thành Downed (quái thả xuống): phát 1 lần, giữ khung cuối
---                    Bo   nằm mà di chuyển (lặp, theo tốc độ bò; đứng yên thì dừng hình)
---   Người cứu:       BatDauCuu (1 lần) → Cuu (lặp) trong lúc giữ E → CuuXong (1 lần) khi cứu xong
---   Người được cứu:  DuocCuu (lặp) khi có người giữ E cứu mình → DuocCuuXong (1 lần) khi đứng dậy
--- Khoá điều khiển khi: đang ngã (Guc), đang cứu, đang được cứu, đang phát CuuXong / DuocCuuXong.
--- Cứu bị ngắt (thả E, bị bắt, người nằm chết…) thì dừng animation và trả điều khiển ngay.
--- Attribute BaseSpeed (stud/giây) trên clip đi lại: tốc độ clip được làm, để chân không trượt.
+-- Controllers/Player/PlayerAnimation (bản 3 · R15 + gói nhân vật v1.3 · 02/12)
+-- Thay bản 2 (viết cho rig mesh BaoVe_Rig). Id anim lấy từ ReplicatedStorage/HoatAnhNguoiChoi (HA.Id).
+--
+-- Đi / chạy / đứng / nhảy: để Animate R15 mặc định của Roblox lo. Module này chỉ đè lên khi cần:
+--   Bị bắt (State -> Downed)         : BiTom (1 lần), sau đó NamBo (nằm yên) / BoTruon (bò, theo tốc độ)
+--   Có đồng đội giữ E cứu mình       : DuocCuu (lặp)
+--   Được cứu xong (giữ đủ E)         : DuocCuuDay (1 lần)
+--   Tự đứng dậy (hết giờ / debug)    : DungDay (1 lần)
+--   Mình giữ E cứu người khác        : CuuDongDoi (lặp) -> CuuKeoDay (1 lần) khi cứu xong; bị ngắt thì dừng ngay
+--   Chết                             : dừng hết
+-- Anim phát trên Animator của Humanoid ở client chủ nhân vật nên tự replicate cho người khác thấy.
+-- Khoá điều khiển khi: đang cứu, đang được cứu, đang phát BiTom / DuocCuuDay / DungDay / CuuKeoDay.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local HA = require(ReplicatedStorage:WaitForChild("HoatAnhNguoiChoi")) :: any
 
-local FADE = 0.2                    -- giây chuyển giữa 2 animation
-local IDLE_BELOW = 0.5              -- stud/giây: chậm hơn thì coi như đứng yên
-local MIN_RATE, MAX_RATE = 0.5, 1.6 -- giới hạn tốc độ phát clip đi lại
-local HOLD_BEFORE_END = 0.1         -- giây: clip giữ khung cuối dừng ở đây
-local DONE_GRACE = 0.15             -- giây: InteractId xoá sát InteractEnd vẫn tính là cứu xong
-local REVIVE_TAG = "Revivable"      -- KnockdownService gắn lên character người đang nằm
+local FADE = 0.2              -- giây chuyển giữa 2 anim
+local IDLE_BELOW = 0.5        -- stud/giây: chậm hơn thì coi như nằm yên
+local MIN_RATE, MAX_RATE = 0.4, 1.4
+local CRAWL_BASE = 7          -- stud/giây mà anim BoTruon được làm (GDD 4.8)
+local DONE_GRACE = 0.15       -- giây: InteractId xoá sát InteractEnd vẫn tính là cứu xong
+local REVIVED_MEMORY = 0.5    -- giây: vừa có người cứu trước khi đứng dậy thì coi là "được cứu"
+local REVIVE_TAG = "Revivable"
 
-type Clip = { looped: boolean, priority: Enum.AnimationPriority, aliases: { string }? }
+local P = Enum.AnimationPriority
+type Clip = { looped: boolean, priority: Enum.AnimationPriority }
 local CLIPS: { [string]: Clip } = {
-	Dung = { looped = true, priority = Enum.AnimationPriority.Idle, aliases = { "Idle" } },
-	Di = { looped = true, priority = Enum.AnimationPriority.Movement, aliases = { "Walk" } },
-	Chay = { looped = true, priority = Enum.AnimationPriority.Movement, aliases = { "Run" } },
-	DiCham = { looped = true, priority = Enum.AnimationPriority.Movement, aliases = { "SlowWalk" } },
-	Bo = { looped = true, priority = Enum.AnimationPriority.Action, aliases = { "Crawl" } },
-	Cuu = { looped = true, priority = Enum.AnimationPriority.Action },
-	DuocCuu = { looped = true, priority = Enum.AnimationPriority.Action },
-	Guc = { looped = false, priority = Enum.AnimationPriority.Action2, aliases = { "Downed" } },
-	BatDauCuu = { looped = false, priority = Enum.AnimationPriority.Action2 },
-	CuuXong = { looped = false, priority = Enum.AnimationPriority.Action2 },
-	DuocCuuXong = { looped = false, priority = Enum.AnimationPriority.Action2 },
+	BiTom = { looped = false, priority = P.Action3 },
+	NamBo = { looped = true, priority = P.Action },
+	BoTruon = { looped = true, priority = P.Action },
+	DuocCuu = { looped = true, priority = P.Action2 },
+	DuocCuuDay = { looped = false, priority = P.Action3 },
+	DungDay = { looped = false, priority = P.Action3 },
+	CuuDongDoi = { looped = true, priority = P.Action2 },
+	CuuKeoDay = { looped = false, priority = P.Action3 },
 }
-local MOVING = { Di = true, Chay = true, DiCham = true, Bo = true }
-local HOLD_END = { Guc = true } -- clip 1 lần giữ khung cuối thay vì tắt
-local LOCK_ONESHOT = { Guc = true, BatDauCuu = true, CuuXong = true, DuocCuuXong = true }
-
-type OneShot = { name: string, track: AnimationTrack, holding: boolean }
+local LOCK_ONESHOT = { BiTom = true, DuocCuuDay = true, DungDay = true, CuuKeoDay = true }
 
 local PlayerAnimation = {}
 
 local player = Players.LocalPlayer
 local tracks: { [string]: AnimationTrack } = {}
-local baseSpeed: { [string]: number } = {}
-local loop: string? = nil      -- clip lặp đang phát
-local oneShot: OneShot? = nil  -- clip 1 lần đang phát (đè lên clip lặp)
-local character: Model? = nil
+local loop: string? = nil
+local oneShot: string? = nil
 local humanoid: Humanoid? = nil
 local root: BasePart? = nil
 local lastState: any = nil
 local wasReviving = false
 local reviveEnd = 0
+local lastRevivedAt = -math.huge
 local locked = false
 
-local function defaultSpeed(name: string): number
-	local s = Config.Stamina
-	if name == "Chay" then
-		return s.RunSpeed
-	elseif name == "DiCham" then
-		return s.CrouchSpeed
-	elseif name == "Bo" then
-		return s.CrawlSpeed
-	end
-	return s.WalkSpeed
+local function crawlBase(): number
+	local s = (Config :: any).Stamina
+	local v = if s then s.CrawlSpeed else nil
+	return if typeof(v) == "number" and v > 0 then v else CRAWL_BASE
 end
 
--- Bật/tắt điều khiển của PlayerModule mặc định (cùng cách CatchCamera)
+-- Bật/tắt điều khiển của PlayerModule mặc định
 local function setControls(enabled: boolean)
 	local scripts = player:FindFirstChild("PlayerScripts")
 	local playerModule = scripts and scripts:FindFirstChild("PlayerModule")
@@ -102,50 +91,13 @@ local function setLocked(want: boolean)
 	end
 end
 
-local function folderOf(model: Model): Instance?
-	local own = model:FindFirstChild("Animations")
-	if own then
-		return own
-	end
-	local shared = ReplicatedStorage.Shared:FindFirstChild("Animations")
-	return if shared then shared:FindFirstChild("NguoiChoi") else nil
-end
-
-local function findClip(folder: Instance, name: string, clip: Clip): Animation?
-	local found = folder:FindFirstChild(name)
-	if found == nil and clip.aliases then
-		for _, alt in clip.aliases do
-			found = folder:FindFirstChild(alt)
-			if found then
-				break
-			end
-		end
-	end
-	return if found and found:IsA("Animation") and found.AnimationId ~= "" then found else nil
-end
-
--- Ưu tiên Animator trong AnimationController của rig (giống MonsterAnimation), không có thì của Humanoid
-local function animatorOf(model: Model, hum: Humanoid): Animator?
-	local deadline = os.clock() + 5
-	repeat
-		local controller = model:FindFirstChildWhichIsA("AnimationController", true)
-		local found = (controller or hum):FindFirstChildOfClass("Animator")
-		if found then
-			return found
-		end
-		task.wait(0.1)
-	until os.clock() > deadline
-	return nil
-end
-
 local function clear()
 	for _, track in tracks do
 		track:Stop(0)
 	end
 	table.clear(tracks)
-	table.clear(baseSpeed)
 	loop, oneShot = nil, nil
-	character, humanoid, root = nil, nil, nil
+	humanoid, root = nil, nil
 	wasReviving = false
 	setLocked(false)
 end
@@ -157,39 +109,43 @@ local function load(model: Model)
 	if hum == nil or not hum:IsA("Humanoid") or r == nil or not r:IsA("BasePart") then
 		return
 	end
-	local folder = folderOf(model)
-	local animator = animatorOf(model, hum)
-	if folder == nil or animator == nil then
-		warn(`[PlayerAnimation] {model.Name}: thiếu folder Animations hoặc Animator`)
+	if hum.RigType ~= Enum.HumanoidRigType.R15 then
+		warn(`[PlayerAnimation] {model.Name} không phải R15, anim v1.3 sẽ không khớp`)
+	end
+	local animator = hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 5)
+	if animator == nil or not animator:IsA("Animator") then
+		warn(`[PlayerAnimation] {model.Name}: không tìm thấy Animator`)
 		return
 	end
 	for name, clip in CLIPS do
-		local animation = findClip(folder, name, clip)
-		if animation then
-			local ok, track = pcall(function()
-				return (animator :: Animator):LoadAnimation(animation)
-			end)
-			if ok and track then
-				track.Looped = clip.looped
-				track.Priority = clip.priority
-				tracks[name] = track
-				local base = animation:GetAttribute("BaseSpeed")
-				baseSpeed[name] = if typeof(base) == "number" and base > 0 then base else defaultSpeed(name)
-			else
-				warn(`[PlayerAnimation] không nạp được {name} ({animation.AnimationId})`)
-			end
+		local id = HA.Id[name]
+		if typeof(id) ~= "number" or id == 0 then
+			warn(`[PlayerAnimation] chưa có id cho {name} trong HoatAnhNguoiChoi`)
+			continue
+		end
+		local anim = Instance.new("Animation")
+		anim.Name = name
+		anim.AnimationId = "rbxassetid://" .. tostring(id)
+		local ok, track = pcall(function()
+			return (animator :: Animator):LoadAnimation(anim)
+		end)
+		if ok and track then
+			track.Looped = clip.looped
+			track.Priority = clip.priority
+			tracks[name] = track
+		else
+			warn(`[PlayerAnimation] không nạp được {name} ({anim.AnimationId})`)
 		end
 	end
-	character, humanoid, root = model, hum, r
+	humanoid, root = hum, r
 	lastState = player:GetAttribute("State")
 end
 
 local function stopOneShot()
-	local shot = oneShot
-	if shot then
-		shot.track:Stop(FADE)
-		oneShot = nil
+	if oneShot and tracks[oneShot] then
+		tracks[oneShot]:Stop(FADE)
 	end
+	oneShot = nil
 end
 
 local function playOneShot(name: string)
@@ -197,7 +153,7 @@ local function playOneShot(name: string)
 	local track = tracks[name]
 	if track then
 		track:Play(FADE)
-		oneShot = { name = name, track = track, holding = false }
+		oneShot = name
 	end
 end
 
@@ -205,9 +161,8 @@ local function setLoop(name: string?)
 	if name == loop then
 		return
 	end
-	local old = loop
-	if old and tracks[old] then
-		tracks[old]:Stop(FADE)
+	if loop and tracks[loop] then
+		tracks[loop]:Stop(FADE)
 	end
 	if name and tracks[name] then
 		tracks[name]:Play(FADE)
@@ -231,6 +186,7 @@ end
 
 -- Có người khác đang giữ E vào mình
 local function beingRevivedNow(): boolean
+	local character = player.Character
 	local id = if character then character:GetAttribute("InteractId") else nil
 	if typeof(id) ~= "string" or id == "" then
 		return false
@@ -243,28 +199,6 @@ local function beingRevivedNow(): boolean
 	return false
 end
 
-local function updateOneShot()
-	local shot = oneShot
-	if shot == nil then
-		return
-	end
-	local track = shot.track
-	if HOLD_END[shot.name] then
-		if not shot.holding and track.Length > 0 then
-			if not track.IsPlaying then
-				track:Play(0) -- lỡ chạy hết trước khi kịp dừng: phát lại ở khung cuối
-				track.TimePosition = track.Length - HOLD_BEFORE_END
-			end
-			if track.TimePosition >= track.Length - HOLD_BEFORE_END then
-				track:AdjustSpeed(0)
-				shot.holding = true
-			end
-		end
-	elseif not track.IsPlaying then
-		oneShot = nil
-	end
-end
-
 local function step()
 	local r = root
 	if r == nil or r.Parent == nil then
@@ -274,73 +208,69 @@ local function step()
 	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
 	local state = player:GetAttribute("State")
 
-	-- Đổi State: gục, đứng dậy, chết
+	local revived = state == "Downed" and beingRevivedNow()
+	if revived then
+		lastRevivedAt = os.clock()
+	end
+
+	-- Đổi State
 	if state ~= lastState then
 		if state == "Downed" then
-			playOneShot("Guc")
+			playOneShot("BiTom")
 		elseif lastState == "Downed" and state == "Alive" then
-			playOneShot("DuocCuuXong")
+			setLoop(nil)
+			playOneShot(if os.clock() - lastRevivedAt < REVIVED_MEMORY then "DuocCuuDay" else "DungDay")
 		elseif state == "Dead" then
 			stopOneShot()
+			setLoop(nil)
 		end
 		lastState = state
 	end
 
-	-- Người cứu: bắt đầu → BatDauCuu; hết giữ E đúng giờ → CuuXong; bị ngắt → dừng ngay
+	-- Người cứu
 	local reviving = state == "Alive" and revivingNow()
 	if reviving and not wasReviving then
 		local finish = player:GetAttribute("InteractEnd")
 		reviveEnd = if typeof(finish) == "number" then finish else 0
-		playOneShot("BatDauCuu")
 	elseif wasReviving and not reviving then
 		if state == "Alive" and workspace:GetServerTimeNow() >= reviveEnd - DONE_GRACE then
-			playOneShot("CuuXong")
-		else
-			stopOneShot()
+			playOneShot("CuuKeoDay")
 		end
 	end
 	wasReviving = reviving
 
-	-- Người nằm: có người cứu thì bỏ dáng Guc; đã nằm yên mà bò thì bỏ Guc
-	local revived = state == "Downed" and beingRevivedNow()
-	local shot = oneShot
-	if shot and shot.name == "Guc" and shot.holding and (revived or speed > IDLE_BELOW) then
+	-- Clip 1 lần đã chạy xong
+	if oneShot and (tracks[oneShot] == nil or not tracks[oneShot].IsPlaying) then
+		oneShot = nil
+	end
+	-- Có người tới cứu thì bỏ BiTom để vào DuocCuu ngay
+	if revived and oneShot == "BiTom" then
 		stopOneShot()
 	end
-	updateOneShot()
 
 	-- Clip lặp
 	local name: string? = nil
 	if state == "Downed" then
 		if revived then
 			name = "DuocCuu"
-		elseif not (oneShot and (oneShot :: OneShot).name == "Guc") then
-			name = "Bo"
+		elseif speed > IDLE_BELOW and tracks.BoTruon then
+			name = "BoTruon"
+		else
+			name = "NamBo"
 		end
-	elseif state == "Dead" then
-		name = nil
-	elseif reviving then
-		name = "Cuu"
-	elseif speed < IDLE_BELOW or state == "Hiding" then
-		name = "Dung"
-	else
-		local mode = player:GetAttribute("MoveMode")
-		name = if mode == "Run" and tracks.Chay then "Chay"
-			elseif mode == "Slow" and tracks.DiCham then "DiCham"
-			else "Di"
+	elseif state == "Alive" and reviving then
+		name = "CuuDongDoi"
 	end
 	if name and tracks[name] == nil then
 		name = nil
 	end
 	setLoop(name)
-	if name and MOVING[name] then
-		local rate = speed / baseSpeed[name]
-		tracks[name]:AdjustSpeed(if name == "Bo" and speed < IDLE_BELOW then 0 else math.clamp(rate, MIN_RATE, MAX_RATE))
+	if name == "BoTruon" then
+		tracks.BoTruon:AdjustSpeed(math.clamp(speed / crawlBase(), MIN_RATE, MAX_RATE))
 	end
 
 	-- Khoá di chuyển
-	local current = oneShot
-	local shotLocks = current ~= nil and LOCK_ONESHOT[current.name] == true and not current.holding
+	local shotLocks = oneShot ~= nil and LOCK_ONESHOT[oneShot :: string] == true
 	setLocked(reviving or revived or shotLocks)
 end
 

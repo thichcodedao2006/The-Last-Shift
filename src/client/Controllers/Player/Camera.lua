@@ -54,6 +54,32 @@ local function isOnHead(accessory: Accessory, head: BasePart): boolean
 	return false
 end
 
+-- Khối có hàn (Weld) vào đầu không, đi ngược theo chuỗi mối hàn (phụ kiện của MacDongPhuc
+-- như mũ, băng đô, khăn, bùa là Part hàn vào Head, có món hàn nối tiếp qua món khác)
+local function weldedToHead(part: BasePart, head: BasePart): boolean
+	local current: BasePart? = part
+	for _ = 1, 6 do
+		if current == nil then
+			return false
+		end
+		local nextPart: BasePart? = nil
+		for _, child in current:GetChildren() do
+			if child:IsA("JointInstance") then
+				local joint = child :: any
+				if joint.Part1 == current and joint.Part0 then
+					nextPart = joint.Part0
+					break
+				end
+			end
+		end
+		if nextPart == head then
+			return true
+		end
+		current = nextPart
+	end
+	return false
+end
+
 -- Lập lại danh sách bộ phận (khi có nhân vật mới hoặc phụ kiện tải xong)
 local function rebuild(character: Model)
 	rebuildQueued = false
@@ -70,7 +96,10 @@ local function rebuild(character: Model)
 		end
 		local accessory = descendant:FindFirstAncestorOfClass("Accessory")
 		if accessory == nil then
-			table.insert(bodyParts, descendant)
+			-- Đồ đội đầu của MacDongPhuc: không đưa vào danh sách nào, nên luôn ẩn với chính mình
+			if head == nil or not weldedToHead(descendant, head) then
+				table.insert(bodyParts, descendant)
+			end
 		elseif head == nil or not isOnHead(accessory, head) then
 			table.insert(accessoryParts, descendant)
 		end
