@@ -347,15 +347,23 @@ Config.Scare = {
 	DoorSanityLoss = 0,           -- mở cửa thường không trừ sanity (cửa hé, gương vẫn trừ SanityLoss)
 	DoorOpenerRange = 9,
 	DoorBehind = 4,               -- stud: quái đứng phía bên kia khung cửa, cách tâm cửa bấy nhiêu
-	DoorLunge = 2.5,              -- stud: lao về phía người chơi
+	DoorLunge = 2.5,              -- (không còn dùng: cửa hé giờ lao thẳng vào camera, xem GrabSeconds)
+	GrabSeconds = 1.5,            -- (Thành 02/12) cửa hé: quái lao vào camera rồi bám mặt, lắc người chơi bấy nhiêu giây
+	GrabShake = 2.5,              -- độ: lắc camera lúc bị quái bám (6 → 2,5: nhẹ hơn)
+	SoundSeconds = 3,             -- âm hù (giật mình, thì thầm) kéo dài tối đa bấy nhiêu giây rồi tắt dần
+	-- Mở cửa thường: quái biến mất thì nghe tiếng cười tại chỗ đó (âm 3D, chỉ máy người bị hù)
+	LaughSound = "rbxassetid://7491116690", -- Creator Store "Creepy Laugh (Female)", 2,8 giây
+	LaughVolume = 1,
+	LaughSeconds = 3,             -- cười tối đa bấy nhiêu giây rồi tắt dần
 
-	-- Gương (Thành 02/12): part tag ScareMirror hoặc tên Guong. Hết StartGraceSeconds, mỗi gương có MirrorArmChance
-	-- được "gài" cho cả đêm: đèn phòng đó (đèn tag PowerGrid/FlickerLight gần nhất phía mặt soi, trong MirrorLampRange)
+	-- Gương (Thành 02/12): part tag ScareMirror hoặc tên Guong. Hết StartGraceSeconds, gài 1 gương ngẫu nhiên (mỗi lúc
+	-- chỉ 1 gương gài): đèn phòng đó (đèn tag PowerGrid/FlickerLight gần nhất phía mặt soi, trong MirrorLampRange)
 	-- chớp tắt. Ai đứng trong MirrorRange nhìn vào gương gài (lệch tối đa MirrorLookAngle độ) liên tục MirrorLookSeconds
 	-- là chắc chắn bị hù (bỏ qua cooldown, giới hạn mỗi đêm), xong gương hết gài, đèn sáng lại bình thường.
-	-- Gương không gài thì không hù, đèn sáng bình thường.
+	-- Hù xong MirrorRearmSeconds mới gài gương khác (ưu tiên gương khác gương vừa hù). Gương không gài: đèn bình thường.
 	MirrorScare = true,
-	MirrorArmChance = 0.5,
+	MirrorRearmSeconds = 300,     -- giây thật: hù gương xong bao lâu mới gài gương tiếp (5 phút)
+	MirrorDarkSeconds = 1.5,      -- (Thành 02/12) hù gương: đèn tắt hẳn bấy nhiêu giây rồi mặt quái mới hiện trong gương
 	MirrorLampRange = 18,
 	MirrorRange = 10,
 	MirrorLookAngle = 30,
@@ -366,7 +374,7 @@ Config.Scare = {
 	-- là bị hù (quái sau cửa). Không mở trong AjarSeconds thì cửa khép lại. Mỗi cửa gieo lại sau AjarRetrySeconds
 	AjarChanceFirst = 0.6,        -- đêm nay chưa bị hù cửa hé lần nào (Thành 02/12)
 	AjarChance = 0.15,            -- đã bị hù cửa hé rồi
-	AjarRange = 16,
+	AjarRange = 28,               -- (16 → 28, Thành 02/12) cách cửa bấy nhiêu stud là cửa có thể hé: người chơi thấy cửa hé từ xa hơn
 	AjarMinRange = 6,
 	AjarDegrees = 10,
 	AjarSeconds = 45,

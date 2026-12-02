@@ -1,7 +1,8 @@
 --!strict
 -- Cảnh hù phía client (K5, Thành 02/12, bản thử). Server Monsters/ScareService gửi Fx "Scare":
---   ("Scare", "Door", CFrame chỗ đứng [, "Stand"]): quái hiện tại chỗ đó (chỉ máy mình thấy), lao tới, hết animation
---        thì biến mất. "Stand" (mở cửa thường): chỉ đứng yên DoorStandSeconds rồi biến mất.
+--   ("Scare", "Door", CFrame chỗ đứng [, "Stand"]): quái hiện tại chỗ đó (chỉ máy mình thấy), lao thẳng vào camera,
+--        bám sát mặt lắc người chơi GrabSeconds rồi biến mất (cửa hé). "Stand" (mở cửa thường): chỉ đứng yên
+--        DoorStandSeconds rồi biến mất, sau đó nghe tiếng cười (LaughSound) tại chỗ đó.
 --   ("Scare", "Mirror", part gương, đèn phòng?): đèn phòng tắt hẳn (chỉ máy mình), đèn vô hình rọi gương, mặt quái
 --        hiện trong gương (nền vẫn là mặt kính) lao tới; hết animation thì biến mất, đèn phòng trả về như server.
 --   ("Scare", "Ajar", cánh cửa, true/false): hé cánh cửa AjarDegrees độ / khép lại (chỉ máy mình). Server mở
@@ -32,7 +33,10 @@ local AJAR_SECONDS = 1.6 -- cánh hé từ từ
 local MIRROR_LIGHT = Color3.fromRGB(200, 212, 235) -- đèn vô hình rọi gương khi đèn phòng tắt
 local MIRROR_FOV = 18 -- độ: ống kính camera trong gương (hẹp: cắt bớt đuôi tóc, ViewportFrame vẽ tóc không mượt)
 local MIRROR_FAR = 12 -- stud: camera lúc đầu (mặt quái nhỏ, ở xa trong gương)
-local MIRROR_NEAR = 2.6 -- stud: camera lúc lao tới (mặt kín gương)
+local MIRROR_NEAR = 4.4 -- stud: camera lúc lao tới (2,6 → 4,4: mặt cao ~2,4/3 gương, không bị viền gương cắt)
+local GRAB_DISTANCE = 1.7 -- stud: mặt quái cách camera lúc bám mặt người chơi (cửa hé)
+local GRAB_LUNGE = 0.25 -- giây: lao từ sau cửa vào camera
+local GRAB_STEP = "ScareFxGrab"
 local WARM_SECONDS = 2 -- vẽ thử model trong khung ẩn bấy nhiêu giây cho máy nạp xong mesh và da
 local READY_WAIT = 3 -- bị hù khi chưa nạp xong: chờ tối đa bấy nhiêu giây
 local PRELOAD_WAIT = 15 -- chờ tải mesh, ảnh da, animation tối đa bấy nhiêu giây
@@ -74,6 +78,9 @@ local function preloadBody()
 		for id in string.gmatch(listed, "[^,%s]+") do
 			table.insert(ids, id)
 		end
+	end
+	if type(Config.Scare.LaughSound) == "string" and Config.Scare.LaughSound ~= "" then
+		table.insert(ids, Config.Scare.LaughSound)
 	end
 	for _, d in base:GetDescendants() do
 		if d:IsA("MeshPart") and d.MeshId ~= "" then
@@ -157,22 +164,34 @@ local function waitReady()
 	end
 end
 
+-- Âm hù (stinger, thì thầm) chỉ kéo dài Config.Scare.SoundSeconds rồi tắt dần, khỏi nghe dai sau cảnh hù
+local function cut(handle: any)
+	if handle == nil then
+		return
+	end
+	task.delay(Config.Scare.SoundSeconds, function()
+		pcall(function()
+			handle:Stop(0.3)
+		end)
+	end)
+end
+
 local function play2D(id: string)
 	local audio = controllers.Audio
 	if audio and audio.Play2D then
-		audio.Play2D(id)
+		cut(audio.Play2D(id))
 	end
 end
 
 local function playAt(id: string, pos: Vector3)
 	local audio = controllers.Audio
 	if audio and audio.PlayAt then
-		audio.PlayAt(id, pos)
+		cut(audio.PlayAt(id, pos))
 	end
 end
 
--- Rung camera + giật FOV
-local function shake(seconds: number, strength: number)
+-- Rung camera + giật FOV. steady: lắc đều mạnh suốt (bị quái bám lắc), chỉ dịu ở 0,25 giây cuối
+local function shake(seconds: number, strength: number, steady: boolean?)
 	local camera = workspace.CurrentCamera
 	if camera == nil then
 		return
@@ -185,6 +204,16 @@ local function shake(seconds: number, strength: number)
 		if t >= seconds then
 			RunService:UnbindFromRenderStep(SHAKE_STEP)
 			camera.FieldOfView = baseFov
+			return
+		end
+		if steady then
+			local k = strength * math.clamp((seconds - t) / 0.25, 0, 1)
+			camera.CFrame *= CFrame.Angles(
+				math.rad(math.sin(t * 29) * k * 0.6 + (math.random() - 0.5) * k * 0.3),
+				math.rad(math.sin(t * 23) * k + (math.random() - 0.5) * k * 0.3),
+				math.rad(math.sin(t * 17) * k * 0.5)
+			)
+			camera.FieldOfView = baseFov - 4 * math.clamp((seconds - t) / 0.25, 0, 1)
 			return
 		end
 		local k = (1 - t / seconds) * strength
@@ -215,8 +244,8 @@ local function prepare(model: Model)
 end
 
 -- Phát animation một lần (không lặp). Trả về số giây tới lúc hết đoạn cần phát (tới EndAt hoặc hết clip),
--- nil nếu không có animation
-local function playAnim(model: Model, name: string): number?
+-- nil nếu không có animation; kèm track
+local function playAnim(model: Model, name: string): (number?, AnimationTrack?)
 	local anims = model:FindFirstChild("Anims")
 	local anim = anims and anims:FindFirstChild(name)
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
@@ -254,12 +283,12 @@ local function playAnim(model: Model, name: string): number?
 				track:AdjustSpeed(0)
 			end
 		end)
-		return endAt - (startAt :: number)
+		return endAt - (startAt :: number), track
 	end
 	if length > 0 then
-		return length - (startAt :: number)
+		return length - (startAt :: number), track
 	end
-	return nil
+	return nil, track
 end
 
 -- Đặt model sao cho đáy khung bao chạm `feet`, mặt theo hướng của `feet`
@@ -326,40 +355,28 @@ local function ghostLook(model: Model)
 	end)
 end
 
--- Cửa: quái đứng sau khung cửa, lao tới DoorLunge stud
-local function scareDoor(spot: CFrame, hold: number?)
-	waitReady()
-	local base = template()
-	if base == nil then
+-- Tiếng cười 3D tại một điểm (chỉ máy mình), tối đa LaughSeconds rồi tắt dần
+local function playLaugh(position: Vector3)
+	local id = Config.Scare.LaughSound
+	if type(id) ~= "string" or id == "" then
 		return
 	end
-	local model = base:Clone()
-	prepare(model)
-	place(model, spot)
-	ghostLook(model)
-	model.Parent = workspace
-	play2D(STINGER)
-	playAt(WHISPER, spot.Position)
-	shake(0.6, 3)
-
-	local start = model:GetPivot()
-	local lunge = start + start.LookVector * Config.Scare.DoorLunge
-	local value = Instance.new("CFrameValue")
-	value.Value = start
-	value.Changed:Connect(function(cf: CFrame)
-		if model.Parent then
-			model:PivotTo(cf)
-		end
-	end)
-	task.delay(0.12, function()
-		TweenService:Create(value, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = lunge }):Play()
-	end)
-	-- phát hết đoạn animation là biến mất luôn (không có animation thì giữ ShowSeconds)
-	local animSeconds = playAnim(model, "Door")
-	local show = hold or animSeconds or Config.Scare.ShowSeconds
-	task.delay(show, function()
-		fadeAndDestroy(model, 0.12)
-		value:Destroy()
+	local anchor = Instance.new("Attachment")
+	anchor.Name = "ScareLaugh"
+	anchor.Parent = workspace.Terrain
+	anchor.WorldPosition = position
+	local sound = Instance.new("Sound")
+	sound.SoundId = id
+	sound.Volume = Config.Scare.LaughVolume
+	sound.RollOffMinDistance = 6
+	sound.RollOffMaxDistance = 45
+	sound.Parent = anchor
+	sound:Play()
+	task.delay(Config.Scare.LaughSeconds, function()
+		local fade = TweenService:Create(sound, TweenInfo.new(0.3), { Volume = 0 })
+		fade:Play()
+		fade.Completed:Wait()
+		anchor:Destroy()
 	end)
 end
 
@@ -462,6 +479,133 @@ local function standPose(model: Model): () -> ()
 	end
 end
 
+-- Dáng bám người chơi (cửa hé): hai tay duỗi thẳng đặt lên hai vai người chơi, đẩy tới lui như đang lắc,
+-- đầu nhìn thẳng vào camera. Ghi Transform mỗi PreSimulation (sau khi Animator chạy) để đè lên animation.
+local function grabPose(model: Model): () -> ()
+	local head = model:FindFirstChild("Head") :: BasePart?
+	local joints: { [Instance]: boolean } = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("AnimationConstraint") or d:IsA("Motor6D") then
+			joints[d] = true
+		end
+	end
+	local started = os.clock()
+	local connection = RunService.PreSimulation:Connect(function()
+		local camera = workspace.CurrentCamera
+		if camera == nil or model.Parent == nil then
+			return
+		end
+		-- thân, chân, khuỷu, cổ tay về tư thế nghỉ (đứng thẳng, tay duỗi thẳng)
+		for joint in joints do
+			(joint :: any).Transform = CFrame.identity
+		end
+		local cam = camera.CFrame
+		local t = os.clock() - started
+		local push = math.sin(t * 22) * 0.18 -- đẩy tới lui: tay lắc vai người chơi
+		for _, side in { "Right", "Left" } do
+			local upper = model:FindFirstChild(side .. "UpperArm") :: BasePart?
+			local shoulder = upper and upper:FindFirstChild(side .. "ShoulderRigAttachment")
+			local elbow = upper and upper:FindFirstChild(side .. "ElbowRigAttachment")
+			if upper and shoulder and elbow and shoulder:IsA("Attachment") and elbow:IsA("Attachment") then
+				local frame = jointOf(upper)
+				if frame then
+					local rest = frame * shoulder.CFrame:Inverse()
+					local armDir = rest:VectorToWorldSpace(elbow.Position - shoulder.Position)
+					-- quái quay mặt về camera: tay phải quái đặt lên vai trái người chơi (bên trái camera) và ngược lại
+					local across = if side == "Right" then -1 else 1
+					local onShoulder = cam.Position + cam.RightVector * (0.85 * across) - Vector3.new(0, 1.1, 0)
+						+ cam.LookVector * push
+					rotateJoint(upper, rotationBetween(armDir, onShoulder - frame.Position))
+				end
+			end
+		end
+		if head and head.Parent then
+			local frame = jointOf(head)
+			local neckAtt = head:FindFirstChild("NeckRigAttachment")
+			if frame and neckAtt and neckAtt:IsA("Attachment") then
+				local rest = frame * neckAtt.CFrame:Inverse()
+				rotateJoint(head, rotationBetween(rest.LookVector, cam.Position - rest.Position))
+			end
+		end
+	end)
+	return function()
+		connection:Disconnect()
+	end
+end
+
+-- Cửa hé: quái từ sau cửa lao thẳng vào camera, bám sát mặt người chơi và lắc GrabSeconds rồi biến mất.
+-- Animation Door chỉ phát lúc lao tới; tới nơi thì hai tay đặt lên vai người chơi, lắc tới lui (grabPose).
+local function scareDoor(spot: CFrame, hold: number?)
+	waitReady()
+	local base = template()
+	local camera = workspace.CurrentCamera
+	if base == nil or camera == nil then
+		return
+	end
+	local model = base:Clone()
+	prepare(model)
+	place(model, spot)
+	ghostLook(model)
+	model.Parent = workspace
+	play2D(STINGER)
+	playAt(WHISPER, spot.Position)
+
+	local head = model:FindFirstChild("Head")
+	local headPart: BasePart? = if head and head:IsA("BasePart") then head else nil
+	-- vị trí đầu so với pivot, đo lại mỗi frame (animation lao tới đẩy đầu ra trước pivot)
+	local function headOffset(): Vector3
+		return if headPart then model:GetPivot():PointToObjectSpace(headPart.Position) else Vector3.new(0, 2, 0)
+	end
+	-- pivot sao cho đầu quái ở headAt, mặt quay ngang về phía toward
+	local function pivotFor(headAt: Vector3, toward: Vector3): CFrame
+		local flat = Vector3.new(toward.X - headAt.X, 0, toward.Z - headAt.Z)
+		local rot = if flat.Magnitude > 1e-3 then CFrame.lookAt(Vector3.zero, flat) else model:GetPivot().Rotation
+		return CFrame.new(headAt - rot:VectorToWorldSpace(headOffset())) * rot
+	end
+	local startHead = model:GetPivot():PointToWorldSpace(headOffset())
+
+	local _, track = playAnim(model, "Door")
+	local stopPose: (() -> ())? = nil
+	local grabSeconds = hold or Config.Scare.GrabSeconds
+	local started = os.clock()
+	-- chạy trước rung camera (Camera + 2): lấy hướng camera chưa rung, quái rung riêng
+	RunService:UnbindFromRenderStep(GRAB_STEP)
+	RunService:BindToRenderStep(GRAB_STEP, Enum.RenderPriority.Camera.Value + 1, function()
+		if model.Parent == nil then
+			RunService:UnbindFromRenderStep(GRAB_STEP)
+			return
+		end
+		local t = os.clock() - started
+		local cam = camera.CFrame
+		local target = cam.Position + cam.LookVector * GRAB_DISTANCE
+		if t < GRAB_LUNGE then
+			local a = t / GRAB_LUNGE
+			model:PivotTo(pivotFor(startHead:Lerp(target, a * a), cam.Position))
+		else
+			local j = 0.05
+			local jitter = Vector3.new((math.random() - 0.5) * j, (math.random() - 0.5) * j, (math.random() - 0.5) * j)
+			model:PivotTo(pivotFor(target + jitter, cam.Position))
+		end
+		-- lao tới nơi: bỏ animation, hai tay đặt lên vai người chơi và lắc (grabPose)
+		if t >= GRAB_LUNGE and stopPose == nil then
+			if track then
+				track:Stop(0.08)
+			end
+			stopPose = grabPose(model)
+		end
+	end)
+	task.delay(GRAB_LUNGE, function()
+		shake(grabSeconds, Config.Scare.GrabShake, true)
+	end)
+	task.delay(GRAB_LUNGE + grabSeconds, function()
+		RunService:UnbindFromRenderStep(GRAB_STEP)
+		if stopPose then
+			stopPose()
+		end
+		fadeAndDestroy(model, 0.12)
+	end)
+end
+
 -- Mở cửa thường: quái chỉ đứng yên sau khung cửa (hai tay buông xuôi, mặt nhìn người chơi), không lao tới,
 -- không rung màn hình; sau DoorStandSeconds thì biến mất
 local function scareDoorStand(spot: CFrame, hold: number?)
@@ -477,10 +621,12 @@ local function scareDoorStand(spot: CFrame, hold: number?)
 	model.Parent = workspace
 	RunService.Heartbeat:Wait() -- cho khớp đặt part đúng chỗ rồi mới tính dáng
 	local stopPose = standPose(model)
+	play2D(STINGER) -- âm giật mình giống lúc bị quái phát hiện (ChaseStinger), tối đa SoundSeconds
 	playAt(WHISPER, spot.Position)
 	task.delay(hold or Config.Scare.DoorStandSeconds, function()
 		stopPose()
 		fadeAndDestroy(model, 0.12)
+		playLaugh(spot.Position + Vector3.new(0, 4, 0)) -- biến mất rồi còn nghe cười ở chỗ đó
 	end)
 end
 
@@ -636,6 +782,14 @@ local function scareMirror(mirror: BasePart, hold: number?, lamp: Instance?)
 	local glow = mirrorLight(mirror, if normal:Dot(toward) >= 0 then normal else -normal)
 
 	gui.Parent = player:WaitForChild("PlayerGui")
+	-- đèn vừa tắt hẳn: chỉ còn gương tối và tiếng thì thầm, MirrorDarkSeconds sau mặt quái mới hiện
+	playAt(WHISPER, mirror.Position)
+	task.wait(Config.Scare.MirrorDarkSeconds)
+	if gui.Parent == nil then
+		glow:Destroy()
+		restoreLamp()
+		return
+	end
 	local animSeconds = playAnim(model, "Mirror")
 
 	-- mặt quái hiện dần trong gương (nền giữ màu gương)
@@ -650,7 +804,6 @@ local function scareMirror(mirror: BasePart, hold: number?, lamp: Instance?)
 		play2D(STINGER)
 		shake(0.7, 3.5)
 	end)
-	playAt(WHISPER, mirror.Position)
 	-- phát hết animation là biến mất luôn, đèn phòng sáng lại
 	local show = hold or animSeconds or Config.Scare.ShowSeconds
 	task.delay(show, function()
