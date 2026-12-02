@@ -129,7 +129,7 @@ Config.World = {
 
 Config.Hiding = {
 	LockerMaxSeconds = 60,        -- ở tủ quá 60 giây thì bị đẩy ra
-	HoldSeconds = 0.5,            -- thời gian giữ E để tương tác với hiding spot
+	HoldSeconds = 0,              -- (0,5 → 0, Thành 02/12) bấm E là vào / ra chỗ trốn, không cần giữ
 	LockerCloseDelay = 0.8,       -- vào tủ xong bao lâu thì cửa bắt đầu tự đóng (lúc này quái vẫn thấy)
 	LockerDoorSeconds = 0.35,     -- thời gian một lần mở/đóng cửa tủ
 	LockerDoorAngle = 100,        -- góc mở cửa tủ (độ)
@@ -417,7 +417,7 @@ Config.Interaction = {
 }
 
 Config.Door = {
-	HoldSeconds = 0.5,        -- giữ E để đóng/mở
+	HoldSeconds = 0,          -- (0,5 → 0, Thành 02/12) bấm E là đóng/mở, không cần giữ
 	SwingDegrees = 90,        -- góc mở cửa bản lề
 	AnimSeconds = 0.4,        -- thời gian chạy animation đóng/mở
 	BreachAnimSeconds = 0.15, -- quái phá xong thì cửa bật mở nhanh

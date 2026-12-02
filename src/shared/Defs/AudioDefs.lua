@@ -83,7 +83,7 @@ local Sounds: { [string]: Sound } = {
 
 	-- Ưu tiên 3: cơ thể và nhạc (2D)
 	Than_ThoGap = { Asset = "rbxassetid://137794937623196", Volume = 0.6, Looping = true },
-	Than_NhipTim = { Asset = "rbxassetid://83037903718293", Volume = 0.7, Looping = true }, -- chưa cấp quyền cho universe
+	Than_NhipTim = { Asset = "rbxassetid://83037903718293", Volume = 1.4, Looping = true }, -- chưa cấp quyền cho universe; (0,7 → 1,4, Thành 02/12) to gấp đôi
 	Nhac_RuotDuoi = { Asset = "", Volume = 0.6, Looping = true, Group = "Music" }, -- chưa có file
 }
 
