@@ -8,10 +8,13 @@
 --        Ai nhìn vào gương gài liên tục MirrorLookSeconds là chắc chắn bị hù (bỏ qua cooldown và giới hạn đêm):
 --        trong gương hiện mặt quái lao tới mặt kính; xong gương hết gài, đèn sáng lại, MirrorRearmSeconds sau gài
 --        gương khác. Gương không gài: không hù.
---   Cửa hé: người lại gần một cửa bản lề đang đóng (trước mặt, nhìn thấy) có AjarChanceFirst (chưa bị hù cửa hé
---        lần nào trong đêm) / AjarChance cửa đó hé ra một chút
---        (chỉ máy người đó thấy, Fx "Scare" "Ajar"). Người đó mở cửa ấy ra là luôn bị hù: quái sau cửa phát animation
---        lao tới, trừ SanityLoss.
+--   Cửa hé: cả server mỗi lúc chỉ 1 cửa hé, cạnh 1 người chơi bất kì: cửa bản lề đang đóng cách người đó
+--        AjarMinRange–AjarRange stud, trước mặt, nhìn thấy; mỗi (người, cánh) gieo AjarChanceFirst (người đó chưa bị
+--        hù cửa hé lần nào trong đêm) / AjarChance, gieo lại sau AjarRetrySeconds; trúng thì hé AjarDegrees độ (chỉ máy
+--        người đó thấy, Fx "Scare" "Ajar"; nhiều cặp trúng cùng lúc thì chọn ngẫu nhiên 1). Người đó đi xa quá
+--        AjarLeaveRange (hoặc không còn Alive, bị dí, cửa bị mở/khoá) thì cửa khép lại, cửa hé chuyển sang chỗ khác.
+--        Người đó mở cửa ấy ra là luôn bị hù: quái lao vào mặt, trừ SanityLoss; hù xong AjarCooldownSeconds mới có
+--        cửa hé tiếp.
 --   Chỉ người bị hù thấy (server gửi Fx "Scare", client Monsters/ScareFx dựng quái cục bộ), trừ SanityLoss.
 --   Không hù khi: chưa vào đêm đủ StartGraceSeconds, không Alive, đang bị dí (ChasedBy), quái thật trong
 --   QuietMonsterDistance, chưa hết CooldownSeconds, đã đủ MaxPerNight.
@@ -38,10 +41,10 @@ type PlayerTrack = {
 	ajarCount: number, -- số lần bị hù kiểu cửa hé trong đêm (lần đầu dùng AjarChanceFirst)
 	lookMirror: BasePart?, -- gương đang nhìn
 	lookTime: number,
-	ajar: Ajar?, -- cửa đang hé cho người này
+	ajar: Ajar?, -- cửa đang hé cho người này (cả server chỉ 1 người có)
 	ajarTried: { [Instance]: number }, -- cánh cửa → os.clock() lần gieo gần nhất
 }
-type Ajar = { door: Instance, leaf: Instance, untilTime: number }
+type Ajar = { door: Instance, leaf: Instance }
 
 local services: { [string]: any } = {}
 local tracks: { [Player]: PlayerTrack } = {}
@@ -50,6 +53,8 @@ local nightStarted: number? = nil
 local nextArmAt: number? = nil -- os.clock() lúc được gài gương tiếp theo (nil: ngoài đêm)
 local lastMirror: BasePart? = nil -- gương vừa hù, lần gài sau ưu tiên gương khác
 local armed: { [BasePart]: Instance } = {} -- gương đang gài → đèn của phòng đó
+local ajarOwner: Player? = nil -- người đang có cửa hé (cả server mỗi lúc chỉ 1)
+local ajarNextAt: number? = nil -- os.clock() lúc được hé cửa tiếp (nil: ngoài đêm); hù xong + AjarCooldownSeconds
 local FLICKER_PULSE = 0.6 -- giây: mỗi nhịp gia hạn chập chờn cho đèn phòng có gương gài
 local LAMP_RADIUS = 1.5 -- stud: Flicker quanh tâm đèn, chỉ trúng đúng đèn đó
 
@@ -209,12 +214,17 @@ local function onDoorChanged(door: Instance, state: string)
 	local t = trackOf(p)
 	local ajar = t.ajar
 	if ajar and ajar.door == door then
-		-- mở đúng cửa đang hé cho mình: luôn bị hù (chỉ cần còn Alive, không bị dí)
+		-- mở đúng cửa đang hé cho mình: luôn bị hù (chỉ cần còn Alive, không bị dí); hù xong AjarCooldownSeconds
+		-- mới có cửa hé tiếp
 		t.ajar = nil
+		ajarOwner = nil
 		local chased = p:GetAttribute("ChasedBy")
 		if p:GetAttribute("State") == "Alive" and not (type(chased) == "string" and chased ~= "") then
 			if scareDoor(p, door, true) then
 				t.ajarCount += 1
+				if ajarNextAt ~= nil then
+					ajarNextAt = os.clock() + Config.Scare.AjarCooldownSeconds
+				end
 			end
 		end
 		return
@@ -256,15 +266,25 @@ local function ajarable(leaf: Instance): Instance?
 	return door
 end
 
-local function setAjar(p: Player, door: Instance, leaf: Instance, now: number)
-	local t = trackOf(p)
-	t.ajar = { door = door, leaf = leaf, untilTime = now + Config.Scare.AjarSeconds }
+local function setAjar(p: Player, door: Instance, leaf: Instance)
+	if ajarOwner and ajarOwner ~= p then
+		local old = trackOf(ajarOwner).ajar
+		trackOf(ajarOwner).ajar = nil
+		if old and old.leaf.Parent ~= nil and old.leaf:GetAttribute("Open") == false then
+			Net.FireClient("Fx", ajarOwner, "Scare", "Ajar", old.leaf, false)
+		end
+	end
+	trackOf(p).ajar = { door = door, leaf = leaf }
+	ajarOwner = p
 	Net.FireClient("Fx", p, "Scare", "Ajar", leaf, true)
 end
 
 local function clearAjar(p: Player)
 	local t = trackOf(p)
 	local ajar = t.ajar
+	if ajarOwner == p then
+		ajarOwner = nil
+	end
 	if ajar == nil then
 		return
 	end
@@ -274,19 +294,42 @@ local function clearAjar(p: Player)
 	end
 end
 
+-- Cửa hé của người đang giữ còn hợp lệ không: người còn trong game, Alive, không bị dí, chưa đi xa quá AjarLeaveRange,
+-- cánh vẫn đóng
+local function ajarHolds(p: Player, ajar: Ajar): boolean
+	if p.Parent ~= Players or ajar.leaf.Parent == nil or ajar.leaf:GetAttribute("Open") ~= false then
+		return false
+	end
+	local chased = p:GetAttribute("ChasedBy")
+	if p:GetAttribute("State") ~= "Alive" or (type(chased) == "string" and chased ~= "") then
+		return false
+	end
+	local head = headOf(p)
+	local center = centerOf(ajar.leaf)
+	return head ~= nil and center ~= nil and (center - head).Magnitude <= Config.Scare.AjarLeaveRange
+end
+
 local function stepAjar(now: number)
 	local c = Config.Scare
+	local owner = ajarOwner
+	if owner then
+		local ajar = trackOf(owner).ajar
+		if ajar and ajarHolds(owner, ajar) then
+			return
+		end
+		-- người đó đi xa (hoặc cửa không còn hé được): khép lại; cánh đó đã gieo nên AjarRetrySeconds sau mới gieo
+		-- lại, cửa hé chuyển sang chỗ khác
+		clearAjar(owner)
+		ajarOwner = nil
+		return
+	end
+	if ajarNextAt == nil or now < ajarNextAt then
+		return
+	end
+	-- gom mọi (người, cánh) hợp lệ và gieo trúng tỉ lệ, rồi chọn ngẫu nhiên 1: cửa hé cạnh 1 người chơi bất kì
+	local candidates: { { p: Player, door: Instance, leaf: Instance } } = {}
 	local leaves = CollectionService:GetTagged("DoorLeaf")
 	for _, p in Players:GetPlayers() do
-		local t = trackOf(p)
-		local ajar = t.ajar
-		if ajar then
-			-- hết giờ, hoặc người khác đã mở cửa đó: khép lại, bỏ
-			if now > ajar.untilTime or ajar.leaf.Parent == nil or ajar.leaf:GetAttribute("Open") ~= false then
-				clearAjar(p)
-			end
-			continue
-		end
 		if not canScare(p, now) then
 			continue
 		end
@@ -294,7 +337,13 @@ local function stepAjar(now: number)
 		if head == nil then
 			continue
 		end
+		local t = trackOf(p)
+		local chance = if t.ajarCount == 0 then c.AjarChanceFirst else c.AjarChance
 		local look = services.FlashlightService.Look(p)
+		local ignore: { Instance } = {}
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
 		for _, leaf in leaves do
 			local center = centerOf(leaf)
 			if center == nil then
@@ -316,21 +365,21 @@ local function stepAjar(now: number)
 			if door == nil then
 				continue
 			end
-			local ignore: { Instance } = {}
-			if p.Character then
-				table.insert(ignore, p.Character)
-			end
 			local hit = workspace:Raycast(head, offset + offset.Unit, rayParams(ignore))
 			if hit == nil or not hit.Instance:IsDescendantOf(door) then
 				continue
 			end
 			t.ajarTried[leaf] = now
-			if math.random() < (if t.ajarCount == 0 then c.AjarChanceFirst else c.AjarChance) then
-				setAjar(p, door, leaf, now)
-				break
+			if math.random() < chance then
+				table.insert(candidates, { p = p, door = door, leaf = leaf })
 			end
 		end
 	end
+	if #candidates == 0 then
+		return
+	end
+	local pick = candidates[math.random(#candidates)]
+	setAjar(pick.p, pick.door, pick.leaf)
 end
 
 -- Gương ----------------------------------------------------------------------
@@ -581,7 +630,7 @@ local function registerDebug()
 				warn("[ScareService] Không có cửa bản lề nào đang đóng để hé")
 				return
 			end
-			setAjar(p, bestDoor, best, os.clock())
+			setAjar(p, bestDoor, best)
 			print(`[ScareService] Hé {best:GetFullName()} (cách {math.floor(bestDist)} stud)`)
 		elseif what == "arm" then
 			if arg2 == "off" then
@@ -622,6 +671,13 @@ local function registerDebug()
 			if next(armed) == nil and nextArmAt ~= nil then
 				print(`[ScareService]   chưa gài gương nào, gài lại sau {math.max(0, math.ceil(nextArmAt - os.clock()))} giây`)
 			end
+			local owner = ajarOwner
+			local ajar = owner and trackOf(owner).ajar
+			if owner and ajar then
+				print(`[ScareService]   cửa hé: {ajar.leaf:GetFullName()} cho {owner.Name}`)
+			elseif ajarNextAt ~= nil then
+				print(`[ScareService]   chưa có cửa hé, được hé sau {math.max(0, math.ceil(ajarNextAt - os.clock()))} giây`)
+			end
 		end
 	end)
 end
@@ -643,6 +699,9 @@ function ScareService.Start()
 
 	services.DoorService.Changed:Connect(onDoorChanged)
 	Players.PlayerRemoving:Connect(function(p: Player)
+		if ajarOwner == p then
+			ajarOwner = nil
+		end
 		tracks[p] = nil
 	end)
 	registerDebug()
@@ -664,11 +723,15 @@ function ScareService.Start()
 						t.count = 0
 						t.doorCount = 0
 						t.ajarCount = 0
+						table.clear(t.ajarTried)
 						t.last = now - Config.Scare.CooldownSeconds + Config.Scare.StartGraceSeconds
 					end
 				end
 				if nextArmAt == nil then
 					nextArmAt = (nightStarted :: number) + Config.Scare.StartGraceSeconds
+				end
+				if ajarNextAt == nil then
+					ajarNextAt = (nightStarted :: number) + Config.Scare.StartGraceSeconds
 				end
 				if Config.Scare.MirrorScare and next(armed) == nil and now >= (nextArmAt :: number) then
 					nextArmAt = now + Config.Scare.MirrorRearmSeconds -- không gài được (không gương có đèn) thì thử lại sau
@@ -685,6 +748,8 @@ function ScareService.Start()
 				for _, p in Players:GetPlayers() do
 					clearAjar(p)
 				end
+				ajarOwner = nil
+				ajarNextAt = nil
 			end
 		end
 	end)

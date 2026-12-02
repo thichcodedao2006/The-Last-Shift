@@ -369,16 +369,19 @@ Config.Scare = {
 	MirrorLookAngle = 30,
 	MirrorLookSeconds = 0.8,
 
-	-- Cửa hé: người lại gần (AjarMinRange–AjarRange stud, cửa trước mặt, nhìn thấy) một cửa bản lề đang đóng,
-	-- không khoá thì có AjarChanceFirst / AjarChance cửa đó hé ra AjarDegrees độ (chỉ máy người đó thấy). Người đó mở cửa ấy ra
-	-- là bị hù (quái sau cửa). Không mở trong AjarSeconds thì cửa khép lại. Mỗi cửa gieo lại sau AjarRetrySeconds
-	AjarChanceFirst = 0.6,        -- đêm nay chưa bị hù cửa hé lần nào (Thành 02/12)
+	-- Cửa hé (Thành 02/12): cả server mỗi lúc chỉ 1 cửa hé, cạnh 1 người chơi bất kì (cửa bản lề đang đóng, không khoá,
+	-- cách người đó AjarMinRange–AjarRange stud, trước mặt, nhìn thấy; chỉ máy người đó thấy). Mỗi (người, cánh) gieo
+	-- AjarChanceFirst / AjarChance, gieo lại sau AjarRetrySeconds. Người đó đi xa quá AjarLeaveRange thì cửa khép lại,
+	-- cửa hé chuyển sang chỗ khác. Người đó mở cửa ấy ra là bị hù (quái lao vào mặt); hù xong AjarCooldownSeconds
+	-- mới có cửa hé tiếp.
+	AjarChanceFirst = 0.6,        -- người đó đêm nay chưa bị hù cửa hé lần nào
 	AjarChance = 0.15,            -- đã bị hù cửa hé rồi
-	AjarRange = 28,               -- (16 → 28, Thành 02/12) cách cửa bấy nhiêu stud là cửa có thể hé: người chơi thấy cửa hé từ xa hơn
+	AjarRange = 28,               -- (16 → 28) cách cửa bấy nhiêu stud là cửa có thể hé: người chơi thấy cửa hé từ xa hơn
 	AjarMinRange = 6,
-	AjarDegrees = 10,
-	AjarSeconds = 45,
-	AjarRetrySeconds = 60,
+	AjarLeaveRange = 40,          -- người giữ cửa hé đi xa hơn bấy nhiêu stud thì cửa khép lại, hé chỗ khác
+	AjarDegrees = 15,             -- (10 → 15) độ hé
+	AjarCooldownSeconds = 300,    -- giây thật: hù cửa hé xong bao lâu mới có cửa hé tiếp (5 phút)
+	AjarRetrySeconds = 60,        -- mỗi người, mỗi cánh: gieo xong bấy nhiêu giây mới gieo lại
 }
 
 Config.Lighting = {
