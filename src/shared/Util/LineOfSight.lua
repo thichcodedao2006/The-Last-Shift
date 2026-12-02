@@ -2,7 +2,9 @@
 -- Shared/Util/LineOfSight
 -- Từ một điểm có nhìn thấy vật không: tia tới tâm khung bao hoặc tới pivot của vật không bị vật khác chắn.
 -- Thử 2 điểm vì pivot của cửa hay tủ có thể nằm ở bản lề, sát tường.
--- Part không va chạm và gần như trong suốt (vùng tag, trigger) không tính là chắn.
+-- Part không va chạm và gần như trong suốt (vùng tag, trigger) không tính là chắn. Khối va chạm vô hình có
+-- CanQuery = false (Hitbox_Gop bọc đồ đạc, khối ChanLeo_* của FurnitureBlocker) cũng không chắn: Roblox chỉ áp dụng
+-- CanQuery khi CanCollide = false, nên tia vẫn chạm các khối này và chặn nhầm nút E (Thành 02/12).
 -- Vật có ObjectValue "Vat" (TaskNode là Part ẩn đặt trong vật thật, World Contract): chạm vào Vat cũng là thấy vật.
 -- Client (Interaction) và server (InteractionService) dùng chung để hai bên quyết định giống nhau.
 local LineOfSight = {}
@@ -55,7 +57,7 @@ local function clearTo(from: Vector3, to: Vector3, target: Instance, ignore: { I
 		if visual and (part == visual or part:IsDescendantOf(visual)) then
 			return true -- chạm vật thật bao quanh marker ẩn (xe máy, tủ chìa khoá)
 		end
-		if part:IsA("BasePart") and not part.CanCollide and part.Transparency >= SEE_THROUGH then
+		if part:IsA("BasePart") and part.Transparency >= SEE_THROUGH and (not part.CanCollide or not part.CanQuery) then
 			table.insert(list, part) -- vùng vô hình: bắn lại, bỏ qua part này
 		else
 			return false -- tường hoặc vật khác chắn
