@@ -87,27 +87,28 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Repeat", Text = "Thay bình chữa cháy", Minigame = "MG6" },
 		},
 	},
-	-- T04 · lấy chìa ở 41 (bước chung, chìa mang KeyId cửa của nhóm), gom 2 chỗ hồ sơ, xếp lên kệ, khoá cửa
+	-- T04 · bẻ khoá cửa phòng (cửa đóng và khoá sẵn), vào gom 2 chỗ hồ sơ, xếp lên kệ
+	-- (trước 02/12: lấy chìa ở 41 → gom hồ sơ → xếp → khoá cửa; Thành đổi khoá cửa ở cuối thành bẻ khoá ở đầu)
 	CatHoSo = {
 		Name = "Cất hồ sơ",
 		Kind = "Chain",
 		Steps = {
-			{ Type = "Pickup", Text = "Lấy chìa", TakesKey = true, Hold = 0.5 },
+			{ Type = "Hold", Text = "Bẻ khoá cửa", Minigame = "MG8", Lockpick = true },
 			{ Type = "Pickup", Text = "Gom hồ sơ", Item = "HoSo", Hold = 0.5 },
 			{ Type = "Deliver", Text = "Xếp hồ sơ", Item = "HoSo", NoSprint = true, Minigame = "MG7" },
-			{ Type = "Hold", Text = "Khoá cửa", NeedsKey = true, Hold = 1 },
 		},
 	},
-	-- T05 · task tầm trung: tủ loa canh nhịp 18 giây, gây ồn 40 stud
+	-- T05 · task tầm trung: bẻ khoá cửa chính, lấy chìa, mở phòng máy, tủ loa canh nhịp 18 giây (gây ồn 40 stud), thu micro
+	-- (trước 02/12: khoá cửa chính ở bước cuối; Thành đổi thành bẻ khoá cửa chính ở bước đầu)
 	TatLoa = {
 		Name = "Tắt loa hội trường",
 		Kind = "Chain",
 		Steps = {
+			{ Type = "Hold", Text = "Bẻ khoá cửa chính", Minigame = "MG8", Lockpick = true },
 			{ Type = "Pickup", Text = "Lấy chìa phòng máy", TakesKey = true, Hold = 0.5 },
 			{ Type = "Hold", Text = "Mở phòng máy", NeedsKey = true, Hold = 1 },
 			{ Type = "Hold", Text = "Tắt tủ loa", Rhythm = 18, Noise = 40 },
 			{ Type = "Hold", Text = "Thu micro", Hold = 0.5 },
-			{ Type = "Hold", Text = "Khoá cửa chính", NeedsKey = true, Hold = 1 },
 		},
 	},
 }
@@ -123,7 +124,7 @@ local Templates: { [string]: Template } = {
 	DonLop = { Title = "Dọn lớp", Main = true, Steps = { 4, 2, 2 }, Buildings = { "02", "10", "11" } }, -- Đêm 2–3: 32
 	TatDenPha = { Title = "Tắt đèn pha", Main = false, Steps = { 1, 1 }, Buildings = { "43", "KTX" } }, -- Đêm 2–3: 26
 	DongKhoi = { Title = "Dọn dẹp dãy nhà", Main = true, Steps = { 4, 2 }, Buildings = { "01", "07" } }, -- Đêm 2–3: 10; Đêm 3: 01 Tây
-	CatHoSo = { Title = "Cất hồ sơ", Main = true, Steps = { 1, 2, 1, 1 }, Buildings = { "07", "10", "01" } }, -- Đêm 2–3: 12, 30
+	CatHoSo = { Title = "Cất hồ sơ", Main = true, Steps = { 1, 2, 1 }, Buildings = { "07", "10", "01" } }, -- Đêm 2–3: 12, 30
 	TatLoa = { Title = "Tắt loa", Main = true, Steps = { 1, 1, 1, 1, 1 }, Buildings = { "12" } },
 }
 

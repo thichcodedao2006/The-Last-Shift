@@ -55,9 +55,9 @@ local LOOK = {
 	HintImage = "rbxassetid://130231721641474", -- timdung_hint_drag dùng lại
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	ScreenPoint = Vector2.new(0.5, 0.5),
-	Offset = Vector2.new(0, 0),
+	Offset = Vector2.new(0, -40), -- (0 → -40, Thành 02/12) nhích lên như Treo chìa để mép dưới không đè hàng ô vật phẩm
 	MinScale = 0.5,
-	Scale = 1.4, -- căng giữa màn hình
+	Scale = 1.66, -- (1.4 → 1.66, Thành 02/12) panel cao ~740 px trên khung 1920×1080, ngang Treo chìa (344 × 2.15)
 	Size = Vector2.new(470, 446),
 	Stage = { X = 15, Y = 40, W = 440, H = 362 }, -- kệ ở trên (0–240), thùng ở dưới
 	-- Kệ (px trong khu chơi, = px Figma ÷ 2): tâm 5 ngăn, mỗi tầng: đỉnh lòng ngăn, mặt ván, chỗ dán nhãn

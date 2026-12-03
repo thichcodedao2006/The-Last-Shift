@@ -405,6 +405,43 @@ local function taskDoorOf(node: Instance): DoorData?
 	return if current then doors[current] else nil
 end
 
+-- Cửa khoá khi xong bước (node có KhoaCuaKhiXong = true; trước 02/12 là Khoá cửa chính Hội trường TatLoa_12_B5_1,
+-- nay bước đó đổi thành bẻ khoá ở đầu task, doorsNear dùng chung cho bẻ khoá cửa 2 cánh):
+--   Làm xong (Active và Done): cánh nào đang mở thì đóng lại, rồi khoá; người chơi và quái không mở được nữa.
+--   Cửa đang đóng thì chỉ khoá.
+--   Task lùi bước (Done về false): mở khoá cửa đã khoá theo task, cánh giữ nguyên.
+-- VatPath trỏ tới tên cửa. Mọi Model tag Door cùng tên, cùng thư mục, trong LOCK_NEAR stud quanh node đều khoá
+-- (cửa 2 cánh tách thành 2 Model cùng tên, như CuaChinh của Hội trường).
+local LOCK_NEAR = 10
+local lockNodeWatched: { [Instance]: boolean } = {}
+
+local function doorsNear(node: Instance): { DoorData }
+	local list: { DoorData } = {}
+	local path = node:GetAttribute("VatPath")
+	local root = workspace:FindFirstChild("CaTrucCuoi")
+	if typeof(path) ~= "string" or root == nil or not node:IsA("BasePart") then
+		return list
+	end
+	local names = string.split(path, ".")
+	local parent: Instance? = root
+	for i = 1, #names - 1 do
+		parent = if parent then parent:FindFirstChild(names[i]) else nil
+	end
+	if parent == nil then
+		return list
+	end
+	for _, child in parent:GetChildren() do
+		local door = doors[child]
+		if child.Name == names[#names] and door then
+			local center = door.model:GetBoundingBox().Position
+			if (center - node.Position).Magnitude <= LOCK_NEAR then
+				table.insert(list, door)
+			end
+		end
+	end
+	return list
+end
+
 -- Node thuộc bước bẻ khoá (TaskDefs: Steps[Step].Lockpick)
 local function isLockpickNode(node: Instance): boolean
 	local template = TaskDefs.Tasks[node:GetAttribute("MauTask") :: any]
@@ -420,9 +457,16 @@ local function syncTaskDoor(node: Instance)
 	end
 	if node:GetAttribute("Active") == true and isLockpickNode(node) then
 		local done = node:GetAttribute("Done") == true
-		door.model:SetAttribute("Locked", not done)
-		for _, leaf in door.leaves do
-			setLeafOpen(leaf, done)
+		-- cửa 2 cánh tách thành 2 Model cùng tên (CuaChinh Hội trường, bẻ khoá bước 1 của Tắt loa; Thành 02/12): khoá cả hai
+		local list = doorsNear(node)
+		if #list == 0 then
+			list = { door }
+		end
+		for _, each in list do
+			each.model:SetAttribute("Locked", not done)
+			for _, leaf in each.leaves do
+				setLeafOpen(leaf, done)
+			end
 		end
 		return
 	end
@@ -469,42 +513,6 @@ local function syncKeyDoor(node: Instance)
 		end
 		print(`[DoorService] {node.Name} xong: mở khoá {door.model:GetFullName()}`)
 	end
-end
-
--- Cửa khoá khi xong bước (node có KhoaCuaKhiXong = true, vd Khoá cửa chính Hội trường TatLoa_12_B5_1):
---   Làm xong (Active và Done): cánh nào đang mở thì đóng lại, rồi khoá; người chơi và quái không mở được nữa.
---   Cửa đang đóng thì chỉ khoá.
---   Task lùi bước (Done về false): mở khoá cửa đã khoá theo task, cánh giữ nguyên.
--- VatPath trỏ tới tên cửa. Mọi Model tag Door cùng tên, cùng thư mục, trong LOCK_NEAR stud quanh node đều khoá
--- (cửa 2 cánh tách thành 2 Model cùng tên, như CuaChinh của Hội trường).
-local LOCK_NEAR = 10
-local lockNodeWatched: { [Instance]: boolean } = {}
-
-local function doorsNear(node: Instance): { DoorData }
-	local list: { DoorData } = {}
-	local path = node:GetAttribute("VatPath")
-	local root = workspace:FindFirstChild("CaTrucCuoi")
-	if typeof(path) ~= "string" or root == nil or not node:IsA("BasePart") then
-		return list
-	end
-	local names = string.split(path, ".")
-	local parent: Instance? = root
-	for i = 1, #names - 1 do
-		parent = if parent then parent:FindFirstChild(names[i]) else nil
-	end
-	if parent == nil then
-		return list
-	end
-	for _, child in parent:GetChildren() do
-		local door = doors[child]
-		if child.Name == names[#names] and door then
-			local center = door.model:GetBoundingBox().Position
-			if (center - node.Position).Magnitude <= LOCK_NEAR then
-				table.insert(list, door)
-			end
-		end
-	end
-	return list
 end
 
 local function syncLockNode(node: Instance)

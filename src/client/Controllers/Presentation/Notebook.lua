@@ -188,8 +188,8 @@ local DEMO_ROOMS: { [string]: { { rooms: string, building: string? } } } = {
 	DonLop = { { rooms = "Phòng 101, Phòng 102" }, { rooms = "Phòng 101, Phòng 102" }, { rooms = "Phòng 101, Phòng 102" } },
 	TatDenPha = { { rooms = "chân cột đèn phía bắc" }, { rooms = "chân cột đèn phía bắc" } },
 	DongKhoi = { { rooms = "tầng 1, tầng 2" }, { rooms = "hành lang tầng 1" } },
-	CatHoSo = { { rooms = "tủ chìa", building = "41" }, { rooms = "Phòng GV 1, Phòng GV 2" }, { rooms = "kệ lưu trữ" }, { rooms = "cửa chính" } },
-	TatLoa = { { rooms = "tủ chìa", building = "41" }, { rooms = "sau sân khấu" }, { rooms = "phòng máy" }, { rooms = "sân khấu" }, { rooms = "cửa chính" } },
+	CatHoSo = { { rooms = "cửa phòng trực" }, { rooms = "Phòng GV 1, Phòng GV 2" }, { rooms = "kệ lưu trữ" } },
+	TatLoa = { { rooms = "cửa chính" }, { rooms = "sảnh chờ" }, { rooms = "sau sân khấu" }, { rooms = "phòng máy" }, { rooms = "sân khấu" } },
 }
 local demoMode = false
 local demoTask: TaskInfo? = nil -- nil khi demoMode = chưa nhận việc
