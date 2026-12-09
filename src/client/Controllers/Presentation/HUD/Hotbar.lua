@@ -8,16 +8,19 @@
 --   Icon đèn nằm giữa ô. Pin là 5 vạch LED nằm ngay dưới ô đèn, dài bằng ô, trên một dải nền tối: xanh lá khi đầy, chuyển dần sang cam rồi đỏ; dưới Config.Flashlight.LowThreshold thì nhấp nháy.
 --   Vạch cuối mờ dần theo phần pin còn lại trong vạch đó, để thấy pin đang tụt (mỗi vạch = 1/5 pin, khoảng 48 giây).
 --   Ô vật phẩm: trống thì nền nhạt; nhặt đồ thì ô nảy một nhịp và hiện tên đồ phía trên vài giây; dùng/bỏ đồ thì icon thu nhỏ biến mất.
---   Có đồ thì hiện gợi ý "[G] bỏ" bên phải.
+--   1, 2 chọn ô (Controllers/Player/Items): ô đang chọn có viền sáng và nhô lên. Ô đang chọn có đồ thì bên phải
+--   khay hiện gợi ý "[Chuột trái] dùng" và "[G] bỏ".
 --   Đọc Attribute của người chơi: Battery, FlashlightOn, Item1, Item2 (docs/contracts.md).
 --   Nền ô (slot_bg), icon đèn pin và icon 9 món đồ (LOOK.ItemIcons) là ảnh đã tải lên; mã đồ chưa có ảnh thì hiện chữ tắt.
---   ItemService (K3) còn là stub nên LOOK.DemoItems = true cho 2 ô đồ chạy dữ liệu giả; đèn pin luôn đọc dữ liệu thật.
+--   2 ô đồ đọc Item1/Item2 do ItemService ghi (LOOK.DemoItems = true để chạy dữ liệu giả xem icon); đèn pin luôn đọc dữ liệu thật.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextChatService = game:GetService("TextChatService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
 local Util = require(script.Parent.Util)
+local Items = require(script.Parent.Parent.Parent.Player.Items)
 
 local corner = Util.corner
 local plainFrame = Util.plainFrame
@@ -50,25 +53,23 @@ local LOOK = {
 	ItemIcons = {
 		PhaoChuot = "rbxassetid://122438250995450",
 		ChiaVanNang = "rbxassetid://139054918331234",
-		DenBao = "rbxassetid://79720866372842",
+		PhaoSang = "rbxassetid://79720866372842", -- tạm dùng icon đèn bão tới khi có icon pháo sáng
 		PinDuPhong = "rbxassetid://95848104463443",
 		BangCoChan = "rbxassetid://135856893504346",
 		NuocTangLuc = "rbxassetid://82158777986861",
-		ChaiNuoc_XanhLa = "rbxassetid://104446653986955",
-		ChaiThuyTinh_Trang = "rbxassetid://74520741703544",
-		ChaiThuyTinh_Xanh = "rbxassetid://106074462264239",
+		ChaiThuyTinh = "rbxassetid://74520741703544",
+		-- BangGac chưa có icon: hiện chữ tắt
 	} :: { [string]: string },
 	-- Tên hiện phía trên ô lúc vừa nhặt; mã chưa có tên thì hiện chính mã
 	ItemNames = {
 		PhaoChuot = "Pháo chuột",
 		ChiaVanNang = "Chìa vạn năng",
-		DenBao = "Đèn bão",
+		PhaoSang = "Pháo sáng",
 		PinDuPhong = "Pin dự phòng",
 		BangCoChan = "Băng cổ chân",
 		NuocTangLuc = "Nước tăng lực",
-		ChaiNuoc_XanhLa = "Chai nước",
-		ChaiThuyTinh_Trang = "Chai thuỷ tinh trắng",
-		ChaiThuyTinh_Xanh = "Chai thuỷ tinh xanh",
+		ChaiThuyTinh = "Chai thuỷ tinh",
+		BangGac = "Băng gạc",
 	} :: { [string]: string },
 	-- Nền ô vẽ tạm
 	SlotColor = Color3.fromRGB(0, 0, 0),
@@ -107,13 +108,20 @@ local LOOK = {
 	PlaceholderTextSize = 16, -- chữ tắt thay icon đồ
 	PickupBump = 1.15,
 	PickupNameSeconds = 2.5,
-	PickupNameSize = 14,
+	PickupNameSize = 22, -- tên đồ lúc nhặt và dòng báo dùng không được (14 → 22, Nam 09/12)
 	UseSeconds = 0.25, -- icon thu nhỏ khi dùng/bỏ đồ
 	DropHint = "bỏ", -- "[G] bỏ"
+	UseKey = "Chuột trái", -- "[Chuột trái] dùng"
+	UseHint = "dùng",
+	HintRowGap = 6, -- giữa hai dòng gợi ý
+	SelectColor = Color3.fromRGB(255, 220, 140), -- viền ô đang chọn (cùng màu viền đèn sáng)
+	SelectThickness = 2.5,
+	SelectScale = 1.08, -- ô đang chọn to hơn một chút
+	SelectLift = 4, -- và nhô lên bấy nhiêu px
 	DropHintSize = 18, -- chữ thường "bỏ" cỡ này thì cao ngang chữ G trong ô phím (Key.TextSize 13, chữ hoa)
 	DropHintScale = 1.25, -- phóng cả cụm "[G] bỏ" (ô phím G và chữ), canh giữa theo chiều cao ô
 	DropKey = "G",
-	DemoItems = true, -- true: 2 ô đồ chạy dữ liệu giả (ItemService còn stub); false: đọc Item1/Item2 thật
+	DemoItems = false, -- true: 2 ô đồ chạy dữ liệu giả để xem icon; false: đọc Item1/Item2 thật (ItemService)
 }
 
 type ItemSlot = {
@@ -126,6 +134,9 @@ type ItemSlot = {
 	iconScale: UIScale,
 	bump: UIScale,
 	nameTag: TextLabel,
+	ring: Frame, -- viền ô đang chọn
+	selectScale: UIScale,
+	baseY: number,
 	current: string,
 	nameUntil: number,
 }
@@ -168,13 +179,13 @@ local function slotBackground(parent: Frame): (GuiObject, UIStroke?)
 end
 
 -- Ô phím nhỏ (F / 1 / 2 / G) kiểu ô phím J của bảng task
-local function keyChip(text: string, parent: Instance, position: UDim2, anchor: Vector2): Frame
+local function keyChip(text: string, parent: Instance, position: UDim2, anchor: Vector2, width: number?): Frame
 	local k = LOOK.Key
 	local chip = Instance.new("Frame")
 	chip.Name = "Key"
 	chip.AnchorPoint = anchor
 	chip.Position = position
-	chip.Size = UDim2.fromOffset(k.W, k.H)
+	chip.Size = UDim2.fromOffset(width or k.W, k.H)
 	chip.BackgroundColor3 = Color3.new(0, 0, 0)
 	chip.BackgroundTransparency = k.Transparency
 	chip.ZIndex = 4
@@ -312,8 +323,8 @@ local function buildItemSlot(key: string, keyText: string, x: number): ItemSlot
 	nameTag.Name = "PickupName"
 	nameTag.BackgroundTransparency = 1
 	nameTag.AnchorPoint = Vector2.new(0.5, 1)
-	nameTag.Position = UDim2.new(0.5, 0, 0, -10) -- cao hơn ô phím ở góc trên
-	nameTag.Size = UDim2.fromOffset(160, 18)
+	nameTag.Position = UDim2.new(0.5, 0, 0, -12) -- cao hơn ô phím ở góc trên
+	nameTag.Size = UDim2.fromOffset(420, 26) -- đủ cho dòng báo dài ("Đứng gần cửa cần chìa để dùng")
 	nameTag.FontFace = look.NameFont
 	nameTag.TextSize = look.PickupNameSize
 	nameTag.TextColor3 = look.TextColor
@@ -323,6 +334,23 @@ local function buildItemSlot(key: string, keyText: string, x: number): ItemSlot
 	nameTag.Parent = frame
 
 	keyChip(keyText, frame, UDim2.fromOffset(look.Key.Offset.X, look.Key.Offset.Y), Vector2.new(0.5, 0.5))
+
+	-- Viền ô đang chọn
+	local ring = Instance.new("Frame")
+	ring.Name = "Selected"
+	ring.BackgroundTransparency = 1
+	ring.Size = UDim2.fromScale(1, 1)
+	ring.ZIndex = 2
+	ring.Visible = false
+	ring.Parent = bg -- nằm trong nền để phóng cùng nền
+	corner(ring, look.SlotCorner)
+	local ringStroke = Instance.new("UIStroke")
+	ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	ringStroke.Color = look.SelectColor
+	ringStroke.Thickness = look.SelectThickness
+	ringStroke.Parent = ring
+	local selectScale = Instance.new("UIScale")
+	selectScale.Parent = bg
 
 	return {
 		key = key,
@@ -334,6 +362,9 @@ local function buildItemSlot(key: string, keyText: string, x: number): ItemSlot
 		iconScale = iconScale,
 		bump = bump,
 		nameTag = nameTag,
+		ring = ring,
+		selectScale = selectScale,
+		baseY = 0,
 		current = "",
 		nameUntil = 0,
 	}
@@ -522,29 +553,49 @@ function Hotbar.Build(ctx: Util.Context)
 	table.insert(itemSlots, buildItemSlot("Item1", "1", itemX))
 	table.insert(itemSlots, buildItemSlot("Item2", "2", itemX + look.SlotSize + look.SlotGap))
 
-	-- Gợi ý "[G] bỏ" bên phải hàng ô, chỉ hiện khi đang có đồ
-	dropHint = plainFrame("DropHint", Vector2.new(60, look.Key.H), Vector2.new(width + 10, look.SlotSize / 2), root)
+	-- Gợi ý bên phải hàng ô, hai dòng: "[Chuột trái] dùng" và "[G] bỏ"; chỉ hiện khi ô đang chọn có đồ
+	local rowH = look.Key.H
+	local hintH = rowH * 2 + look.HintRowGap
+	dropHint = plainFrame("ItemHints", Vector2.new(140, hintH), Vector2.new(width + 16, look.SlotSize / 2), root) -- cách xa hơn để ô đang chọn (phóng to) không đè
 	dropHint.AnchorPoint = Vector2.new(0, 0.5) -- phóng quanh mép trái, giữa chiều cao
 	local dropScale = Instance.new("UIScale")
 	dropScale.Scale = look.DropHintScale
 	dropScale.Parent = dropHint
-	keyChip(look.DropKey, dropHint, UDim2.fromOffset(0, 0), Vector2.zero)
-	local hint = Instance.new("TextLabel")
-	hint.BackgroundTransparency = 1
-	hint.Position = UDim2.fromOffset(look.Key.W + 6, 0)
-	hint.Size = UDim2.fromOffset(40, look.Key.H)
-	hint.FontFace = look.NameFont
-	hint.TextSize = look.DropHintSize
-	hint.TextXAlignment = Enum.TextXAlignment.Left
-	hint.TextColor3 = look.TextColor
-	hint.TextTransparency = 0
-	hint.TextStrokeTransparency = look.TextStrokeTransparency
-	hint.Text = look.DropHint
-	hint.Parent = dropHint
+	local function hintRow(key: string, text: string, y: number)
+		local keyWidth = math.max(look.Key.W, (utf8.len(key) or #key) * 8 + 10) -- ô phím dài theo chữ ("Chuột trái")
+		keyChip(key, dropHint, UDim2.fromOffset(0, y), Vector2.zero, keyWidth)
+		local hint = Instance.new("TextLabel")
+		hint.BackgroundTransparency = 1
+		hint.Position = UDim2.fromOffset(keyWidth + 6, y)
+		hint.Size = UDim2.fromOffset(60, rowH)
+		hint.FontFace = look.NameFont
+		hint.TextSize = look.DropHintSize
+		hint.TextXAlignment = Enum.TextXAlignment.Left
+		hint.TextColor3 = look.TextColor
+		hint.TextStrokeTransparency = look.TextStrokeTransparency
+		hint.Text = text
+		hint.Parent = dropHint
+	end
+	hintRow(look.UseKey, look.UseHint, 0)
+	hintRow(look.DropKey, look.DropHint, rowH + look.HintRowGap)
 	dropHint.Visible = false
+	for _, slot in itemSlots do
+		slot.baseY = slot.frame.Position.Y.Offset
+	end
 end
 
 function Hotbar.Start(_ctx: Util.Context)
+	-- ItemService báo dùng không được (pin còn đầy, không có ai để cứu…): hiện trên ô đang chọn
+	Net.OnClient("Fx", function(kind: any, text: any)
+		if kind ~= "ItemNotice" or typeof(text) ~= "string" then
+			return
+		end
+		local slot = itemSlots[Items.Selected() or 1]
+		if slot then
+			slot.nameTag.Text = text
+			slot.nameUntil = os.clock() + Config.Items.NoticeSeconds
+		end
+	end)
 	if LOOK.DemoItems then
 		runDemoItems()
 	end
@@ -569,14 +620,23 @@ end
 
 function Hotbar.Render(dt: number, now: number)
 	renderFlashlight(now)
-	local any = false
-	for _, slot in itemSlots do
+	local look = LOOK
+	local selected = if LOOK.DemoItems then nil else Items.Selected()
+	local showHints = false
+	for i, slot in itemSlots do
 		renderItem(slot, now, dt)
-		if slot.current ~= "" then
-			any = true
+		local isSelected = selected == i
+		slot.ring.Visible = isSelected
+		local target = if isSelected then look.SelectScale else 1
+		slot.selectScale.Scale = approach(slot.selectScale.Scale, target, 14, dt)
+		local lift = if isSelected then look.SelectLift else 0
+		local y = approach(slot.baseY - slot.frame.Position.Y.Offset, lift, 14, dt)
+		slot.frame.Position = UDim2.new(slot.frame.Position.X, UDim.new(0, slot.baseY - y))
+		if isSelected and slot.current ~= "" then
+			showHints = true
 		end
 	end
-	dropHint.Visible = any
+	dropHint.Visible = showHints
 end
 
 return Hotbar

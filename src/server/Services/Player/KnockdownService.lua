@@ -247,6 +247,14 @@ function KnockdownService.Start()
 	})
 
 	services.MonsterAI.Caught:Connect(function(monster: Model, p: Player)
+		-- Pháo chuột (GDD 2.6, hợp đồng luồng "Bị quái bắt"): nổ, thoát ra, quái choáng, mất sanity, không nằm bò
+		if services.ItemService.Has(p, "PhaoChuot") and services.ItemService.Consume(p, "PhaoChuot") then
+			services.MonsterAI.Stun(monster, Config.Items.PhaoChuot.StunSeconds)
+			services.SanityService.Change(p, Config.Items.PhaoChuot.Sanity, "PhaoChuot")
+			immuneUntil[p] = now() + Config.Knockdown.ImmuneSeconds
+			print(`[Knockdown] {p.Name} nổ pháo chuột: thoát khỏi {monster.Name}`)
+			return
+		end
 		if not services.PlayerState.Request(p, "Downed", `caught:{monster.Name}`) then
 			print(`[Knockdown] {monster.Name} bắt {p.Name} nhưng không hạ được (State {services.PlayerState.Get(p)})`)
 		end

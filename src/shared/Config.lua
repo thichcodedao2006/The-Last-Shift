@@ -123,6 +123,55 @@ Config.Noise = {
 	GroupRadius = 10			   -- Bán kính tính đồng đội xung quanh
 }
 
+-- Đồ hỗ trợ (ItemService, GDD 2.6). Dữ liệu từng món (tên, model) ở Defs.Items
+Config.Items = {
+	Slots = 2,                    -- mỗi người mang tối đa 2 món; đèn pin không tính ô
+	PickupHoldSeconds = 0,        -- bấm E là nhặt
+	PickupRange = 8,              -- stud
+	DropDistance = 3,             -- thả (G) cách trước mặt bấy nhiêu stud
+	DropRayDepth = 12,            -- tia dò sàn khi thả, tính từ ngang hông
+	SpawnRayDepth = 4,            -- điểm ItemSpawn: dò mặt bàn/sàn trong bấy nhiêu stud bên dưới
+	-- Giá ở cửa hàng lobby (chưa dùng ở place đêm)
+	Price = {
+		ChaiThuyTinh = 20, PinDuPhong = 30, NuocTangLuc = 40, BangCoChan = 50,
+		ChiaVanNang = 50, BangGac = 60, PhaoSang = 70, PhaoChuot = 120,
+	} :: { [string]: number },
+	-- Hàng test trước SpawnLocation (ItemSpawn có TamTest = true): chỉ chạy trong Studio, nhặt xong tự sinh lại.
+	-- Tắt trước khi playtest thật để đồ chỉ rơi theo luật đêm.
+	TestRow = true,
+	TestRespawnSeconds = 3,
+	-- Đồ rơi đầu đêm ở các điểm ItemSpawn (GDD 2.6): bốc theo seed, không rơi trong khu an toàn, bỏ điểm TamTest.
+	-- ItemPool trên điểm ("NuocTangLuc:3,ChaiThuyTinh:1") là trọng số, chỉ tính món có trong DropByNight của đêm;
+	-- điểm có Dem ("1,2,3") thì chỉ dùng ở các đêm đó. Đêm chưa ghi ở đây thì không rơi đồ.
+	DropByNight = {
+		[1] = { "PinDuPhong", "NuocTangLuc", "ChaiThuyTinh" }, -- Đêm 1 (bản demo): chỉ 3 món dễ dùng
+	} :: { [number]: { string } },
+	DropCountByNight = {
+		[1] = { 5, 6 }, -- ✻ mỗi ván 5–6 món
+	} :: { [number]: { number } },
+	TaskBuildingWeight = 2,       -- ✻ điểm nằm trong toà có task của ván được bốc nhiều gấp bấy nhiêu lần
+	-- Tác dụng từng món (GDD 2.6). Số có ✻ là đề xuất, chỉnh sau playtest
+	NoticeSeconds = 2.5,          -- dòng báo trên ô đồ khi dùng không được ("Pin còn đầy"…)
+	NuocTangLuc = { Stamina = 0.6 },                 -- hồi 60% stamina
+	BangCoChan = { SpeedMult = 1.2, Seconds = 10 },  -- nhanh hơn 20% trong 10 giây
+	ChaiThuyTinh = {
+		Speed = 55,               -- ✻ stud/giây lúc ném
+		Lift = 12,                -- ✻ cộng thêm hướng lên cho chai bay vòng cung
+		Gravity = 60,             -- ✻ stud/giây²
+		MaxSeconds = 3,           -- bay quá lâu không chạm gì thì vỡ tại chỗ
+		-- bán kính tiếng vỡ: Config.Noise.Bottle
+	},
+	ChiaVanNang = { Range = 25 }, -- ✻ đứng trong bấy nhiêu stud quanh cửa cần chìa (bước NeedsKey) thì dùng được
+	BangGac = { Range = 8, Sanity = 15 },            -- cứu đồng đội đang bò trong tầm, đứng dậy ngay, +15 sanity
+	PhaoSang = {
+		Seconds = 20,
+		Radius = 30,              -- ✻ tầm sáng (PointLight.Range, tối đa 60)
+		Brightness = 3,           -- ✻
+		Color = Color3.fromRGB(255, 90, 60),
+	},
+	PhaoChuot = { StunSeconds = 5, Sanity = -10 },   -- bị tóm thì nổ: thoát ra, quái choáng 5 giây, −10 sanity
+}
+
 Config.World = {
 	SafeCheckSeconds = 0.25		   -- Cứ 0.25s thì check xem player có ở safe zone 1 lần hay không
 }
@@ -407,6 +456,7 @@ Config.Dev = {
 	TasksMinOverride = nil :: number?, -- ép số task tối thiểu khi test; nil thì theo Config.Task.MinByNight
 	TaskCount = nil :: number?,        -- ép số task bốc khi test (lấy N task đầu); nil thì đủ quota
 	TaskSeed = nil :: number?,         -- ép seed bốc task để chạy lại đúng một ván (seed in trong Output)
+	ItemSeed = nil :: number?,         -- ép seed đồ rơi đầu đêm (seed in trong Output, dòng [Item])
 	Admins = { 11733592815, 11733507041 } :: { number }, -- UserId được dùng lệnh debug ngoài Studio (Team Test, server thật)
 }
 

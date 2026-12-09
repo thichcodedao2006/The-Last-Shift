@@ -7,7 +7,7 @@
 --   ĐÃ XONG và dòng nhắc về bảng giao ca. Chưa nhận việc: trang ghi hướng dẫn ra bảng giao ca ở nhà bảo vệ 41.
 --   Góc trên phải (cùng hàng SỔ GIAO CA): tiến độ cả đội "Đội: x/y việc" (TasksDone/TasksMin).
 --   Nút J ở giữa mép phải màn hình; có cập nhật thì nút nhích ra, hiện chấm cam và một dòng ngắn bên cạnh.
---   Phím: J mở (Input "TaskList"), J đóng (context Notebook của Input, "NotebookClose"). Khi sổ mở, Input chặn Q/E.
+--   Phím: R (hoặc J) mở (Input "TaskList"), R/J đóng (context Notebook của Input, "NotebookClose"). Khi sổ mở, Input chặn Q/E.
 --
 -- Nguồn dữ liệu: ReplicatedStorage.NightState.Tasks/<mã> (Title, Building, Main, Order, Kind, Step, Done,
 --   S<i>Text, S<i>Building, S<i>Rooms, S<i>Count, S<i>Max, S<i>Done) và NightState (TasksDone, TasksMin).
@@ -704,7 +704,7 @@ local function build()
 	key.Font = Enum.Font.GothamBold
 	key.TextSize = 11
 	key.TextColor3 = look.TextColor
-	key.Text = "J"
+	key.Text = "R" -- R mở sổ (J vẫn dùng được, Input "TaskList")
 	key.Parent = button
 	corner(key, 4)
 	local keyStroke = Instance.new("UIStroke")
