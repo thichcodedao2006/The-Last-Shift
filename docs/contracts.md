@@ -99,7 +99,9 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player | `InteractMinigame` | loại mini game (`"MG1"`…) hoặc `""`; khi có, `InteractEnd` là lúc sớm nhất được báo xong | Người chơi | Controller mini game |
 | Player | `TaskCarry` | vật của task đang cầm, cách nhau dấu phẩy (`"ChiaXe"`, `"HoSo"`, `"Chia:<KeyId>"`) hoặc `""` | Luật của đêm | HUD |
 | Vật đã đăng ký | `InteractId`, `InteractText`, `InteractRange` và tag `Interactable` | mã, chữ, stud | Người chơi | Prompt giữ E |
-
+| Player (place Lobby) | `PadNight`, `PadCount`, `PadCapacity`, `PadDepartAt` | đêm của ô đang đứng, số người trên ô, sức chứa, giờ server xuất phát (nil khi chưa đếm ngược); cả 4 là nil khi không đứng trên ô | Meta (`PadService`) | HUD lobby (`NoticeController` ẩn nút Quick Join khi đang trên ô) |
+| Ô lên xe trong `Lobby/KhuDem` (BasePart có `Dem`, `SoNguoi`) | `Members`, `Launching` | số người đang đứng, true/false | Meta (`PadService`) | HUD lobby (bảng Quick Join hiện số người chờ) |
+| Ô lên xe trong `Lobby/KhuDem` | `Dem`, `SoNguoi`, `CarNumber` | đêm 1–3, sức chứa 1–4, số xe in trên bảng ô | Builder (đặt tay trong place Lobby) | Meta (`PadService`), HUD lobby |
 `NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
 
 ## 4.3. Remote
@@ -117,7 +119,8 @@ Mọi Remote khai báo trong `Shared/Net/Remotes`; server chỉ nhận gói đú
 | `LobbyAction` | client → server | `ChooseNight`, `ChooseRole`, `Buy`, `Ready` + giá trị | Meta | Chỉ có ở place Lobby |
 | `Fx` | server → client | loại, tham số | Trình bày nghe | Luật của đêm, Quái vật gửi: jumpscare, chớp, rung |
 | `Announce` | server → client | khóa chữ, tham số | Trình bày nghe | Loa báo trước 30 phút, dòng nhắc trên HUD |
-
+| `QuickJoin` | client → server | night, size (`0` là nhanh nhất, `1`–`4` là sức chứa ô) | Meta (`PadService`) | Chỉ có ở place Lobby. Server tự kiểm đêm đã mở và không vượt `MAX_OPEN_NIGHT`, chọn ô rồi đưa nhân vật lên ô; `perSecond = 1` |
+| `LobbyNotice` | server → client | chuỗi thông báo | HUD lobby nghe | Chỉ có ở place Lobby. Có trong code từ trước nhưng chưa ghi vào bảng; `perSecond = 0` |
 Định dạng khai báo:
 
 ```lua

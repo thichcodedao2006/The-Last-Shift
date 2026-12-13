@@ -3,6 +3,10 @@
 -- Đủ SoNguoi người thì đếm ngược COUNTDOWN_SECONDS rồi teleport cả nhóm vào một server riêng của place Map.
 -- Có người bước ra trong lúc đếm thì hủy đếm. Đêm chưa mở (PlayerData.UnlockedNight) thì không cho lên.
 -- Teleport data gửi đúng dạng NightDirector bên Map đọc: { Night, Players }.
+-- Quick Join (Remote QuickJoin: night, size): người chơi chọn đêm và số người (size 0 = nhanh nhất), server chọn ô
+-- đúng cỡ đông người nhất rồi đưa nhân vật lên ô; phần còn lại do poll lo như đi bộ vào.
+-- Mỗi ô có attribute Members (số người đang đứng) và Launching để bảng Quick Join phía client hiện số người chờ.
+-- Người đang đứng trên ô có attribute PadNight, PadCount, PadCapacity, PadDepartAt (giờ server) để HUD vẽ bảng chờ.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -12,13 +16,17 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Places = require(ReplicatedStorage.Shared.Places)
 local PlayerData = require(ReplicatedStorage.Shared.PlayerData)
 
-local COUNTDOWN_SECONDS = 20
+local COUNTDOWN_SECONDS = 10
 local POLL_SECONDS = 0.2
 local PAD_HEIGHT = 10 -- tính là đứng trên ô nếu cao hơn mặt ô không quá bấy nhiêu stud
 local PUSH_OUT_DISTANCE = 4 -- bị từ chối thì đẩy ra sau ô bấy nhiêu stud
 local NOTICE_COOLDOWN_SECONDS = 3
 local TELEPORT_ATTEMPTS = 3
 local PAD_COOLDOWN_SECONDS = 3 -- xe vừa đi thì ô nghỉ bấy nhiêu giây
+local MAX_OPEN_NIGHT = 2 -- Đêm 3 đang làm: ô Đêm 3 báo Coming soon, kể cả người đã mở
+local QUICK_JOIN_SPREAD = 2.5 -- Quick Join đặt người cách nhau bấy nhiêu stud trên ô, tránh chồng lên nhau
+local BOARD_IDLE = Color3.fromRGB(255, 204, 0) -- dòng giữa bảng (WAITING) màu vàng, cùng vàng với HUD
+local BOARD_ACTIVE = Color3.fromRGB(255, 204, 0) -- dòng giữa khi đếm ngược / GO!: cũng vàng
 
 type Pad = {
 	part: BasePart,
@@ -26,8 +34,12 @@ type Pad = {
 	capacity: number,
 	members: { Player },
 	countdownEndsAt: number?,
+	departAt: number?, -- cùng thời điểm với countdownEndsAt nhưng theo workspace:GetServerTimeNow() để client tự đếm
 	launching: boolean,
 	labels: { [string]: TextLabel },
+	car: number, -- số xe in trên bảng (attribute CarNumber của ô)
+	zone: BasePart?, -- part con tên VungSang: ẩn khi ô trống, hiện khi có người đứng để người khác thấy
+	zoneTransparency: number,
 }
 
 local PadService = {}
@@ -67,6 +79,21 @@ local function pushOut(p: Player, pad: Pad)
 	end
 end
 
+-- Attribute cho HUD: ghi khi đứng trên ô, xoá khi rời ô
+local function setPadAttributes(p: Player, pad: Pad?)
+	if pad then
+		p:SetAttribute("PadNight", pad.night)
+		p:SetAttribute("PadCount", #pad.members)
+		p:SetAttribute("PadCapacity", pad.capacity)
+		p:SetAttribute("PadDepartAt", pad.departAt)
+	else
+		p:SetAttribute("PadNight", nil)
+		p:SetAttribute("PadCount", nil)
+		p:SetAttribute("PadCapacity", nil)
+		p:SetAttribute("PadDepartAt", nil)
+	end
+end
+
 -- Bảng ---------------------------------------------------------------------------
 
 local function findLabels(part: BasePart): { [string]: TextLabel }
@@ -82,22 +109,52 @@ local function findLabels(part: BasePart): { [string]: TextLabel }
 	return labels
 end
 
-local function setLabel(pad: Pad, name: string, text: string)
+local function setLabel(pad: Pad, name: string, text: string, color: Color3?)
 	local label = pad.labels[name]
-	if label and label.Text ~= text then
-		label.Text = text
+	if label then
+		if label.Text ~= text then
+			label.Text = text
+		end
+		if color and label.TextColor3 ~= color then
+			label.TextColor3 = color
+		end
 	end
 end
 
+local function refreshZone(pad: Pad)
+	local zone = pad.zone
+	if zone then
+		local target = if #pad.members > 0 then pad.zoneTransparency else 1
+		if zone.Transparency ~= target then
+			zone.Transparency = target
+		end
+	end
+end
+
+-- Bảng ô 3 dòng (nhãn Ten, DemNguoc, TrangThai trong BangO):
+--   chưa đủ người   CAR 4 - 1/4 PLAYERS / WAITING (kem) / NEED 3 MORE
+--   đang đếm ngược  CAR 4 - 4/4 PLAYERS / 10, 9, 8... (cam) / STARTING
+--   xe vừa chạy     CAR 4 - 0/4 PLAYERS / GO! (cam) / (trống)
 local function refreshBoard(pad: Pad)
-	setLabel(pad, "SoNguoi", `{#pad.members}/{pad.capacity}`)
+	refreshZone(pad)
+	pad.part:SetAttribute("Members", #pad.members)
+	pad.part:SetAttribute("Launching", pad.launching)
+	local unit = if pad.capacity == 1 then "PLAYER" else "PLAYERS"
+	setLabel(pad, "Ten", `CAR {pad.car} - {#pad.members}/{pad.capacity} {unit}`)
 	local endsAt = pad.countdownEndsAt
 	if pad.launching then
-		setLabel(pad, "DemNguoc", "0")
+		setLabel(pad, "DemNguoc", "GO!", BOARD_ACTIVE)
+		setLabel(pad, "TrangThai", "")
 	elseif endsAt then
-		setLabel(pad, "DemNguoc", tostring(math.max(0, math.ceil(endsAt - os.clock()))))
+		local seconds = math.max(0, math.ceil(endsAt - os.clock()))
+		setLabel(pad, "DemNguoc", tostring(seconds), BOARD_ACTIVE)
+		setLabel(pad, "TrangThai", "STARTING")
 	else
-		setLabel(pad, "DemNguoc", tostring(COUNTDOWN_SECONDS))
+		setLabel(pad, "DemNguoc", "WAITING", BOARD_IDLE)
+		setLabel(pad, "TrangThai", `NEED {pad.capacity - #pad.members} MORE`)
+	end
+	for _, p in pad.members do
+		setPadAttributes(p, pad)
 	end
 end
 
@@ -118,9 +175,25 @@ local function collectPads()
 				capacity = capacity,
 				members = {},
 				countdownEndsAt = nil,
+				departAt = nil,
 				launching = false,
 				labels = findLabels(d),
+				car = 0,
+				zone = nil,
+				zoneTransparency = 0,
 			}
+			-- Số xe: attribute CarNumber (TranslatePadBoards đặt); thiếu thì lấy số trong chữ cũ của bảng, rồi tới sức chứa
+			local car = d:GetAttribute("CarNumber")
+			local title = pad.labels.Ten
+			pad.car = if typeof(car) == "number"
+				then car
+				else tonumber(title and string.match(title.Text, "(%d+)")) or capacity
+			local zone = d:FindFirstChild("VungSang")
+			if zone and zone:IsA("BasePart") then
+				pad.zone = zone
+				pad.zoneTransparency = zone.Transparency
+				zone.Transparency = 1 -- ẩn cho tới khi có người đứng vào
+			end
 			table.insert(pads, pad)
 			refreshBoard(pad)
 		end
@@ -133,20 +206,21 @@ end
 local function tryJoin(p: Player, pad: Pad)
 	local data = PlayerData.Get(p)
 	if data == nil then
-		notice(p, "Đang tải dữ liệu của bạn, thử lại sau vài giây.")
+		notice(p, "Loading your data, try again in a few seconds.")
 		pushOut(p, pad)
-	elseif data.UnlockedNight < pad.night then
-		notice(p, `Bạn chưa mở Đêm {pad.night}. Hãy thắng Đêm {pad.night - 1} trước.`)
-		pushOut(p, pad)
+	elseif pad.night > MAX_OPEN_NIGHT or data.UnlockedNight < pad.night then
+		-- Tường Blocker đã chặn ở phía client; lọt vào được (lag, hack) thì chỉ không nhận lên xe, không đẩy ra
+		return
 	elseif pad.launching then
-		notice(p, "Xe vừa xuất phát, chờ chuyến sau nhé.")
+		notice(p, "This bus just left. Wait for the next one.")
 		pushOut(p, pad)
 	elseif #pad.members >= pad.capacity then
-		notice(p, "Xe này đã đủ người, bạn chọn xe khác nhé.")
+		notice(p, "This bus is full. Pick another one.")
 		pushOut(p, pad)
 	else
 		table.insert(pad.members, p)
 		padOf[p] = pad
+		setPadAttributes(p, pad)
 	end
 end
 
@@ -195,7 +269,7 @@ local function launch(pad: Pad)
 		print(`[PadService] Studio: giả lập xuất phát Đêm {pad.night}, {#group} người`)
 		for _, p in group do
 			teleporting[p] = nil
-			notice(p, `(Studio) Xe Đêm {pad.night} xuất phát. Bản thật sẽ teleport sang map.`, true)
+			notice(p, `(Studio) Night {pad.night} bus departed. The live game teleports to the map here.`, true)
 		end
 	else
 		local ok, err = teleportGroup(group, pad.night)
@@ -205,7 +279,7 @@ local function launch(pad: Pad)
 				teleporting[p] = nil
 				if p.Parent ~= nil then
 					task.spawn(PlayerData.Load, p) -- giành lại khóa đã nhả trước khi teleport
-					notice(p, "Không chuyển được sang map. Bạn lên xe lại giúp nhé.", true)
+					notice(p, "Couldn't reach the map. Please board again.", true)
 				end
 			end
 		end
@@ -215,12 +289,79 @@ local function launch(pad: Pad)
 		if padOf[p] == pad then
 			padOf[p] = nil
 		end
+		if p.Parent ~= nil then
+			setPadAttributes(p, nil)
+		end
 	end
 	table.clear(pad.members)
 	pad.countdownEndsAt = nil
+	pad.departAt = nil
 	task.wait(PAD_COOLDOWN_SECONDS)
 	pad.launching = false
 	refreshBoard(pad)
+end
+
+-- Quick Join ---------------------------------------------------------------------
+
+-- size 1..4: ô đúng sức chứa đó, chưa đầy, không đang chạy; nhiều ô cùng cỡ (4 người A, B) thì chọn ô đông hơn.
+-- size 0 (FASTEST): ô có người chờ mà còn ít chỗ trống nhất; chưa ai chờ thì ô lớn nhất. Bỏ ô 1 người.
+local function pickPad(night: number, size: number): Pad?
+	local best: Pad? = nil
+	local bestKey = -math.huge
+	for _, pad in pads do
+		if pad.night ~= night or pad.launching or #pad.members >= pad.capacity then
+			continue
+		end
+		local key
+		if size == 0 then
+			if pad.capacity <= 1 then
+				continue
+			end
+			key = if #pad.members > 0 then 1000 - (pad.capacity - #pad.members) else pad.capacity
+		elseif pad.capacity == size then
+			key = #pad.members
+		else
+			continue
+		end
+		if key > bestKey then
+			best = pad
+			bestKey = key
+		end
+	end
+	return best
+end
+
+local function quickJoin(p: Player, night: number, size: number)
+	if padOf[p] or teleporting[p] then
+		return
+	end
+	-- Client gửi số tuỳ ý được: chỉ nhận số nguyên trong khoảng hợp lệ
+	if night ~= math.floor(night) or size ~= math.floor(size) or size < 0 or size > 4 then
+		return
+	end
+	local data = PlayerData.Get(p)
+	if data == nil then
+		notice(p, "Loading your data, try again in a few seconds.", true)
+		return
+	end
+	if night < 1 or night > MAX_OPEN_NIGHT or night > data.UnlockedNight then
+		return
+	end
+	local character = p.Character
+	if character == nil or rootOf(p) == nil then
+		return
+	end
+	local pad = pickPad(night, size)
+	if pad == nil then
+		local what = if size == 0 then "buses" elseif size == 1 then "solo buses" else `{size}-player buses`
+		notice(p, `All Night {night} {what} are full. Try another option.`, true)
+		return
+	end
+	-- Đặt lệch theo số người đã đứng để không chồng lên nhau; poll sẽ nhận vào ô ở lượt kế
+	local slot = #pad.members
+	local half = math.max(0, pad.part.Size.X / 2 - 1.5)
+	local offsetX = math.clamp((slot % 4 - 1.5) * QUICK_JOIN_SPREAD, -half, half)
+	character:PivotTo(pad.part.CFrame * CFrame.new(offsetX, 3, 0))
 end
 
 local function poll()
@@ -235,6 +376,9 @@ local function poll()
 			if p.Parent == nil or root == nil or not isInside(pad, root.Position) then
 				table.remove(pad.members, i)
 				padOf[p] = nil
+				if p.Parent ~= nil then
+					setPadAttributes(p, nil)
+				end
 			end
 		end
 	end
@@ -262,11 +406,13 @@ local function poll()
 			if #pad.members >= pad.capacity then
 				if pad.countdownEndsAt == nil then
 					pad.countdownEndsAt = os.clock() + COUNTDOWN_SECONDS
+					pad.departAt = workspace:GetServerTimeNow() + COUNTDOWN_SECONDS
 				elseif os.clock() >= (pad.countdownEndsAt :: number) then
 					task.spawn(launch, pad)
 				end
 			else
 				pad.countdownEndsAt = nil
+				pad.departAt = nil
 			end
 		end
 		refreshBoard(pad)
@@ -275,6 +421,8 @@ end
 
 function PadService.Start()
 	collectPads()
+
+	Net.OnServer("QuickJoin", quickJoin)
 
 	Players.PlayerRemoving:Connect(function(p: Player)
 		padOf[p] = nil
@@ -290,7 +438,7 @@ function PadService.Start()
 		teleporting[p] = nil
 		warn(`[PadService] Teleport của {p.Name} thất bại: {result.Name} {message}`)
 		task.spawn(PlayerData.Load, p)
-		notice(p, "Chuyển sang map thất bại. Bạn lên xe lại giúp nhé.", true)
+		notice(p, "Teleport to the map failed. Please board again.", true)
 	end)
 
 	while true do
