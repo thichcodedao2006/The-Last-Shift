@@ -16,6 +16,7 @@ export type Action =
 	| "Ping"
 	| "Item1"
 	| "Item2"
+	| "UseItem"
 	| "Drop"
 	| "TaskList"
 	| "PagePrev"
@@ -35,6 +36,7 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	Ping = { Enum.KeyCode.Z }, -- Q để dành cho thoát task / mini game
 	Item1 = { Enum.KeyCode.One },
 	Item2 = { Enum.KeyCode.Two },
+	UseItem = { Enum.KeyCode.MouseLeftButton }, -- 1, 2 chọn ô đồ; chuột trái dùng món đang chọn (Player/Items)
 	Drop = { Enum.KeyCode.G },
 	TaskList = { Enum.KeyCode.J, Enum.KeyCode.R }, -- J, thêm R (Thành 02/12)
 	MinigameHit = { Enum.KeyCode.Space }, -- bấm trong mini game (Canh nhịp); HUD tắt nhảy khi đang chơi

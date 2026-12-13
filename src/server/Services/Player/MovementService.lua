@@ -178,6 +178,17 @@ function MovementService.AddSpeed(p: Player, id: string, mult: number, sec: numb
 	end
 end
 
+-- Cộng stamina (nước tăng lực). amount 0–1 tính theo thanh đầy; cộng xong còn stamina thì hết khoá chạy
+function MovementService.AddStamina(p: Player, amount: number)
+	local state = states[p]
+	if state and amount == amount then
+		state.stamina = math.clamp(state.stamina + amount, 0, 1)
+		if state.stamina > 0 then
+			state.exhausted = false
+		end
+	end
+end
+
 -- Cấm chạy theo lý do (TaskService: đang mang vật có cờ NoSprint). Còn lý do nào thì vẫn cấm
 function MovementService.SetNoSprint(p: Player, reason: string, on: boolean)
 	local state = states[p]

@@ -327,6 +327,7 @@ local function beginNight()
 	setPhase("Night") -- đặt trước BuildNight để Players() trả danh sách đã chốt
 	services.NightClock.Reset(night)
 	services.TaskService.BuildNight()
+	services.ItemService.SpawnNight(night) -- sau BuildNight: đồ ưu tiên toà có task
 	-- Gán role (C2) phải làm ở đây, trước ResetAll, để MaxSanity tính theo role. RoleService còn là stub
 	services.SanityService.ResetAll()
 	gatherAtGuardHouse()

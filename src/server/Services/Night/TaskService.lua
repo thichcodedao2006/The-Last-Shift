@@ -872,6 +872,46 @@ function TaskService.Active(): { ActiveTask }
 end
 
 
+-- Chìa vạn năng (ItemService): xong luôn bước "lấy chìa" (TakesKey) đang mở của task có cửa cần chìa
+-- gần `pos` nhất (node của bước NeedsKey trong `range` stud). Người dùng nhận chìa như khi tự lấy.
+-- Trả true nếu đã bỏ qua được một bước.
+function TaskService.SkipKeyStep(p: Player, pos: Vector3, range: number): boolean
+	local bestRun: TaskRun? = nil
+	local bestIndex = 0
+	local bestDistance = range
+	for _, run in runs do
+		if run.done then
+			continue
+		end
+		for index, step in run.steps do
+			if step.complete or not step.def.TakesKey or (run.def.Kind == "Chain" and run.current ~= index) then
+				continue
+			end
+			for _, other in run.steps do
+				if other.needs ~= nil and other.needs == step.item then
+					for _, node in other.nodes do
+						local at = positionOf(node)
+						local distance = if at then (at - pos).Magnitude else math.huge
+						if distance <= bestDistance then
+							bestRun, bestIndex, bestDistance = run, index, distance
+						end
+					end
+				end
+			end
+		end
+	end
+	if bestRun == nil then
+		return false
+	end
+	for _, node in bestRun.steps[bestIndex].nodes do
+		if not nodeRefs[node].done then
+			completeNode(p, node, true)
+		end
+	end
+	print(`[TaskService] {p.Name} dùng chìa vạn năng: bỏ qua bước {bestIndex} của {bestRun.id}`)
+	return true
+end
+
 -- NightDirector gọi khi đủ người: bốc task của đêm. Gọi lần hai thì bỏ qua
 local built = false
 function TaskService.BuildNight()
