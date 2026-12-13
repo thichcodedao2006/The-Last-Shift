@@ -33,10 +33,9 @@ local Minimap = {}
 
 -- Thông số hình ảnh (px trên sơ đồ 1590×1030 = stud), không phải số cân bằng game
 local LOOK = {
-	Scale = 0.85, -- sơ đồ rộng khoảng 1350 px trên màn 1920×1080
+	DisplayWidth = 1500, -- sơ đồ rộng bấy nhiêu px trên màn 1920×1080, dù vùng world (MapData.Frame) rộng bao nhiêu stud
 	MinScale = 0.3,
-	Tiles = { "rbxassetid://136579721114290", "rbxassetid://121792664942723", "rbxassetid://90469959806253", "rbxassetid://96996411185655" } :: { string }, -- minimap_tile_1..4: trên trái, trên phải, dưới trái, dưới phải
-	TileSize = Vector2.new(795, 515),
+	MapImage = "rbxassetid://89229609166895",
 	ArrowImage = "rbxassetid://112104872325119", -- minimap_icon_arrow (64×64)
 	WarnImage = "rbxassetid://110033503242724", -- minimap_icon_warn (64×64)
 	PinImage = "rbxassetid://125776332894954", -- minimap_icon_pin (64×80)
@@ -58,7 +57,7 @@ local LOOK = {
 	OpenFrom = 0.94, -- mở ra từ cỡ này lên 1
 	BlackoutDim = 0.6, -- độ trong suốt lớp đen phủ nền khi mất điện (1 = không tối)
 	EdgeMargin = 12, -- ra ngoài khung thì mũi tên nằm cách mép bấy nhiêu
-	Player = { Size = 30, Ring = 9, RingGrow = 16, RingSeconds = 0.9 },
+	Player = { Size = 44, Ring = 13, RingGrow = 22, RingSeconds = 0.9, Color = Color3.fromRGB(80, 200, 255) },
 	Task = {
 		Color = Color3.fromRGB(255, 178, 56),
 		Pad = 5,
@@ -205,33 +204,52 @@ end
 
 -- ---------- dựng khung ----------
 
+
 local function buildBase()
-	local base = frame("Base", sheet, Vector2.zero, Vector2.new(F.width, F.height))
+	local base = frame(
+		"Base",
+		sheet,
+		Vector2.zero,
+		Vector2.new(F.width, F.height)
+	)
+
 	base.BackgroundTransparency = 0
 	base.BackgroundColor3 = LOOK.BaseColor
-	local hasTiles = true
-	for _, id in LOOK.Tiles do
-		if id == "" then
-			hasTiles = false
-		end
-	end
-	if hasTiles then
-		local t = LOOK.TileSize
-		for i, id in LOOK.Tiles do
-			local col, row = (i - 1) % 2, (i - 1) // 2
-			local img = image("Tile" .. i, base, id, t)
-			img.ScaleType = Enum.ScaleType.Stretch
-			img.Position = UDim2.fromOffset(col * t.X, row * t.Y)
-		end
+
+	if LOOK.MapImage ~= "" then
+		local img = image(
+			"MapImage",
+			base,
+			LOOK.MapImage,
+			Vector2.new(F.width, F.height)
+		)
+
+		img.Position = UDim2.fromOffset(0, 0)
+		img.ScaleType = Enum.ScaleType.Stretch
+
 		return
 	end
-	-- Chưa có ảnh nền: khối các toà kèm số
+
+	-- Fallback nếu chưa có ảnh nền
 	for id, r in MapData.Buildings do
 		local p = toMap(r.x, r.z)
-		local b = frame("B" .. id, base, p, Vector2.new(r.w, r.h))
+
+		local b = frame(
+			"B" .. id,
+			base,
+			p,
+			Vector2.new(r.w, r.h)
+		)
+
 		b.BackgroundTransparency = 0.82
 		b.BackgroundColor3 = Color3.fromRGB(201, 209, 200)
-		stroke(b, Color3.fromRGB(201, 209, 200), 1.5).Transparency = 0.45
+
+		stroke(
+			b,
+			Color3.fromRGB(201, 209, 200),
+			1.5
+		).Transparency = 0.45
+
 		local label = Instance.new("TextLabel")
 		label.BackgroundTransparency = 1
 		label.Size = UDim2.fromScale(1, 1)
@@ -242,6 +260,7 @@ local function buildBase()
 		label.Parent = b
 	end
 end
+
 
 local function buildSafe()
 	local look = LOOK.Safe
@@ -291,9 +310,11 @@ end
 
 local function buildPlayer()
 	local look = LOOK.Player
-	ring, ringStroke = circle("PlayerRing", layers.Player, Color3.new(1, 1, 1), 2)
+	ring, ringStroke = circle("PlayerRing", layers.Player, look.Color, 2)
 	if LOOK.ArrowImage ~= "" then
-		arrow = image("Arrow", layers.Player, LOOK.ArrowImage, Vector2.new(look.Size, look.Size))
+		local img = image("Arrow", layers.Player, LOOK.ArrowImage, Vector2.new(look.Size, look.Size))
+		img.ImageColor3 = look.Color
+		arrow = img
 	else
 		local t = Instance.new("TextLabel")
 		t.Name = "Arrow"
@@ -707,7 +728,7 @@ local function updateScale()
 	end
 	local view = camera.ViewportSize
 	local fit = math.min(view.X / Util.DesignSize.X, view.Y / Util.DesignSize.Y)
-	fitScale.Scale = math.clamp(fit, LOOK.MinScale, Util.MaxScale) * LOOK.Scale
+	fitScale.Scale = math.clamp(fit, LOOK.MinScale, Util.MaxScale) * LOOK.DisplayWidth / F.width
 	-- Nút M: cùng cách co giãn với nút J (Notebook), đặt ngay dưới nút J
 	local look = LOOK.Button
 	local k = math.clamp(fit, look.MinScale, Util.MaxScale) * look.Scale
