@@ -229,8 +229,8 @@ local function onDoorChanged(door: Instance, state: string)
 		end
 		return
 	end
-	if not canScare(p, os.clock()) then
-		return
+	if not Config.Scare.DoorScare or not canScare(p, os.clock()) then
+		return -- hù ngẫu nhiên khi mở cửa thường đã tắt (Thành 15/12); cửa hé ở trên vẫn hù
 	end
 	local chance = if t.doorCount == 0 then Config.Scare.DoorChanceFirst else Config.Scare.DoorChance
 	if math.random() < chance and scareDoor(p, door) then

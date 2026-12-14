@@ -234,6 +234,8 @@ Config.Monster = {
 	ChaseHopMinPlayerDistance = 8, -- đang dí mà dịch chuyển khi kẹt: không đặt quái gần người bị dí hơn bấy nhiêu stud
 	ChaseStuckGiveUp = 10,        -- đang dí mà bấy nhiêu giây không nhích 5 stud, không lại gần người được thì bỏ dí, về tuyến
 	GiveUpIgnoreSeconds = 15,     -- bỏ dí vì kẹt xong: quái đó bỏ qua người vừa dí bấy nhiêu giây (không dí lại ngay)
+	SafeZoneGiveUpDistance = 15,  -- (Thành 14/12) đang dí mà quái tới cách khu an toàn (khối SafeZone 41, 42, 33) bấy nhiêu stud
+	                              -- thì bỏ dí, về tuyến, bỏ qua người đó GiveUpIgnoreSeconds; nil thì tắt
 	RejoinFailLimit = 3,          -- ngoài lúc dí: bấy nhiêu lần liền không tìm được đường thì dịch chuyển về tuyến
 	RejoinStuckSeconds = 10,      -- ngoài lúc dí: có đường mà bấy nhiêu giây không nhích được 4 stud thì dịch chuyển về tuyến
 	TeleportMinPlayerDistance = 30, -- dịch chuyển về tuyến: điểm đặt khuất mắt mọi người chơi và cách họ ít nhất bấy nhiêu stud
@@ -333,15 +335,15 @@ Config.Guard = {
 Config.Intruder = {
 	CountByNight = { [1] = 1, [2] = 2, [3] = 2 } :: { [number]: number },
 	-- Tòa Intruder vào được theo đêm (BuildingId). Đêm không ghi thì mọi tòa có IntruderPoint
-	BuildingsByNight = { [1] = { "12", "01", "07", "16" } } :: { [number]: { string } },
-	RoamSeconds = { [1] = 45, [2] = 60, [3] = 60 } :: { [number]: number }, -- ở mỗi tòa bấy nhiêu giây
-	FirstSpawnSeconds = 90,    -- ✻ xuất hiện sau bấy nhiêu giây kể từ lúc vào ca
+	BuildingsByNight = { [1] = { "12", "01", "07", "16", "02", "10", "37" } } :: { [number]: { string } }, -- (GDD ch.6 P0, Thành 15/12: thêm toà có task Đêm 1; toà chưa có tuyến / IntruderPoint thì code tự bỏ qua)
+	RoamSeconds = { [1] = 35, [2] = 60, [3] = 60 } :: { [number]: number }, -- ở mỗi tòa bấy nhiêu giây (Đêm 1: 45 → 35, GDD ch.6 P0)
+	FirstSpawnSeconds = 45,    -- ✻ xuất hiện sau bấy nhiêu giây kể từ lúc vào ca (90 → 45, GDD ch.6 P0)
 	SpawnRetrySeconds = 15,    -- không có tòa / điểm nào thoả thì chờ bấy nhiêu giây rồi thử lại
 	SpawnMinPlayerDistance = 60, -- điểm xuất hiện cách mọi người chơi ít nhất bấy nhiêu stud (và không ai nhìn thấy)…
 	SpawnMinSafeDistance = 60,   -- …và cách khu an toàn ít nhất bấy nhiêu stud
 	RevisitSeconds = 150,      -- ✻ tòa vừa ở (hoặc vừa bắt người) trong bấy nhiêu giây xuống cuối danh sách chọn
-	QuietFillSeconds = 30,     -- ✻ người làm task trong tòa mà yên bấy nhiêu giây (không bị dí, không gần quái) là "lặng"
-	QuietFillCooldown = 90,    -- ✻ hai lần bù khoảng lặng cách nhau ít nhất bấy nhiêu giây
+	QuietFillSeconds = 20,     -- ✻ người làm task trong tòa mà yên bấy nhiêu giây (không bị dí, không gần quái) là "lặng" (30 → 20, GDD ch.6 P0)
+	QuietFillCooldown = 60,    -- ✻ hai lần bù khoảng lặng cách nhau ít nhất bấy nhiêu giây (90 → 60, GDD ch.6 P0)
 	QuietNearMonster = 20,     -- stud: quái ở gần hơn bấy nhiêu thì người đó không còn "lặng"
 	InRoomBias = 0.6,          -- trong tòa: 60% đi về phía phòng có người, 40% lảng vảng giữa các IntruderPoint
 	ChaseLeash = 10,           -- không dí ra ngoài tòa quá bấy nhiêu stud (trừ Alarm/Siren)
@@ -390,7 +392,7 @@ Config.Scare = {
 	Enabled = true,
 	Model = "Ghost",              -- tên model trong ReplicatedStorage/ScareModels
 	SanityLoss = 5,               -- mỗi lần bị hù
-	StartGraceSeconds = 0,        -- vào đêm bấy nhiêu giây mới bắt đầu hù (60 → 30 → 0: hù ngay từ đầu, Thành 02/12)
+	StartGraceSeconds = 60,       -- vào đêm bấy nhiêu giây mới bắt đầu hù (0 → 60 theo GDD ch.6 P0, Thành 15/12: phút đầu là pha Nghỉ)
 	CooldownSeconds = 90,         -- mỗi người: hai lần hù cách nhau ít nhất bấy nhiêu giây
 	MaxPerNight = 4,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần
 	QuietMonsterDistance = 40,    -- stud: quái thật gần hơn thì không hù (đang căng sẵn); đang bị dí cũng không
@@ -398,6 +400,7 @@ Config.Scare = {
 
 	-- Mở cửa: người vừa mở (gần cửa nhất, trong DoorOpenerRange) có DoorChanceFirst bị hù nếu đêm nay chưa bị
 	-- hù kiểu này lần nào, đã bị rồi thì DoorChance (Thành 02/12)
+	DoorScare = false,            -- (Thành 15/12) tắt hù ngẫu nhiên khi mở cửa thường; chỉ còn hù gương và cửa hé
 	DoorChanceFirst = 0.6,
 	DoorChance = 0.1,
 	DoorStandSeconds = 1.5,       -- (Thành 02/12, cần test lại) mở cửa thường: quái chỉ đứng yên bấy nhiêu giây rồi biến mất
@@ -433,9 +436,10 @@ Config.Scare = {
 	-- mới có cửa hé tiếp.
 	AjarChanceFirst = 0.6,        -- người đó đêm nay chưa bị hù cửa hé lần nào
 	AjarChance = 0.15,            -- đã bị hù cửa hé rồi
-	AjarRange = 28,               -- (16 → 28) cách cửa bấy nhiêu stud là cửa có thể hé: người chơi thấy cửa hé từ xa hơn
-	AjarMinRange = 6,
-	AjarLeaveRange = 40,          -- người giữ cửa hé đi xa hơn bấy nhiêu stud thì cửa khép lại, hé chỗ khác
+	AjarRange = 60,               -- (16 → 28 → 60, Thành 15/12) cách cửa bấy nhiêu stud là cửa có thể hé: đi bộ 12 stud/giây
+	AjarMinRange = 45,            -- (6 → 45) … và ít nhất bấy nhiêu: cửa hé khi người chơi còn đi bộ ~4–5 giây mới tới
+	                              -- (giữ ≤ StreamingMinRadius 64 để cánh cửa chắc chắn đã tải về máy người chơi)
+	AjarLeaveRange = 80,          -- (40 → 80) người giữ cửa hé đi xa hơn bấy nhiêu stud thì cửa khép lại, hé chỗ khác
 	AjarDegrees = 15,             -- (10 → 15) độ hé
 	AjarCooldownSeconds = 300,    -- giây thật: hù cửa hé xong bao lâu mới có cửa hé tiếp (5 phút)
 	AjarRetrySeconds = 60,        -- mỗi người, mỗi cánh: gieo xong bấy nhiêu giây mới gieo lại
