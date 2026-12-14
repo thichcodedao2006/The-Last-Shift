@@ -23,11 +23,11 @@ export type Step = {
 	NeedsKey: boolean?,     -- phải đang mang chìa của nhóm mới làm được
 	NoSprint: boolean?,     -- Deliver: đang mang Item thì không được chạy
 	Hold: number?,          -- số giây giữ E (node có HoldGiay thì theo node)
-	Minigame: string?,      -- loại mini game "MG1"…"MG8" (node có Kieu thì theo node, trừ bước Lockpick)
+	Minigame: string?,      -- loại mini game "MG1"…"MG12" (node có Kieu thì theo node, trừ bước Lockpick)
 	Rhythm: number?,        -- canh nhịp: số giây (node có NenGiay thì theo node)
 	Noise: number?,         -- bước ồn: bán kính stud (node có NoiseRadius hoặc On thì theo node)
 	Lockpick: boolean?,     -- bẻ khoá cửa (Thành 02/12): mini game của bước thắng Kieu/HoldGiay/ActionText trên node;
-	                        -- bốc trúng thì cửa (VatPath, node MoDauDem) đóng và khoá sẵn, xong thì mở khoá (DoorService)
+	OpensDoor: boolean?,    -- cửa (VatPath, node MoDauDem) đóng và khoá từ đầu đêm, xong bước thì mở (Đêm 2: Kiểm kê kho)
 }
 
 export type TaskTemplate = {
@@ -111,6 +111,30 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Hold", Text = "Thu micro", Hold = 0.5 },
 		},
 	},
+	-- Đêm 2 · A ★ Dò radio trực ban, nhà ăn 21 (Task Workflow Đêm 2). Bước 3 gây ồn và gọi Lính gác khỏi kho 27.
+	-- Bước 2 dò sóng: mini game MG9 (MinigameUI/Tune)
+	DoRadio = {
+		Name = "Dò radio trực ban",
+		Kind = "Chain",
+		Steps = {
+			{ Type = "Hold", Text = "Bật máy phát", Rhythm = 20 },
+			{ Type = "Hold", Text = "Dò sóng", Minigame = "MG9" },
+			{ Type = "Hold", Text = "Phát lệnh gọi lính gác", Hold = 3, Noise = 40 },
+			{ Type = "Hold", Text = "Ghi tin vào sổ trực", Hold = 1 },
+		},
+	},
+	-- Đêm 2 · B ★ Kiểm kê kho 27, mở khi A xong (khoá luồng làm ở bước sau).
+	-- Bước 2 và 3 đếm thùng: mini game MG12 (MinigameUI/Count), mỗi gian một lần; node bốc 1 chỗ (ChonNgauNhien = 1)
+	KiemKe = {
+		Name = "Kiểm kê kho",
+		Kind = "Chain",
+		Steps = {
+			{ Type = "Hold", Text = "Mở cửa kho", Rhythm = 20, OpensDoor = true },
+			{ Type = "Hold", Text = "Đếm thùng gian A", Minigame = "MG12" },
+			{ Type = "Hold", Text = "Đếm thùng gian B", Minigame = "MG12" },
+			{ Type = "Hold", Text = "Xếp thùng TĐ9 lên kệ", Minigame = "MG7" },
+		},
+	},
 }
 
 -- Tóm tắt mẫu cho HUD. Steps: số vật phải làm ở từng bước (vd Dọn lớp: 4 cửa sổ → 2 bảng → 2 công tắc).
@@ -126,12 +150,14 @@ local Templates: { [string]: Template } = {
 	DongKhoi = { Title = "Dọn dẹp dãy nhà", Main = true, Steps = { 4, 2 }, Buildings = { "01", "07" } }, -- Đêm 2–3: 10; Đêm 3: 01 Tây
 	CatHoSo = { Title = "Cất hồ sơ", Main = true, Steps = { 1, 2, 1 }, Buildings = { "07", "10", "01" } }, -- Đêm 2–3: 12, 30
 	TatLoa = { Title = "Tắt loa", Main = true, Steps = { 1, 1, 1, 1, 1 }, Buildings = { "12" } },
+	DoRadio = { Title = "Dò radio", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "21" } }, -- Đêm 2 · A
+	KiemKe = { Title = "Kiểm kê kho", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "27" } }, -- Đêm 2 · B
 }
 
 -- Mẫu được phép bốc theo đêm (Đêm 2–3 chưa thiết kế bước)
 local NightTemplates: { [number]: { string } } = {
 	[1] = { "ThuChiaXe", "KhoaVoi", "DonLop", "TatDenPha", "DongKhoi", "CatHoSo", "TatLoa" },
-	[2] = {},
+	[2] = { "DoRadio", "KiemKe" },
 	[3] = {},
 }
 

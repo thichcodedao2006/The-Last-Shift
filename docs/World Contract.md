@@ -54,9 +54,9 @@ Cột "Attribute" là thứ Builder đặt; *in nghiêng* là không bắt buộ
 
 | Tag | Gắn lên | Attribute | Đọc bởi | Ghi chú |
 | --- | --- | --- | --- | --- |
-| `TaskNode` | Part ẩn trên vật làm bước task, ObjectValue `Vat` trỏ vật thật | `MauTask` (mẫu trong `Defs.Tasks`) · `Nhom` (nhóm ứng viên, ví dụ `"KhoaVoi_37"`; `"*"` là bước chung ở 41) · `Dem` (`"1,2,3"`) · `Step` · `ItemIndex` · `Kieu` · `Building` · `Zone` · *`HoldGiay`*, *`NenGiay`*, *`ChonNgauNhien`*, *`KeyId`*, *`On`*, *`NoiseRadius`*, *`ActionText`*, *`MoDauDem`* | `TaskPicker`, `TaskService` | Theo Kế hoạch random task (03/11): đầu đêm server bốc nhóm theo seed; node được bốc mang `TaskId`, `Active` (server ghi lúc chạy). Tên node `<MauTask>_<toà>_B<bước>_<thứ tự>` |
+| `TaskNode` | Part ẩn trên vật làm bước task, ObjectValue `Vat` trỏ vật thật | `MauTask` (mẫu trong `Defs.Tasks`) · `Nhom` (nhóm ứng viên, ví dụ `"KhoaVoi_37"`; `"*"` là bước chung ở 41) · `Dem` (`"1,2,3"`) · `Step` · `ItemIndex` · `Kieu` · `Building` · `Zone` · *`HoldGiay`*, *`NenGiay`*, *`ChonNgauNhien`*, *`KeyId`*, *`On`*, *`NoiseRadius`*, *`ActionText`*, *`MoDauDem`* · *`AmBatDau`*, *`AmKhiXong`* | `TaskPicker`, `TaskService`; âm: `PlayerAudio` | Theo Kế hoạch random task (03/11): đầu đêm server bốc nhóm theo seed; node được bốc mang `TaskId`, `Active` (server ghi lúc chạy). Tên node `<MauTask>_<toà>_B<bước>_<thứ tự>`. Âm (14/12): `AmBatDau` = id trong `AudioDefs.Sounds`, phát 3D tại node khi bắt đầu giữ E (`""` = im); `AmKhiXong` = id phát 3D tại node khi bước xong (`Done` = true), âm có `Looping` thì giữ tới hết đêm (ví dụ máy phát Đêm 2). Khác `AmXong` (boolean, bật tắt tiếng "ting" 2D khi giữ E xong) |
 | `HidingSpot` | Model của **cả chỗ trốn** (cả tủ, cả buồng vệ sinh, giường), không gắn lên đồ vật bên trong. `PrimaryPart` là Part vô hình `HidePoint` ở chỗ người chơi nấp | `Kind`: `"Locker"`, `"Bed"`, `"Toilet"` | `HidingService` (`SpotKind`), quái (lục 6 giây trừ tủ) | Khoảng 15–20 m một chỗ; mỗi tòa có task ít nhất 2 chỗ (4.9, 5.1). Cách dựng: mục "Dựng chỗ trốn" |
-| `Door` | Model cánh cửa, `PrimaryPart` là cánh | `Locked`: true/false · `Building` | `DoorService`, quái (mở 2 giây, Intruder phá 6 giây) | Cửa khóa chỉ có ở tòa có sự kiện dí (4.9). Trạng thái lúc chơi do `DoorService` quản |
+| `Door` | Model cánh cửa, `PrimaryPart` là cánh | `Locked`: true/false · `Building` · `Kieu`: `"Mo"` (bản lề) hoặc `"Keo"` (cửa kéo) · cửa kéo: *`HuongKeo`* (Vector3), *`DoDaiKeo`* (stud), `TrangThai` (`"Mo"`/`"Dong"` lúc trong Studio); `HuongKeo`, `DoDaiKeo` đặt trên Model hoặc trên từng cánh, cánh thắng Model (14/12, cửa 2 cánh kéo ngược chiều như `CuaKho_Bac` kho 27) | `DoorService`, quái (mở 2 giây, Intruder phá 6 giây) | Cửa khóa chỉ có ở tòa có sự kiện dí (4.9). Trạng thái lúc chơi do `DoorService` quản |
 | `Window` | Part kính cửa sổ **tầng 1** | `Building` | `DoorService`, `IntruderAI` | Intruder phá trong 3 giây, kính vỡ nghe 60 stud; người chơi không chui qua |
 | `CoffeeMachine` | Model máy cà phê | — | `SanityService` (+10, mỗi máy mỗi người 1 lần/đêm) | Khoảng 8 máy: nhà ăn, căn tin, văn phòng, các chòi (4.11) |
 | `ItemSpawn` | Part nhỏ vô hình, chỗ đồ có thể rới | `Building` · *`Zone`* | `ItemService` | Khoảng 1 món mỗi 4 task trong tòa, ngẫu nhiên (4.11) |
@@ -84,6 +84,12 @@ Không gắn tag:
 - **Đèn hiên ấm ở khu an toàn 41, 42, 33**: GDD ghi "không bao giờ chớp", nên không gắn `PowerGrid` (còn chờ chốt có tắt khi mất điện không).
 - Đèn trang trí muốn luôn sáng (biển hiệu, đèn bàn thờ).
 - Đèn pin, pháo sáng: code tự tạo lúc chơi.
+
+### Attribute trên Workspace
+
+| Attribute | Kiểu | Đọc bởi | Ghi chú |
+| --- | --- | --- | --- |
+| `DemCoDinh` | number | `NightDirector` | Place chỉ dùng cho một đêm (14/12: `demo_02` = 2). Thắng teleport data và `Config.Dev.Night`. Place chơi thật để trống |
 
 ## Dựng chỗ trốn
 

@@ -74,6 +74,26 @@ local Sounds: { [string]: Sound } = {
 	Mot_KhoaCua = { Asset = "rbxassetid://122882313060575", Volume = 1, MinDistance = 4, MaxDistance = 30 }, -- giữ E khoá cửa chính Hội trường, thả tay thì ngắt
 	Mot_VanVoi = { Asset = "rbxassetid://76929429436928", Volume = 0.8, Looping = true }, -- 2D, lặp khi đang xoay tay van (mini game Vặn)
 
+	-- Đêm 2 · task A Dò radio (nhà ăn 21), task B Kiểm kê kho (kho 27). Nguồn: Creator Store (Nam 14/12).
+	-- 3D gắn qua Attribute AmBatDau / AmKhiXong trên node (PlayerAudio); 2D phát trong mini game Tune, Count, Shelf.
+	Mot_DeMayPhat = { Asset = "rbxassetid://117904679120583", Volume = 0.9, MinDistance = 3, MaxDistance = 35 }, -- giật dây đề một lần ("engine_on_bad", AK27571)
+	-- A1 là canh nhịp 20 giây: dùng bản lặp làm AmBatDau, giật dây liên tục khi đang giữ E, thả tay hay xong bước thì tắt
+	Mot_DeMayPhat_Lap = { Asset = "rbxassetid://117904679120583", Volume = 0.9, Looping = true, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 3, MaxDistance = 35 },
+	-- B1 cạy cửa kho 27 (canh nhịp 20 giây, lặp khi đang giữ E) ("Door Shake 2", ProSoundEffects)
+	Mot_CayCua = { Asset = "rbxassetid://9114152581", Volume = 2, Looping = true, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 5, MaxDistance = 45 },
+	-- Cửa kho 27 kéo mở/đóng (Attribute AmCua trên CuaKho_Bac). Tạm dùng file Mot_CuaSat, to hơn và nghe xa hơn;
+	-- nên thay bằng tiếng cửa kéo lớn ("sliding metal door", "warehouse door slide")
+	Mot_CuaKho = { Asset = "rbxassetid://92403687663100", Volume = 3, PitchMin = 0.8, PitchMax = 0.85, MinDistance = 12, MaxDistance = 80 },
+	Vat_MayPhat = { Asset = "rbxassetid://83031465221433", Volume = 0.7, Looping = true, MinDistance = 4, MaxDistance = 40 }, -- A1 xong: máy phát chạy lặp tới hết đêm ("engine_generator_loop_02", pewziier)
+	Vat_RadioRe = { Asset = "rbxassetid://131562964387986", Volume = 0.5, Looping = true }, -- 2D, MG9: rè nhỏ dần khi gần đúng sóng ("radio_static_loop", coolguyVicaso)
+	Mot_RadioGiong = { Asset = "rbxassetid://77520422800595", Volume = 0.9 }, -- 2D, MG9 bắt được sóng ("ForgeGUI Audio", Carlos_192100)
+	Mot_BamMic = { Asset = "rbxassetid://9117159106", Volume = 0.7, MinDistance = 3, MaxDistance = 25 }, -- A3 bắt đầu: bấm mic ("Old Radio Click On Off Tuning Buzz 5", ProSoundEffects, 14,6 giây)
+	Mot_LoaThongBao = { Asset = "rbxassetid://9117778763", Volume = 3, MinDistance = 15, MaxDistance = 80 }, -- A3 xong: loa phát lệnh gọi lính gác ("Police Radio 19", ProSoundEffects). File rất nhỏ (RMS 0,02): đã để âm lượng tối đa, vẫn nhỏ thì thay file
+	Mot_VietSo = { Asset = "rbxassetid://135232107264478", Volume = 0.8, MinDistance = 2, MaxDistance = 15 }, -- A4 bắt đầu: ghi sổ trực ("pencil writing", NickPC87)
+	Mot_GachPhan = { Asset = "rbxassetid://9117189686", Volume = 0.8 }, -- 2D, MG12 đếm đúng một thùng ("Paint Canvas 7", ProSoundEffects)
+	Mot_DatThung = { Asset = "rbxassetid://9113579530", Volume = 0.9 }, -- 2D, MG7 xếp đúng ngăn ("Box Slide Cardboard Rub 11", ProSoundEffects)
+	Mot_BamSai = { Asset = "rbxassetid://742272572", Volume = 0.5, Group = "UI" }, -- 2D, MG12 và MG7 bấm sai ("Wheel Of Fortune Wrong Answer Buzzer", SimasTube19)
+
 
 	-- Ưu tiên 3: bước chân (3D, một lần mỗi bước)
 	Buoc_Gach = { Asset = "rbxassetid://74248045236792", Volume = 0.5, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 3, MaxDistance = 30 },
