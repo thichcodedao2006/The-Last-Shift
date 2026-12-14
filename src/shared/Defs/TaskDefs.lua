@@ -165,6 +165,27 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Hold", Text = "Close the Platoon 9 room", Hold = 1 },
 		},
 	},
+	-- Đêm 2 · Tắt bếp, nhà ăn 21 (GDD v0.6 4.3.7 "Bếp quên tắt", làm gọn 13/12: bỏ nồi trào).
+	-- Lửa dưới bếp và hơi nồi là vật tag ChiaHienThi, ChayKhiDangLamNode (KeyRackService): xong bước thì tắt
+	TatBep = {
+		Name = "Tắt bếp",
+		Kind = "Chain",
+		Steps = {
+			{ Type = "Repeat", Text = "Vặn tắt bếp", Minigame = "MG1" },
+			{ Type = "Hold", Text = "Đậy nồi", Hold = 1 },
+			{ Type = "Hold", Text = "Khoá van gas tổng", Hold = 1.5 },
+		},
+	},
+	-- Đêm 2 · Tắt quạt, KTX 16, 18, 28 (GDD v0.6 4.3.7 "Tắt quạt, gấp chăn", làm gọn 13/12: bỏ gấp chăn).
+	-- Quạt tag ChiaHienThi, ImKhiXongNode: tắt xong thì im. Node đóng cửa có KhoaCuaKhiXong (DoorService)
+	TatQuat = {
+		Name = "Tắt quạt phòng ngủ",
+		Kind = "Chain",
+		Steps = {
+			{ Type = "Repeat", Text = "Tắt quạt", Hold = 1 },
+			{ Type = "Repeat", Text = "Đóng cửa phòng", Hold = 1 },
+		},
+	},
 }
 
 -- Tóm tắt mẫu cho HUD. Steps: số vật phải làm ở từng bước (vd Dọn lớp: 4 cửa sổ → 2 bảng → 2 công tắc).
@@ -184,15 +205,15 @@ local Templates: { [string]: Template } = {
 	KiemKe = { Title = "Storehouse count", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "27" } }, -- Đêm 2 · B
 	SoatHoSo = { Title = "Records check", Main = true, Steps = { 1, 2, 1, 1, 1 }, Buildings = { "30" } }, -- Đêm 2 · C
 	DonPhong = { Title = "Platoon 9 room", Main = true, Steps = { 4, 3, 1, 1 }, Buildings = { "25" } }, -- Đêm 2 · D
+	TatBep = { Title = "Tắt bếp", Main = true, Steps = { 2, 1, 1 }, Buildings = { "21" } }, -- Đêm 2
+	TatQuat = { Title = "Tắt quạt", Main = true, Steps = { 3, 3 }, Buildings = { "16", "18", "28" } }, -- Đêm 2
 }
 
 -- Mẫu được phép bốc theo đêm (Đêm 3 chưa thiết kế bước).
 -- Đêm 2 dùng lại KhoaVoi (KTX B2 17, nhóm KhoaVoi_17)
 local NightTemplates: { [number]: { string } } = {
 	[1] = { "ThuChiaXe", "KhoaVoi", "DonLop", "TatDenPha", "DongKhoi", "CatHoSo", "TatLoa" },
-
-	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong", "KhoaVoi" },
-
+	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong", "KhoaVoi", "DonLop", "TatBep", "TatQuat" },
 	[3] = {},
 }
 

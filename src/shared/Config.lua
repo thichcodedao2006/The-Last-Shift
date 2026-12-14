@@ -66,11 +66,15 @@ Config.Task = {
 			Zones = { 2, 3 },
 			AllowRepeat = false,
 			-- Chỉ bốc trong danh sách này: node Đêm 1 đang ghi Dem = "1,2,3" nên thiếu dòng này sẽ lẫn task Đêm 1.
-			-- Gộp task từ cả hai nhánh: KhoaVoi_17, SoatHoSo_30 và DonPhong_25.
-			Groups = { "DoRadio_21", "KiemKe_27", "KhoaVoi_17", "SoatHoSo_30", "DonPhong_25" },
+			-- Gộp task từ cả hai nhánh: KhoaVoi_17, SoatHoSo_30, DonPhong_25 và task thường khi có node
+			Groups = {
+				"DoRadio_21", "KiemKe_27", "KhoaVoi_17", "SoatHoSo_30", "DonPhong_25",
+				"DonLop_32", "TatBep_21", "TatQuat_16", "TatQuat_18", "TatQuat_28", -- Tiến 14/12
+			},
 		},
 	} :: { [number]: { Fixed: { string }?, Zones: { number }?, AllowRepeat: boolean?, Groups: { string }? } },
-	TasksPerBuilding = { ["01"] = 2, ["12"] = 2 } :: { [string]: number }, -- toà khác tối đa 1 task mỗi đêm
+	-- toà khác tối đa 1 task mỗi đêm. 21: Dò radio (luôn bốc Đêm 2) và Tắt bếp cùng toà
+	TasksPerBuilding = { ["01"] = 2, ["12"] = 2, ["21"] = 2 } :: { [string]: number },
 	-- Ngân sách quãng đường (Nhóm task Đêm 1, 09/11): đường 41 → các nhóm → 41 lệch quá Tolerance so với bộ gốc
 	-- thì bốc lại seed kế tiếp. Đêm không có ở ByNight thì không giới hạn
 	Route = {
