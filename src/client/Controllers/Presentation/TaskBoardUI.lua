@@ -17,6 +17,7 @@ local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
 
 local Defs = require(ReplicatedStorage.Shared.Defs)
+local BuildingNames = require(script.Parent.HUD.BuildingNames) -- tên toà hiển thị (tiếng Anh)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Util = require(script.Parent.HUD.Util)
 
@@ -84,7 +85,7 @@ local function buildingName(code: string): string
 	if code == "" then
 		return ""
 	end
-	return (Defs.Buildings :: any)[code] or ("Toà " .. code)
+	return BuildingNames.Get(code)
 end
 
 local function tasksFolder(): Instance?

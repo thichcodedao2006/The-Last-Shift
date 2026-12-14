@@ -10,6 +10,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Defs = require(ReplicatedStorage.Shared.Defs)
+local BuildingNames = require(script.Parent.HUD.BuildingNames) -- tên toà hiển thị (tiếng Anh)
 
 local TaskBoard = {}
 
@@ -57,7 +58,7 @@ local function readRows(): { Row }
 		table.insert(rows, {
 			title = if typeof(title) == "string" and title ~= "" then title else child.Name,
 			building = if typeof(code) == "string" and code ~= ""
-				then (Defs.Buildings :: any)[code] or ("Tòa " .. code)
+				then BuildingNames.Get(code)
 				else "",
 			main = child:GetAttribute("Main") ~= false,
 			order = if typeof(order) == "number" then order else math.huge,
