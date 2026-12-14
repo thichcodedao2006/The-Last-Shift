@@ -70,6 +70,7 @@ Config.Task = {
 			Groups = {
 				"DoRadio_21", "KiemKe_27", "KhoaVoi_17", "SoatHoSo_30", "DonPhong_25",
 				"DonLop_32", "TatBep_21", "TatQuat_16", "TatQuat_18", "TatQuat_28", -- Tiến 14/12
+				"LauBia_36", -- task phụ ngoài trời Khu 3 (15/12): lấy bù suất phụ khu 2
 			},
 		},
 	} :: { [number]: { Fixed: { string }?, Zones: { number }?, AllowRepeat: boolean?, Groups: { string }? } },

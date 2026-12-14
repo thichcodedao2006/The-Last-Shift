@@ -186,6 +186,16 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Repeat", Text = "Đóng cửa phòng", Hold = 1 },
 		},
 	},
+	-- Đêm 2, 3 · Làm sạch bia súng, trường bắn 36 (đổi từ "Thu bia" trong GDD, 15/12): lau từng bia tại chỗ
+	-- bằng mini game Lau (MG3, MinigameUI/Wipe). Không gỡ bia, không về tháp chỉ huy. Bốc 3 trong 8 bia (ChonNgauNhien)
+	LauBia = {
+		Name = "Làm sạch bia súng",
+		Kind = "Loose",
+		Side = true,
+		Steps = {
+			{ Type = "Repeat", Text = "Lau bia", Minigame = "MG3" },
+		},
+	},
 }
 
 -- Tóm tắt mẫu cho HUD. Steps: số vật phải làm ở từng bước (vd Dọn lớp: 4 cửa sổ → 2 bảng → 2 công tắc).
@@ -207,14 +217,15 @@ local Templates: { [string]: Template } = {
 	DonPhong = { Title = "Platoon 9 room", Main = true, Steps = { 4, 3, 1, 1 }, Buildings = { "25" } }, -- Đêm 2 · D
 	TatBep = { Title = "Tắt bếp", Main = true, Steps = { 2, 1, 1 }, Buildings = { "21" } }, -- Đêm 2
 	TatQuat = { Title = "Tắt quạt", Main = true, Steps = { 3, 3 }, Buildings = { "16", "18", "28" } }, -- Đêm 2
+	LauBia = { Title = "Làm sạch bia súng", Main = false, Steps = { 3 }, Buildings = { "36" } }, -- Đêm 2, 3
 }
 
 -- Mẫu được phép bốc theo đêm (Đêm 3 chưa thiết kế bước).
 -- Đêm 2 dùng lại KhoaVoi (KTX B2 17, nhóm KhoaVoi_17)
 local NightTemplates: { [number]: { string } } = {
 	[1] = { "ThuChiaXe", "KhoaVoi", "DonLop", "TatDenPha", "DongKhoi", "CatHoSo", "TatLoa" },
-	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong", "KhoaVoi", "DonLop", "TatBep", "TatQuat" },
-	[3] = {},
+	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong", "KhoaVoi", "DonLop", "TatBep", "TatQuat", "LauBia" },
+	[3] = { "LauBia" },
 }
 
 -- Tên toà hiện trên HUD, tra theo mã toà (Attribute Building). Toà chưa có tên thì HUD ghi "Toà <mã>"
@@ -234,6 +245,7 @@ local Buildings: { [string]: string } = {
 	["30"] = "Uniform Store",
 	["31"] = "Staff Quarters",
 	["33"] = "Lakeside Canteen",
+	["36"] = "Shooting Range",
 	["37"] = "Restrooms",
 	["41"] = "Guard House",
 	["42"] = "Sentry Post",
