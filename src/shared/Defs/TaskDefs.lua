@@ -182,7 +182,7 @@ local Tasks: { [string]: TaskTemplate } = {
 		Name = "Tắt quạt phòng ngủ",
 		Kind = "Chain",
 		Steps = {
-			{ Type = "Repeat", Text = "Tắt quạt", Hold = 1 },
+			{ Type = "Repeat", Text = "Tắt quạt", Hold = 0.6 }, -- khớp tiếng công tắc 0,57 giây
 			{ Type = "Repeat", Text = "Đóng cửa phòng", Hold = 1 },
 		},
 	},
