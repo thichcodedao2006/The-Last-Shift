@@ -20,6 +20,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Defs = require(ReplicatedStorage.Shared.Defs)
+local BuildingNames = require(script.Parent.Parent.HUD.BuildingNames) -- tên toà hiển thị (tiếng Anh)
 local Util = require(script.Parent.Util)
 
 local corner = Util.corner
@@ -236,7 +237,7 @@ local function readTask(id: string)
 		end
 		local code = row:GetAttribute("Building")
 		if typeof(code) == "string" then
-			where = ((Defs.Buildings :: any)[code] or ("Toà " .. code)) .. " — cầu dao"
+			where = BuildingNames.Get(code) .. " — cầu dao"
 		end
 	end
 	setDoing(title, where)

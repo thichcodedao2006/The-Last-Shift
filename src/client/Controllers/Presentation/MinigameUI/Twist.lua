@@ -22,6 +22,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Defs = require(ReplicatedStorage.Shared.Defs)
+local BuildingNames = require(script.Parent.Parent.HUD.BuildingNames) -- tên toà hiển thị (tiếng Anh)
 local Util = require(script.Parent.Util)
 local Audio = require(script.Parent.Parent.Audio)
 
@@ -259,7 +260,7 @@ local function readTask(id: string)
 		end
 		local code = state:GetAttribute("Building")
 		if typeof(code) == "string" then
-			where = (Defs.Buildings :: any)[code] or ("Toà " .. code)
+			where = BuildingNames.Get(code)
 		end
 		local count, countMax = state:GetAttribute("Count"), state:GetAttribute("CountMax")
 		if typeof(count) == "number" and typeof(countMax) == "number" then

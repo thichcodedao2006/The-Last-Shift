@@ -21,6 +21,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(script.Parent.Util)
+local BuildingNames = require(script.Parent.Parent.HUD.BuildingNames) -- tên toà hiển thị (tiếng Anh)
 
 local corner = Util.corner
 local plainFrame = Util.plainFrame
@@ -589,7 +590,7 @@ local function onMinigameChanged()
 		close(nil, nil, now)
 		local node = nodeOf(id)
 		local building = node and node:GetAttribute("Building")
-		openGame(false, id, if typeof(building) == "string" then "Toà " .. building else nil)
+		openGame(false, id, if typeof(building) == "string" then BuildingNames.Get(building) else nil)
 	elseif open and not demo then
 		if finishing then
 			close(nil, nil, now)

@@ -21,6 +21,8 @@ local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Defs = require(ReplicatedStorage.Shared.Defs)
+local BuildingNames = require(script.Parent.Parent.HUD.BuildingNames) -- tên toà hiển thị (tiếng Anh)
 local Util = require(script.Parent.Util)
 local Audio = require(script.Parent.Parent.Audio)
 
@@ -344,13 +346,21 @@ local function readTask(id: string)
 			break
 		end
 	end
-	local template = node and node:GetAttribute("MauTask")
-	if typeof(template) == "string" and titles[template] then
-		title = titles[template]
-	end
-	local code = node and node:GetAttribute("Building")
-	if typeof(code) == "string" then
-		where = "Building " .. code .. " · storage shelf"
+          
+	local taskId = node and node:GetAttribute("TaskId")
+	local nightState = ReplicatedStorage:FindFirstChild("NightState")
+	local tasks = nightState and nightState:FindFirstChild("Tasks")
+	local row = if tasks and typeof(taskId) == "string" then tasks:FindFirstChild(taskId) else nil
+	if row then
+		local t = row:GetAttribute("Title")
+		if typeof(t) == "string" then
+			title = t
+		end
+		local code = row:GetAttribute("Building")
+		if typeof(code) == "string" then
+			where = BuildingNames.Get(code) .. " — kệ lưu trữ"
+		end
+
 	end
 	setDoing(title, where)
 end
