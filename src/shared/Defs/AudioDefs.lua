@@ -93,10 +93,11 @@ local Sounds: { [string]: Sound } = {
 	Mot_GachPhan = { Asset = "rbxassetid://9117189686", Volume = 0.8 }, -- 2D, MG12 đếm đúng một thùng ("Paint Canvas 7", ProSoundEffects)
 	Mot_DatThung = { Asset = "rbxassetid://9113579530", Volume = 0.9 }, -- 2D, MG7 xếp đúng ngăn ("Box Slide Cardboard Rub 11", ProSoundEffects)
 	Mot_BamSai = { Asset = "rbxassetid://742272572", Volume = 0.5, Group = "UI" }, -- 2D, MG12 và MG7 bấm sai ("Wheel Of Fortune Wrong Answer Buzzer", SimasTube19)
-	-- Đêm 2 · Tắt quạt (KTX 16, 18, 28) và Tắt bếp (nhà ăn 21), Tiến 14/12. Chưa có file: Asset rỗng thì im
-	Mot_CongTac = { Asset = "", Volume = 0.8, MinDistance = 2, MaxDistance = 15 }, -- bắt đầu tắt quạt: bấm công tắc
-	Mot_DayNoi = { Asset = "", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu đậy nồi: nắp nồi kim loại
-	Mot_KhoaGas = { Asset = "", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu khoá van gas: van rít
+	-- Đêm 2 · Tắt quạt (KTX 16, 18, 28) và Tắt bếp (nhà ăn 21), Tiến 14/12. File của group SE370_4 (15/12)
+	Mot_CongTac = { Asset = "rbxassetid://79459469768548", Volume = 0.8, MinDistance = 2, MaxDistance = 15 }, -- bắt đầu tắt quạt: bấm công tắc ("light switch click")
+	Mot_DayNoi = { Asset = "rbxassetid://138406038254912", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu đậy nồi ("pot lid place")
+	Mot_KhoaGas = { Asset = "rbxassetid://107302927302624", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu khoá van gas ("gas valve turn")
+	Vat_HoiNoi = { Asset = "rbxassetid://102771042522149", Volume = 0.5, Looping = true, MinDistance = 3, MaxDistance = 20 }, -- nồi sôi bếp 21 (AmThanh trên HoiNoi), im khi đậy nồi ("boiling water loop")
 
 
 	-- Ưu tiên 3: bước chân (3D, một lần mỗi bước)
