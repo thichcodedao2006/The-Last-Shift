@@ -187,9 +187,25 @@ Config.World = {
 Config.Hiding = {
 	LockerMaxSeconds = 60,        -- ở tủ quá 60 giây thì bị đẩy ra
 	HoldSeconds = 0,              -- (0,5 → 0, Thành 02/12) bấm E là vào / ra chỗ trốn, không cần giữ
-	LockerCloseDelay = 0.8,       -- vào tủ xong bao lâu thì cửa bắt đầu tự đóng (lúc này quái vẫn thấy)
-	LockerDoorSeconds = 0.35,     -- thời gian một lần mở/đóng cửa tủ
+	LockerCloseDelay = 0.15,      -- (0,8 → 0,15, Thành 15/12) vào tủ xong bao lâu thì cửa bắt đầu tự đóng (đã tính là trốn từ lúc vào)
+	LockerDoorSeconds = 0.2,      -- (0,35 → 0,2, Thành 15/12) thời gian một lần mở/đóng cửa tủ
 	LockerDoorAngle = 100,        -- góc mở cửa tủ (độ)
+	-- Canh vạch khi núp tủ (Services/Monsters/HideCheckService + Controllers/Monsters/HideCheck, Thành 15/12):
+	-- khuất trong tủ FirstSeconds giây thì hiện lần 1; bấm trúng xanh 1 lần là qua, rồi cứ IntervalSeconds giây hiện
+	-- lại, lần sau khó hơn. Bấm trượt hoặc hết RoundSeconds là bị đẩy ra khỏi tủ.
+	Check = {
+		Enabled = true,
+		Kinds = { Locker = true } :: { [string]: boolean }, -- loại chỗ trốn có canh vạch (giường, buồng vệ sinh thì không)
+		FirstSeconds = 3,
+		IntervalSeconds = 5,     -- qua một lần thì bấy nhiêu giây sau hiện lần kế
+		RoundSeconds = 4,        -- mỗi lần có bấy nhiêu giây để bấm
+		GraceSeconds = 1,        -- server chờ thêm (trễ mạng) rồi mới tính là hết giờ
+		LockSeconds = 10,        -- trượt bị đẩy ra thì tủ đó khoá bấy nhiêu giây, bấm vào hiện "Tủ bị khóa"
+		-- Theo lần (lần 4 trở đi giữ như lần 3). Thời gian vạch nằm trong xanh = GreenPct / 100 / Speed giây:
+		-- 0,21 → 0,12 → 0,053 giây, bằng Bẻ khoá MG8 lúc đầu (xanh 15% vòng, 260°/giây) → mốc cuối (5%, 340°/giây)
+		GreenPct = { 22, 14, 8 } :: { number },
+		Speed = { 1.05, 1.2, 1.5 } :: { number }, -- chiều dài thanh / giây
+	},
 }
 
 Config.Knockdown = {
@@ -304,6 +320,12 @@ Config.Guard = {
 	SlowNoticeFactor = 2,       -- người đang đi chậm (C): ×2
 	SoloNoticeMultiplier = 1.2, -- chơi một mình: ×1,2
 	HearRadiusRun = 50,         -- ✻ (Thành 01/12) vòng nghe 360°: người đang chạy trong bấy nhiêu stud thì quay về phía họ
+	-- (Thành 15/12) Guard tới gần khu an toàn mà có người ở trong: đứng yên nhìn người đó rồi mới đi tiếp.
+	-- Đi tuần: cách khu an toàn ≤ SafeZoneStareRange stud thì đứng nhìn; đang dí: tới SafeZoneGiveUpDistance thì đứng nhìn
+	-- rồi bỏ dí. Intruder không có các khóa này nên vẫn bỏ dí ngay như cũ.
+	SafeZoneStareSeconds = 3,
+	SafeZoneStareRange = 20,
+	SafeZoneStareCooldown = 30, -- đứng nhìn xong bấy nhiêu giây mới đứng nhìn lần nữa (đi tuần)
 	HearRadius = 30,            -- ✻ (10 → 30, Thành 01/12) vòng nghe 360°: người đi bộ
 	HearRadiusSlow = 10,        -- ✻ (5 → 10) người đi chậm: vòng nghe nhỏ lại
 	TouchRadius = 4,            -- ✻ vòng chạm 360°: ở trong vòng…
@@ -333,7 +355,8 @@ Config.Guard = {
 -- Intruder (IntruderAI). Số theo GDD v1.0 mục 5.2, 6.1, 6.3; ✻ là số đề xuất, chỉnh sau playtest.
 -- Các khóa trùng tên Config.Monster (SightRange, HearRadius…) đè lên Config.Monster cho riêng Intruder.
 Config.Intruder = {
-	CountByNight = { [1] = 1, [2] = 2, [3] = 2 } :: { [number]: number },
+	CountByNight = { [1] = 1, [2] = 2, [3] = 2 } :: { [number]: number }, -- Đêm 2: khu 2 và khu 3 mỗi khu 1 con (OnePerZone)
+	OnePerZone = true, -- (Thành 15/12) mỗi khu tối đa 1 Intruder: con mới vào khu chưa có con nào, đổi tòa chỉ trong khu mình
 	-- Tòa Intruder vào được theo đêm (BuildingId). Đêm không ghi thì mọi tòa có IntruderPoint
 	BuildingsByNight = { [1] = { "12", "01", "07", "16", "02", "10", "37" } } :: { [number]: { string } }, -- (GDD ch.6 P0, Thành 15/12: thêm toà có task Đêm 1; toà chưa có tuyến / IntruderPoint thì code tự bỏ qua)
 	RoamSeconds = { [1] = 35, [2] = 60, [3] = 60 } :: { [number]: number }, -- ở mỗi tòa bấy nhiêu giây (Đêm 1: 45 → 35, GDD ch.6 P0)

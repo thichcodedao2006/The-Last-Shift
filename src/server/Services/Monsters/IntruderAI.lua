@@ -486,6 +486,13 @@ local function chooseBuilding(me: Intruder?, only: ((Building) -> boolean)?): Bu
 		if (only and not only(b)) or (only == nil and #allowedPoints(b) == 0) then
 			continue -- chế độ tuyến: chỉ tòa có tuyến; chế độ cũ: tòa phải có IntruderPoint
 		end
+		if Config.Intruder.OnePerZone then
+			-- mỗi khu 1 con: đổi tòa chỉ trong khu mình; con mới chỉ vào khu chưa có con nào
+			local myZone = if me and me.building then me.building.zone else nil
+			if (myZone ~= nil and b.zone ~= myZone) or (myZone == nil and otherZones[b.zone]) then
+				continue
+			end
+		end
 		local tier = tierOf(b, now)
 		table.insert(if otherZones[b.zone] then loose[tier] else strict[tier], b)
 	end
@@ -1469,20 +1476,26 @@ routeSpawnIndex = function(chosen: Route, force: boolean?): number?
 	return best
 end
 
--- Tuyến xuất hiện: một trong các tòa có tuyến, chưa có Intruder khác; tòa còn task chưa xong được ưu tiên
+-- Tuyến xuất hiện: một trong các tòa có tuyến, chưa có Intruder khác (OnePerZone: khu chưa có Intruder khác);
+-- tòa còn task chưa xong được ưu tiên
 -- (cùng mức thì ngẫu nhiên). Điểm xuất hiện vẫn theo luật an toàn (routeSpawnIndex); tòa ưu tiên không có điểm
 -- an toàn thì thử tòa kế
 local function firstRoute(): (Route?, number?)
 	local taken: { [Building]: boolean } = {}
+	local takenZones: { [number]: boolean } = {}
 	for _, it in intruders do
 		if it.building then
 			taken[it.building] = true
+			takenZones[it.building.zone] = true
+		end
+		if it.nextBuilding then
+			takenZones[it.nextBuilding.zone] = true
 		end
 	end
 	local withTask, others = {}, {}
 	for _, route in routesTonight() do
 		local b = route.building
-		if b and not taken[b] then
+		if b and not taken[b] and not (Config.Intruder.OnePerZone and takenZones[b.zone]) then
 			table.insert(if taskLeft(b) then withTask else others, route)
 		end
 	end
