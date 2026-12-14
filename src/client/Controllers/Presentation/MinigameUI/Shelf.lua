@@ -11,6 +11,7 @@
 -- ẢNH CHƯA CÓ: kệ, thùng, bìa, nhãn đang vẽ tạm bằng Frame. Khi có asset Figma (mg7_shelf, mg7_folder,
 -- mg7_spine_label, mg7_shelf_label, mg7_crate) thì điền ID vào LOOK, code tự dùng ảnh thay cho khung tạm.
 -- Nối với server giống Twist: InteractMinigame = "MG7" thì mở; xong thì chờ tới InteractEnd rồi Minigame.Report "Done".
+-- Chữ hiện cho người chơi bằng tiếng Anh, cỡ tối thiểu 14 px (Nam 14/12; tiêu đề không lấy Title tiếng Việt của TaskDefs).
 -- Bản chơi thử không cần server: lệnh chat /xep (mở hoặc đóng), /xep quai (giả lập quái tới gần), /xep moi (kệ mới).
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
@@ -23,6 +24,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Defs = require(ReplicatedStorage.Shared.Defs)
 local BuildingNames = require(script.Parent.Parent.HUD.BuildingNames) -- tên toà hiển thị (tiếng Anh)
 local Util = require(script.Parent.Util)
+local Audio = require(script.Parent.Parent.Audio)
 
 local corner = Util.corner
 local plainFrame = Util.plainFrame
@@ -63,11 +65,11 @@ local LOOK = {
 	Stage = { X = 15, Y = 40, W = 440, H = 362 }, -- kệ ở trên (0–240), thùng ở dưới
 	-- Kệ (px trong khu chơi, = px Figma ÷ 2): tâm 5 ngăn, mỗi tầng: đỉnh lòng ngăn, mặt ván, chỗ dán nhãn
 	Centers = { 60, 140, 220, 300, 380 },
-	Tiers = { { Top = 16, Floor = 112, Tag = 114 }, { Top = 124, Floor = 220, Tag = 222 } },
+	Tiers = { { Top = 16, Floor = 112, Tag = 113 }, { Top = 124, Floor = 220, Tag = 221 } },
 	SlotWidth = 80,
 	Folder = Vector2.new(36, 88),
-	SpineLabel = { X = 4, Y = 11, W = 28, H = 20 },
-	ShelfLabel = Vector2.new(48, 16),
+	SpineLabel = { X = 0, Y = 11, W = 36, H = 20 }, -- (28 → 36 rộng: năm 4 số cỡ 14 px)
+	ShelfLabel = Vector2.new(48, 18), -- (16 → 18 cao: chữ 14 px)
 	Crate = { Y = 300, H = 60 },
 	CrateFloor = 330, -- chân bìa trong thùng
 	CrateSpacing = 64,
@@ -154,7 +156,7 @@ end
 local function keyChip(text: string, parent: Instance, position: UDim2, width: number): Frame
 	local chip = Instance.new("Frame")
 	chip.Name = "Key"
-	chip.Size = UDim2.fromOffset(width, 18)
+	chip.Size = UDim2.fromOffset(width, 20)
 	chip.Position = position
 	chip.BackgroundColor3 = Color3.new(0, 0, 0)
 	chip.BackgroundTransparency = 0.4
@@ -169,7 +171,7 @@ local function keyChip(text: string, parent: Instance, position: UDim2, width: n
 	t.BackgroundTransparency = 1
 	t.Size = UDim2.fromScale(1, 1)
 	t.Font = LOOK.KeyFont
-	t.TextSize = 11
+	t.TextSize = 14
 	t.TextColor3 = LOOK.TextColor
 	t.Text = text
 	t.Parent = chip
@@ -205,7 +207,7 @@ local function inkText(parent: Instance, size: number?): TextLabel
 	t.BackgroundTransparency = 1
 	t.Size = UDim2.fromScale(1, 1)
 	t.FontFace = LOOK.Font
-	t.TextSize = size or 10
+	t.TextSize = math.max(size or 14, 14)
 	t.TextColor3 = LOOK.InkColor
 	t.ZIndex = 2
 	t.Parent = parent
@@ -334,7 +336,9 @@ local function renderRound(animate: boolean)
 end
 
 local function readTask(id: string)
-	local title, where = "Cất hồ sơ", "kệ lưu trữ"
+	-- Tiêu đề tiếng Anh theo mẫu task (Title trong TaskDefs còn tiếng Việt); toà chỉ ghi mã
+	local titles: { [string]: string } = { CatHoSo = "File records", KiemKe = "Warehouse count" }
+	local title, where = "File records", "storage shelf"
 	local node: Instance? = nil
 	for _, inst in CollectionService:GetTagged("Interactable") do
 		if inst:GetAttribute("InteractId") == id then
@@ -342,6 +346,7 @@ local function readTask(id: string)
 			break
 		end
 	end
+          
 	local taskId = node and node:GetAttribute("TaskId")
 	local nightState = ReplicatedStorage:FindFirstChild("NightState")
 	local tasks = nightState and nightState:FindFirstChild("Tasks")
@@ -355,6 +360,7 @@ local function readTask(id: string)
 		if typeof(code) == "string" then
 			where = BuildingNames.Get(code) .. " — kệ lưu trữ"
 		end
+
 	end
 	setDoing(title, where)
 end
@@ -401,7 +407,7 @@ local function openGame(id: string, isDemo: boolean)
 	saved[id] = r
 	round = r
 	if isDemo then
-		setDoing("Cất hồ sơ", "Văn phòng GV 07 — kệ lưu trữ")
+		setDoing("File records", "Building 07 · storage shelf")
 	else
 		readTask(id)
 	end
@@ -419,14 +425,14 @@ local function quit(now: number)
 	if not demo then
 		report(currentId, "Fail")
 	end
-	close("Đã thoát · bìa đã xếp vẫn giữ", nil, now)
+	close("Exited · placed folders kept", nil, now)
 end
 
 local function finish()
 	finishing = true
 	saved[currentId] = nil
 	task.delay(0.3, function()
-		showToast("Đã xếp xong hồ sơ", LOOK.OkColor, os.clock())
+		showToast("All files shelved", LOOK.OkColor, os.clock())
 	end)
 	local id = currentId
 	if demo then
@@ -498,6 +504,7 @@ local function attempt(k: number, i: number, now: number)
 		local cx, _, floor = slotPos(i)
 		puff(cx, floor - 6)
 		flashTag(i, LOOK.DoneColor, false)
+		Audio.Play2D("Mot_DatThung") -- (Nam 14/12) âm xếp đúng ngăn
 		renderRound(true)
 		if placedCount() >= #r.folders then
 			finish()
@@ -505,6 +512,7 @@ local function attempt(k: number, i: number, now: number)
 	else
 		lockUntil = now + RULES.WrongLockSeconds
 		flashTag(i, LOOK.WrongColor, true)
+		Audio.Play2D("Mot_BamSai") -- (Nam 14/12) âm xếp sai ngăn
 		renderRound(true)
 	end
 end
@@ -516,9 +524,9 @@ local function monsterNear(now: number)
 	cardStroke.Color = LOOK.AlertColor
 	cardStroke.Transparency = 0
 	tween(cardStroke, 0.25, { Transparency = 1 }, 0, Enum.EasingStyle.Sine)
-	showToast("Có gì đó đang tới…", LOOK.AlertColor, now)
+	showToast("Something is coming...", LOOK.AlertColor, now)
 	task.delay(1, function()
-		close("Bị gián đoạn · bìa đã xếp vẫn giữ", LOOK.AlertColor, os.clock())
+		close("Interrupted · placed folders kept", LOOK.AlertColor, os.clock())
 	end)
 end
 
@@ -597,7 +605,7 @@ local function makeFolder(name: string, parent: Instance): (TextButton, TextLabe
 	end
 	tag.Position = UDim2.fromOffset(sl.X, sl.Y)
 	tag.ZIndex = 2
-	local text = inkText(tag, 9)
+	local text = inkText(tag, 14)
 	text.ZIndex = 3
 	local stroke = Instance.new("UIStroke")
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -633,14 +641,14 @@ local function build(ctx: Util.Context)
 	doing.Position = UDim2.fromOffset(16, 8)
 	doing.Size = UDim2.fromOffset(look.Size.X - 110, 22)
 	doing.TextTruncate = Enum.TextTruncate.AtEnd
-	local exitText = label("ExitText", root, 12)
-	exitText.Text = "Thoát"
+	local exitText = label("ExitText", root, 14)
+	exitText.Text = "Exit"
 	exitText.TextTransparency = look.Muted
 	exitText.TextXAlignment = Enum.TextXAlignment.Right
 	exitText.AnchorPoint = Vector2.new(1, 0)
 	exitText.Position = UDim2.fromOffset(look.Size.X - 16, 10)
-	exitText.Size = UDim2.fromOffset(40, 18)
-	keyChip("Q", root, UDim2.fromOffset(look.Size.X - 16 - 40 - 24, 10), 20)
+	exitText.Size = UDim2.fromOffset(44, 20)
+	keyChip("Q", root, UDim2.fromOffset(look.Size.X - 16 - 44 - 28, 9), 22)
 
 	local st = look.Stage
 	stage = plainFrame("Stage", Vector2.new(st.W, st.H), Vector2.new(st.X, st.Y), root)
@@ -706,7 +714,7 @@ local function build(ctx: Util.Context)
 		end
 		tag.Position = UDim2.fromOffset(cx - look.ShelfLabel.X / 2, tagY)
 		tag.ZIndex = 5
-		inkText(tag, 10)
+		inkText(tag, 14)
 		local stroke = Instance.new("UIStroke")
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		stroke.Thickness = 2
@@ -759,7 +767,7 @@ local function build(ctx: Util.Context)
 		crate = block("Crate", stage, 0, c.Y, st.W, c.H, look.CardboardColor, 8)
 		corner(crate, 4)
 		local writing = inkText(crate, 17)
-		writing.Text = "HỒ SƠ – LƯU"
+		writing.Text = "FILES – ARCHIVE"
 		writing.TextXAlignment = Enum.TextXAlignment.Left
 		writing.Position = UDim2.fromOffset(18, 0)
 		writing.TextTransparency = 0.25
@@ -781,7 +789,7 @@ local function build(ctx: Util.Context)
 	local hint = image("Hint", look.HintImage, root, Vector2.new(26, 26))
 	hint.Position = UDim2.fromOffset(st.X, fy)
 	local hintText = label("HintText", root)
-	hintText.Text = "Xếp đúng năm"
+	hintText.Text = "Match the year"
 	hintText.Position = UDim2.fromOffset(st.X + 34, fy)
 	hintText.Size = UDim2.fromOffset(200, 26)
 	for i = 1, 8 do
@@ -879,7 +887,7 @@ local function onMinigameChanged()
 		if finishing then
 			close(nil, nil, now)
 		else
-			close("Bị gián đoạn · bìa đã xếp vẫn giữ", LOOK.AlertColor, now)
+			close("Interrupted · placed folders kept", LOOK.AlertColor, now)
 		end
 	end
 end

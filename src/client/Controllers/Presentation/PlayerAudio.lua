@@ -158,6 +158,7 @@ end
 
 local function watchHoldStart(p: Player)
 	local handle: Audio.Handle? = nil
+	local looping = false -- âm bắt đầu là âm lặp (AudioDefs Looping): xong hay huỷ đều phải tắt
 	local endsAt = 0 -- InteractEnd của lượt giữ hiện tại (server ghi cùng lúc với InteractId)
 	p:GetAttributeChangedSignal("InteractEnd"):Connect(function()
 		local value = p:GetAttribute("InteractEnd")
@@ -170,10 +171,11 @@ local function watchHoldStart(p: Player)
 		if typeof(id) ~= "string" or id == "" then
 			-- InteractId về "": trước InteractEnd là bị huỷ (thả E, đi ra xa, bị bắt…) → ngắt âm.
 			-- Xong đủ giờ thì để âm chạy hết.
-			if handle and (endsAt == 0 or workspace:GetServerTimeNow() < endsAt - HOLD_DONE_GRACE) then
+			if handle and (looping or endsAt == 0 or workspace:GetServerTimeNow() < endsAt - HOLD_DONE_GRACE) then
 				handle:Stop(START_CUT_FADE)
 			end
 			handle = nil
+			looping = false
 			endsAt = 0
 			return
 		end
@@ -188,8 +190,122 @@ local function watchHoldStart(p: Player)
 		local sound = startSoundOf(instance)
 		local position = positionOf(instance)
 		if sound and position then
+			local def = AudioDefs.Sounds[sound]
+			looping = def ~= nil and def.Looping == true
 			handle = Audio.PlayAt(sound, position)
 		end
+	end)
+end
+
+-- Xong một bước task: node (tag TaskNode) có Attribute AmKhiXong = "<id>" thì phát âm 3D tại node khi
+-- TaskService ghi Done = true (node đang Active). Âm lặp (Looping trong AudioDefs) thì gắn trên node và giữ tới
+-- khi Done về false, node hết Active (sang đêm mới) hoặc node rời máy này (streaming). Ví dụ Đêm 2:
+-- máy phát A1 xong thì kêu Vat_MayPhat tới hết đêm; phát lệnh A3 xong thì loa Mot_LoaThongBao.
+-- (Khác AmXong: AmXong là boolean bật/tắt tiếng "ting" 2D khi giữ E xong, xem doneSoundOf.)
+local stepLoops: { [Instance]: Audio.Handle } = {}
+local stepWatched: { [Instance]: boolean } = {}
+
+local function stopStepLoop(node: Instance)
+	local loop = stepLoops[node]
+	if loop then
+		loop:Stop(0.5)
+		stepLoops[node] = nil
+	end
+end
+
+local function watchStepDone(node: Instance)
+	if stepWatched[node] or not node:IsA("BasePart") then
+		return
+	end
+	stepWatched[node] = true
+	local function isDone(): boolean
+		return node:GetAttribute("Active") == true and node:GetAttribute("Done") == true
+	end
+	local function soundId(): string?
+		local id = node:GetAttribute("AmKhiXong")
+		return if typeof(id) == "string" and id ~= "" then id else nil
+	end
+	local function startLoop(id: string)
+		if stepLoops[node] == nil then
+			local handle = Audio.Attach(id, node)
+			if handle then
+				stepLoops[node] = handle
+			end
+		end
+	end
+	local wasDone = isDone()
+	-- vào máy này khi bước đã xong (vào muộn, streaming): âm lặp vẫn phải kêu, âm một lần thì thôi
+	local first = soundId()
+	if wasDone and first and AudioDefs.Sounds[first] and AudioDefs.Sounds[first].Looping then
+		startLoop(first)
+	end
+	local function refresh()
+		local done = isDone()
+		local id = soundId()
+		if done and not wasDone and id then
+			local def = AudioDefs.Sounds[id]
+			if def and def.Looping then
+				startLoop(id)
+			elseif def then
+				Audio.PlayAt(id, (node :: BasePart).Position)
+			end
+		elseif not done then
+			stopStepLoop(node)
+		end
+		wasDone = done
+	end
+	node:GetAttributeChangedSignal("Done"):Connect(refresh)
+	node:GetAttributeChangedSignal("Active"):Connect(refresh)
+end
+
+-- Tải sẵn file âm của node task (AmBatDau, AmKhiXong) để lần bấm đầu không phải chờ tải file.
+-- Mỗi file một AudioPlayer không nối dây, nằm im trong SoundService: engine tải và giữ trong bộ nhớ đệm.
+local warmFolder: Folder? = nil
+local warmed: { [string]: boolean } = {}
+
+local function warmTaskSound(id: unknown)
+	if typeof(id) ~= "string" or id == "" or warmed[id] then
+		return
+	end
+	local def = AudioDefs.Sounds[id]
+	if def == nil then
+		return
+	end
+	warmed[id] = true
+	local folder = warmFolder
+	if folder == nil then
+		local f = Instance.new("Folder")
+		f.Name = "TaskSoundsWarm"
+		f.Parent = game:GetService("SoundService")
+		folder = f
+		warmFolder = f
+	end
+	local assets = if typeof(def.Asset) == "table" then def.Asset else { def.Asset }
+	for _, asset in assets :: { string } do
+		if asset ~= "" then
+			local warm = Instance.new("AudioPlayer")
+			warm.Name = id
+			warm.Asset = asset
+			warm.Parent = folder
+		end
+	end
+end
+
+local function warmNode(node: Instance)
+	warmTaskSound(node:GetAttribute("AmBatDau"))
+	warmTaskSound(node:GetAttribute("AmKhiXong"))
+end
+
+local function watchStepSounds()
+	for _, node in CollectionService:GetTagged("TaskNode") do
+		watchStepDone(node)
+		warmNode(node)
+	end
+	CollectionService:GetInstanceAddedSignal("TaskNode"):Connect(warmNode)
+	CollectionService:GetInstanceAddedSignal("TaskNode"):Connect(watchStepDone)
+	CollectionService:GetInstanceRemovedSignal("TaskNode"):Connect(function(node: Instance)
+		stopStepLoop(node)
+		stepWatched[node] = nil
 	end)
 end
 
@@ -457,6 +573,7 @@ function PlayerAudio.Start()
 
 	watchHoldDone()
 	watchMinigameOpen()
+	watchStepSounds()
 	for _, id in { AudioDefs.InteractStart.LayChia, AudioDefs.InteractStart.MinigameOpen } do
 		if AudioDefs.Sounds[id] == nil then
 			warn(`[PlayerAudio] AudioDefs.InteractStart dùng "{id}" nhưng Sounds không có id này`)
