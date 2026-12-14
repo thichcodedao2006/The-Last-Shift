@@ -267,8 +267,8 @@ local function makeLeaf(door: DoorData, node: PVInstance, kind: string): Leaf?
 		-- HuongMo = 1 là cùng chiều kim đồng hồ, tức góc âm theo quy ước CFrame.Angles
 		leaf.angle = -huong * math.rad(degrees)
 	else
-		local dir = model:GetAttribute("HuongKeo")
-		local length = model:GetAttribute("DoDaiKeo")
+		local dir = leafAttribute(node, model, "HuongKeo")
+		local length = leafAttribute(node, model, "DoDaiKeo")
 		if typeof(dir) ~= "Vector3" or typeof(length) ~= "number" or dir.Magnitude < 0.01 then
 			warn(`[DoorService] {model:GetFullName()} là cửa kéo nhưng thiếu HuongKeo hoặc DoDaiKeo`)
 			return nil
@@ -447,7 +447,7 @@ local function isLockpickNode(node: Instance): boolean
 	local template = TaskDefs.Tasks[node:GetAttribute("MauTask") :: any]
 	local step = node:GetAttribute("Step")
 	local def = if template and typeof(step) == "number" then template.Steps[step] else nil
-	return def ~= nil and def.Lockpick == true
+	return def ~= nil and (def.Lockpick == true or def.OpensDoor == true)
 end
 
 local function syncTaskDoor(node: Instance)

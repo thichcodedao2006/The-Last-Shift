@@ -50,6 +50,14 @@ Config.Task = {
 				"TatLoa_12",
 			},
 		},
+		[2] = {
+			Fixed = { "DoRadio_21", "KiemKe_27" },
+			Zones = { 2, 3 },
+			AllowRepeat = false,
+			-- Chỉ bốc trong danh sách này: node Đêm 1 đang ghi Dem = "1,2,3" nên thiếu dòng này sẽ lẫn task Đêm 1.
+			-- Thêm SoatHoSo_30, DonPhong_25 và task thường khi có node
+			Groups = { "DoRadio_21", "KiemKe_27" },
+		},
 	} :: { [number]: { Fixed: { string }?, Zones: { number }?, AllowRepeat: boolean?, Groups: { string }? } },
 	TasksPerBuilding = { ["01"] = 2, ["12"] = 2 } :: { [string]: number }, -- toà khác tối đa 1 task mỗi đêm
 	-- Ngân sách quãng đường (Nhóm task Đêm 1, 09/11): đường 41 → các nhóm → 41 lệch quá Tolerance so với bộ gốc
@@ -68,7 +76,7 @@ Config.Task = {
 	-- MinSeconds lấy cận dưới thời gian chơi của từng loại. Loại không có ở đây thì giữ E như thường
 	Minigame = {
 		Enabled = true,
-		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5 } :: { [string]: number },
+		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5, MG9 = 2, MG12 = 3 } :: { [string]: number },
 		MaxSeconds = 45,     -- chơi quá bấy nhiêu giây mà chưa báo kết quả thì huỷ, để không ai giữ node mãi
 		MonsterRadius = 25,  -- quái vào trong bấy nhiêu stud thì mini game tự đóng; bước đã xong vẫn giữ
 	},

@@ -68,6 +68,12 @@ local function readJoinData(p: Player)
 	else
 		warn(`[NightDirector] Không có teleport data, dùng Config.Dev: Đêm {night}, chờ {expected} người`)
 	end
+	-- Place chỉ dùng cho một đêm (demo_02 = Đêm 2): Attribute DemCoDinh trên Workspace thắng teleport data và Config.Dev
+	local fixed = workspace:GetAttribute("DemCoDinh")
+	if typeof(fixed) == "number" and Config.Task.MinByNight[fixed] then
+		night = fixed
+		print(`[NightDirector] Place khoá Đêm {night} (Workspace.DemCoDinh)`)
+	end
 end
 
 local function setPhase(new: Phase)
