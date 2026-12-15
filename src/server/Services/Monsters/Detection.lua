@@ -61,9 +61,12 @@ function Detection.Breakdown(monster: Model?, p: Player): ({ Source }, number)
 	end
 
 	local root = rootOf(p)
+	-- Khu cúp điện tới sáng: DarkZone (một khu), hoặc PowerDead (sự kiện cúp điện quá hạn, EventDirector) mà khu
+	-- người chơi đang đứng vẫn mất điện
 	local darkZone = nightAttribute("DarkZone")
-	if root and typeof(darkZone) == "number" and darkZone ~= 0
-		and services.WorldService.ZoneOf(root.Position) == darkZone then
+	local zone = if root then services.WorldService.ZoneOf(root.Position) else 0
+	if root and ((typeof(darkZone) == "number" and darkZone ~= 0 and zone == darkZone)
+		or (nightAttribute("PowerDead") == true and zone ~= 0 and not services.LightingService.IsPowered(zone))) then
 		add("Khu cúp điện", m.DarkZoneBonus)
 	end
 

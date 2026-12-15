@@ -46,10 +46,29 @@ local function boardsOpen(): boolean
 		and nightState:GetAttribute("StartAt") == nil
 end
 
+-- Bảng dùng ở đêm này không: Attribute Dem trên bảng ("1", "1,2"); không có Dem thì dùng mọi đêm (Config.Night).
+-- Bảng nằm ngoài Workspace (bản sao lưu trong ServerStorage) thì bỏ qua
+local function boardForNight(board: Instance): boolean
+	if not board:IsDescendantOf(workspace) then
+		return false
+	end
+	local dem = board:GetAttribute("Dem")
+	if dem == nil then
+		return true
+	end
+	local night = Services.NightDirector.Night()
+	for x in tostring(dem):gmatch("%d+") do
+		if tonumber(x) == night then
+			return true
+		end
+	end
+	return false
+end
+
 local function refreshBoards()
 	local open = boardsOpen()
 	for _, board in CollectionService:GetTagged(BOARD_TAG) do
-		Services.InteractionService.SetEnabled(board, open)
+		Services.InteractionService.SetEnabled(board, open and boardForNight(board))
 	end
 end
 
@@ -102,6 +121,9 @@ local function nearBoard(p: Player): boolean
 		return false
 	end
 	for _, board in CollectionService:GetTagged(BOARD_TAG) do
+		if not boardForNight(board) then
+			continue
+		end
 		local pos = if board:IsA("BasePart") then board.Position elseif board:IsA("Model") then board:GetPivot().Position else nil
 		if pos and (pos - root.Position).Magnitude <= CLAIM_RANGE then
 			return true
@@ -226,7 +248,7 @@ function TaskClaim.Start()
 
 	refreshBoards() -- vào game là tắt bảng ngay (NightState chưa có cũng tính là chưa vào ca)
 	CollectionService:GetInstanceAddedSignal(BOARD_TAG):Connect(function(board)
-		Services.InteractionService.SetEnabled(board, boardsOpen())
+		Services.InteractionService.SetEnabled(board, boardsOpen() and boardForNight(board))
 	end)
 
 	Services.InteractionService.Register(BOARD_TAG, {

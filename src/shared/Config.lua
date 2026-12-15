@@ -63,8 +63,9 @@ Config.Task = {
 			Zones = { 2, 3 },
 			AllowRepeat = false,
 			-- Chỉ bốc trong danh sách này: node Đêm 1 đang ghi Dem = "1,2,3" nên thiếu dòng này sẽ lẫn task Đêm 1.
-			-- Thêm SoatHoSo_30, DonPhong_25 và task thường khi có node
-			Groups = { "DoRadio_21", "KiemKe_27" },
+			-- Thêm SoatHoSo_30, DonPhong_25 và task thường khi có node.
+			-- KhoaVoi_17 dùng lại mẫu Khoá vòi, node mới ở KTX B2 17. Đêm 2 không dùng toà 12 (GDD v0.7)
+			Groups = { "DoRadio_21", "KiemKe_27", "KhoaVoi_17" },
 		},
 	} :: { [number]: { Fixed: { string }?, Zones: { number }?, AllowRepeat: boolean?, Groups: { string }? } },
 	TasksPerBuilding = { ["01"] = 2, ["12"] = 2 } :: { [string]: number }, -- toà khác tối đa 1 task mỗi đêm
@@ -504,6 +505,23 @@ Config.Lighting = {
 	FlickerOnChance = 0.6,        -- xác suất đèn sáng ở mỗi nhịp chập chờn
 }
 
+-- Sự kiện cúp điện (Services/Night/EventDirector). Mỗi đêm cúp đúng một lần, chỉ ở các khu đêm đó đi được.
+-- Sửa ở trạm của đêm (Model tag EventStation, Event = PowerFix, Attribute Building): 1 người giữ cầu dao
+-- (Role Breaker), 1 người thay cầu chì (Role Fuse). Chơi một mình thì tự kéo cầu dao rồi thay cầu chì.
+Config.PowerOut = {
+	-- Khung giờ có thể cúp (phút game, 60 = 1h): bốc ngẫu nhiên một khung rồi một phút trong khung
+	Windows = { { 60, 135 }, { 225, 240 } } :: { { number } },
+	WarnSeconds = 5,              -- loa báo trước bấy nhiêu giây thật rồi mới cúp
+	FixDeadlineSeconds = 240,     -- quá 4 phút thật chưa sửa xong thì các khu đó tối tới sáng
+	BreakerHoldSeconds = 2,       -- giữ E bấy nhiêu giây để kéo cầu dao xuống
+	BreakerLatchSeconds = 15,     -- cầu dao tự bật lại sau bấy nhiêu giây (chơi một mình thì giữ tới khi sửa xong)
+	FuseSeconds = 40,             -- tổng thời gian giữ E thay cầu chì; thả tay vẫn giữ tiến độ
+	ByNight = {
+		[1] = { Zones = { 1, 2 }, Station = "06" },
+		[2] = { Zones = { 2, 3 }, Station = "24" },
+	} :: { [number]: { Zones: { number }, Station: string } },
+}
+
 -- Luồng một đêm (NightDirector, C1)
 Config.Night = {
 	WaitPlayersSeconds = 30, -- đã có người vào mà chờ quá bấy nhiêu giây chưa đủ thì bắt đầu với số người đang có
@@ -512,6 +530,11 @@ Config.Night = {
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua
 	MonsterByNight = { [1] = "Guard", [2] = "Guard", [3] = "Guard" } :: { [number]: string },
+	-- Theo đêm (Attribute Dem trên vật, dạng "1" hoặc "1,2"; không có Attribute thì dùng mọi đêm, chuỗi rỗng thì tắt):
+	--   SpawnLocation: đêm nào chỉ bật chỗ spawn có Dem chứa đêm đó (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33)
+	--   Part tag TaskBoard: bảng giao task chỉ mở ở đêm có trong Dem (41 cho Đêm 1, 33 cho Đêm 2)
+	--   Part tag ChanKhu: tường chặn khu, chỉ chặn (CanCollide) ở đêm có trong Dem, đêm khác cho đi qua
+	ChanKhuTag = "ChanKhu",
 }
 
 

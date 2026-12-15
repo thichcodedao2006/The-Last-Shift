@@ -154,10 +154,11 @@ local Templates: { [string]: Template } = {
 	KiemKe = { Title = "Kiểm kê kho", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "27" } }, -- Đêm 2 · B
 }
 
--- Mẫu được phép bốc theo đêm (Đêm 2–3 chưa thiết kế bước)
+-- Mẫu được phép bốc theo đêm (Đêm 3 chưa thiết kế bước).
+-- Đêm 2 dùng lại KhoaVoi (KTX B2 17, nhóm KhoaVoi_17)
 local NightTemplates: { [number]: { string } } = {
 	[1] = { "ThuChiaXe", "KhoaVoi", "DonLop", "TatDenPha", "DongKhoi", "CatHoSo", "TatLoa" },
-	[2] = { "DoRadio", "KiemKe" },
+	[2] = { "DoRadio", "KiemKe", "KhoaVoi" },
 	[3] = {},
 }
 
