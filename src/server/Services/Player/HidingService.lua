@@ -1,9 +1,9 @@
 --!strict
 -- Luật đi trốn: giữ E để vào/ra chỗ trốn có tag HidingSpot (Kind: Locker, Bed, Toilet).
 --   - Vào chỗ trốn: State = Hiding ngay (chặn task, đồ, chạy).
---   - Chỗ trốn có cửa (con tên Door1/Door2: tủ, buồng vệ sinh): chỉ tính là trốn
---     (IsHidden = true, Changed true) khi cửa đã ĐÓNG hẳn. Cửa mở lúc vào, tự đóng sau
---     LockerCloseDelay; lúc cửa còn hở quái thấy như thường.
+--   - Vào là tính là trốn ngay (IsHidden = true, Changed true), không chờ cửa đóng (Thành 15/12).
+--     Chỗ trốn có cửa (con tên Door1/Door2: tủ, buồng vệ sinh): cửa mở lúc vào rồi tự đóng sau
+--     LockerCloseDelay, chỉ là hình ảnh.
 --   - Không có cửa (giường): tính là trốn ngay khi vào.
 --   - Cửa tủ: đóng khi không có ai. Cửa buồng vệ sinh (Toilet): MỞ khi không có ai,
 --     đóng khi có người trốn, mở lại khi ra (map dựng cửa ở thế đóng; game tự mở lúc chạy).
@@ -38,11 +38,14 @@ local HidingService = {}
 
 -- (p, hidden, spot): true khi đã khuất hẳn, false khi rời chỗ trốn sau khi đã khuất
 HidingService.Changed = Signal.new() :: Signal.Signal<Player, boolean, Model?>
+-- (p, spot, giây còn lại): bấm vào chỗ trốn đang bị khoá (LockSpot), không vào được
+HidingService.Blocked = Signal.new() :: Signal.Signal<Player, Model, number>
 
 local services: { [string]: any } = {}
 local hiding: { [Player]: Hide? } = {}   -- ai đang ở chỗ trốn nào
 local occupant: { [Model]: Player? } = {} -- chỗ nào đang có người
 local lockers: { [Model]: Locker } = {}   -- trạng thái cửa của chỗ trốn, tạo khi dùng lần đầu
+local lockedUntil: { [Model]: number } = {} -- chỗ trốn bị khoá tới mốc os.clock() này (LockSpot)
 local nextToken = 0
 local lockerMaxSeconds = Config.Hiding.LockerMaxSeconds -- Config chỉ đọc; /debug hide max đổi biến này
 
@@ -257,20 +260,17 @@ local function enter(p: Player, spot: Model)
 	freeze(p, true)
 
 	if hasDoors(spot) then
-		-- mở cửa → chờ một chút → tự đóng → lúc đó mới tính là trốn
+		-- mở cửa → chờ một chút → tự đóng (chỉ là hình ảnh, đã khuất từ lúc vào)
 		animate(spot, true, function()
 			task.delay(Config.Hiding.LockerCloseDelay, function()
 				local hide = hiding[p]
 				if hide and hide.token == token then
-					animate(spot, false, function()
-						conceal(p, token)
-					end)
+					animate(spot, false)
 				end
 			end)
 		end)
-	else
-		conceal(p, token) -- không có cửa (giường): khuất ngay
 	end
+	conceal(p, token) -- bấm E vào là khuất ngay, không chờ cửa đóng (Thành 15/12)
 
 	if kind == "Locker" then
 		task.delay(lockerMaxSeconds, function() -- B7.2: chỉ tủ bị giới hạn thời gian
@@ -310,6 +310,12 @@ function HidingService.Eject(p: Player)
 	leave(p, "eject")
 end
 
+-- Khoá chỗ trốn `seconds` giây: không ai vào được, bấm vào thì Blocked (Thành 15/12: canh vạch trượt bị đá ra
+-- thì tủ khoá 10 giây). Người đang ở trong vẫn ra được.
+function HidingService.LockSpot(spot: Model, seconds: number)
+	lockedUntil[spot] = os.clock() + seconds
+end
+
 -- Lệnh debug
 
 local function hideCommand(p: Player, arg: string?, value: string?)
@@ -336,7 +342,15 @@ function HidingService.Start()
 			if hide then
 				return hide.spot == target -- đang trốn: chỉ ra khỏi chỗ của mình
 			end
-			return target:IsA("Model") and occupant[target :: Model] == nil
+			if not target:IsA("Model") then
+				return false
+			end
+			local left = (lockedUntil[target :: Model] or 0) - os.clock()
+			if left > 0 then
+				HidingService.Blocked:Fire(p, target :: Model, left)
+				return false
+			end
+			return occupant[target :: Model] == nil
 		end,
 		OnComplete = function(p: Player, target: Instance)
 			if hiding[p] then

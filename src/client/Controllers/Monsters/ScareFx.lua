@@ -22,6 +22,7 @@ local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
 local TweenService = game:GetService("TweenService")
 
 local AudioDefs = require(ReplicatedStorage.Shared.Defs.AudioDefs)
@@ -37,7 +38,9 @@ local GLOW_COLOR = Color3.fromRGB(170, 190, 255)
 local FACE_TINT = Color3.fromRGB(155, 162, 188) -- nhuộm da quái hù cửa cho giống mặt trong gương
 local FACE_FILL = Color3.fromRGB(20, 24, 34) -- phủ tối, phẳng như trong gương
 local FACE_LIGHT = Color3.fromRGB(205, 215, 235)
-local AJAR_SECONDS = 1.6 -- cánh hé từ từ
+local AJAR_SECONDS = 3.5 -- cánh hé từ từ (1,6 → 3,5, Thành 16/12)
+local AJAR_LIGHT_BRIGHTNESS = 0.8 -- (Thành 16/12) ánh xanh nhẹ ở khe cửa hé, cùng màu GLOW_COLOR của quái hù
+local AJAR_LIGHT_RANGE = 9
 local MIRROR_LIGHT = Color3.fromRGB(200, 212, 235) -- đèn vô hình rọi gương khi đèn phòng tắt
 local MIRROR_FOV = 18 -- độ: ống kính camera trong gương (hẹp: cắt bớt đuôi tóc, ViewportFrame vẽ tóc không mượt)
 local MIRROR_FAR = 12 -- stud: camera lúc đầu (mặt quái nhỏ, ở xa trong gương)
@@ -827,6 +830,80 @@ end
 -- Cửa hé ---------------------------------------------------------------------
 
 local ajarClosed: { [Instance]: CFrame } = {} -- cánh đang hé → pivot lúc đóng
+local ajarGlow: { [Instance]: BasePart } = {} -- cánh đang hé → khối vô hình mang ánh xanh ở khe cửa
+
+-- Âm cửa giống lúc mở cửa thật (WorldAudio.doorSoundOf): Attribute AmCua trên cánh / Model cửa, không thì theo Kieu
+local function doorSoundOf(leaf: Instance): string?
+	local own = leaf:GetAttribute("AmCua")
+	if typeof(own) == "string" then
+		return if own ~= "" then own else nil
+	end
+	local node = leaf.Parent
+	while node and node ~= workspace do
+		if CollectionService:HasTag(node, "Door") then
+			local override = node:GetAttribute("AmCua")
+			if typeof(override) == "string" then
+				return if override ~= "" then override else nil
+			end
+			local kind = node:GetAttribute("Kieu")
+			return if typeof(kind) == "string" and AudioDefs.Doors[kind] then AudioDefs.Doors[kind] else AudioDefs.Doors.Mo
+		end
+		node = node.Parent
+	end
+	return AudioDefs.Doors.Mo
+end
+
+local function removeGlow(node: Instance)
+	local glow = ajarGlow[node]
+	ajarGlow[node] = nil
+	if glow then
+		local light = glow:FindFirstChildOfClass("PointLight")
+		if light then
+			local fade = TweenService:Create(light, TweenInfo.new(0.4), { Brightness = 0 })
+			fade.Completed:Connect(function()
+				glow:Destroy()
+			end)
+			fade:Play()
+		else
+			glow:Destroy()
+		end
+	end
+end
+
+-- Ánh xanh nhẹ ở khe cửa (mép cánh xa bản lề), sáng dần theo cánh hé
+local function addGlow(node: PVInstance, pivot: Vector3)
+	local cf: CFrame, size: Vector3
+	if node:IsA("Model") then
+		cf, size = node:GetBoundingBox()
+	elseif node:IsA("BasePart") then
+		cf, size = node.CFrame, node.Size
+	else
+		return
+	end
+	local center = cf.Position
+	local away = Vector3.new(center.X - pivot.X, 0, center.Z - pivot.Z) -- từ bản lề ra mép cửa
+	local gap = center + away -- mép cánh phía khe
+	local glow = Instance.new("Part")
+	glow.Name = "AjarGlow"
+	glow.Size = Vector3.new(0.2, 0.2, 0.2)
+	glow.Transparency = 1
+	glow.Anchored = true
+	glow.CanCollide = false
+	glow.CanQuery = false
+	glow.CanTouch = false
+	glow.CastShadow = false
+	glow.Position = Vector3.new(gap.X, center.Y + size.Y * 0.1, gap.Z)
+	local light = Instance.new("PointLight")
+	light.Color = GLOW_COLOR
+	light.Range = AJAR_LIGHT_RANGE
+	light.Brightness = 0
+	light.Shadows = false
+	light.Parent = glow
+	glow.Parent = workspace
+	ajarGlow[node] = glow
+	TweenService:Create(light, TweenInfo.new(AJAR_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+		{ Brightness = AJAR_LIGHT_BRIGHTNESS }):Play()
+end
 
 local function rotateAbout(cf: CFrame, pivot: Vector3, angle: number): CFrame
 	return CFrame.new(pivot) * CFrame.Angles(0, angle, 0) * CFrame.new(-pivot) * cf
@@ -840,6 +917,7 @@ local function setAjar(leaf: Instance, open: boolean)
 	if not open then
 		local closed = ajarClosed[node]
 		ajarClosed[node] = nil
+		removeGlow(node)
 		if closed and node:GetAttribute("Open") == false then
 			node:PivotTo(closed)
 		end
@@ -866,11 +944,19 @@ local function setAjar(leaf: Instance, open: boolean)
 		if ajarClosed[node] == closed then
 			ajarClosed[node] = nil
 		end
+		removeGlow(node)
 		if conn then
 			conn:Disconnect()
 		end
 	end)
 	local pivot = (hinge :: Attachment).WorldPosition
+	-- (Thành 16/12) cửa bắt đầu hé: tiếng cửa như lúc mở cửa thật, ánh xanh nhẹ ở khe cửa
+	local sound = doorSoundOf(node)
+	local audio = controllers.Audio
+	if sound and audio and audio.PlayAt then
+		audio.PlayAt(sound, closed.Position)
+	end
+	addGlow(node, pivot)
 	local angle = -(huong :: number) * math.rad(Config.Scare.AjarDegrees)
 	local value = Instance.new("NumberValue")
 	value.Changed:Connect(function(a: number)

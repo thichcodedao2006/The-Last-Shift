@@ -83,6 +83,7 @@ local SUPPRESSED_FOLDER = "MonstersSuppressed" -- ServerStorage: chỗ cất qu�
 local PERF_WINDOW = 5 -- giây: /debug monster perf tính trung bình trong khoảng này
 local SIGHT_MAX_HOPS = 8 -- số vật nhìn xuyên tối đa trên một tia
 local SAFE_WARN_SECONDS = 5 -- in cảnh báo "mép khu an toàn" tối đa mỗi bấy nhiêu giây cho mỗi quái
+local SAFE_EDGE_MARGIN = 3 -- (Thành 15/12) đích trong khu an toàn: dời ra ngoài mép gần nhất bấy nhiêu stud
 local REJOIN_MOVE = 4 -- stud: ngoài lúc dí, nhích khỏi chỗ cũ bấy nhiêu mới tính là đi được (RejoinStuckSeconds)
 local REJOIN_RETRY = 3 -- giây: dịch chuyển về tuyến mà chưa có điểm khuất mắt người chơi thì thử lại sau bấy nhiêu
 local CHASE_PROGRESS_MOVE = 5 -- stud: lúc dí, nhích khỏi chỗ cũ bấy nhiêu là còn tiến triển (ChaseStuckGiveUp)
@@ -160,6 +161,9 @@ type Monster = {
 	sightTime: { [Player]: number }, -- giây đã thấy liên tục từng người (loại quái có NoticeSeconds, GDD v1.0 5.1)
 	spotted: Player?, -- người đã bị phát hiện ở lần nhìn gần nhất (đủ thời gian nhìn hoặc ở quá gần)
 	safeWaitUntil: number, -- Chase: người chạy vào khu an toàn thì đứng ngoài tới mốc này rồi bỏ đi; 0 = không chờ
+	stareUntil: number, -- Patrol: đang đứng nhìn người trong khu an toàn tới mốc này; 0 = không
+	stareTarget: Player?,
+	stareCooldownUntil: number, -- trước mốc này không đứng nhìn khu an toàn nữa
 	patrolPath: Path, -- đi tuần: bán kính lớn hơn (PatrolAgentRadius) để không cọ tường, kẹt góc
 	routeDwell: { number }, -- giây đứng nhìn ở từng điểm tuyến (thuộc tính Dung), 0 = không dừng
 	routeDir: number, -- 1 hoặc -1: chiều đi tuyến (tới cuối tuyến có thể đảo chiều, ReverseChance)
@@ -432,20 +436,29 @@ local function pickRoute(zone: number, near: Vector3?, kind: string?): Route?
 	return best
 end
 
--- Khu của điểm tuần tra gần nhất (dùng khi spawn bằng lệnh debug, không biết khu)
+-- Khu của điểm tuần tra gần nhất (dùng khi spawn bằng lệnh debug, không biết khu). Chỉ xét điểm trong Workspace
+-- (bản sao lưu trong ServerStorage còn tag thì bỏ) và ưu tiên điểm chạy đêm nay, để quái có tuyến mà đi
+-- (trước đây lấy nhầm điểm sao lưu của khu 1 nên quái debug cạnh nhà 41 Đêm 2 không có tuyến, đứng yên).
 local function zoneNear(pos: Vector3): number?
+	local night = currentNight()
 	local best: number? = nil
 	local bestDistance = math.huge
+	local fallback: number? = nil
+	local fallbackDistance = math.huge
 	for _, point in services.WorldService.Tagged(PATROL_TAG) do
 		local zone = point:GetAttribute("Zone")
-		if point:IsA("BasePart") and typeof(zone) == "number" then
+		if point:IsA("BasePart") and typeof(zone) == "number" and point:IsDescendantOf(workspace) then
 			local distance = (point.Position - pos).Magnitude
-			if distance < bestDistance then
-				best, bestDistance = zone, distance
+			if runsOnNight(point, night) then
+				if distance < bestDistance then
+					best, bestDistance = zone, distance
+				end
+			elseif distance < fallbackDistance then
+				fallback, fallbackDistance = zone, distance
 			end
 		end
 	end
-	return best
+	return best or fallback
 end
 
 -- Chỉ số điểm tuyến gần quái nhất (0 nếu chưa có tuyến). Phần 3 và 5 dùng lại để về tuyến.
@@ -884,11 +897,119 @@ local function loseTrack(monster: Monster, reason: string)
 	end
 end
 
+-- Khoảng cách từ pos tới khu an toàn gần nhất (mép part SafeZone), math.huge nếu không có
+local function safeDistance(pos: Vector3): number
+	local best = math.huge
+	for _, zone in services.WorldService.Tagged("SafeZone") do
+		if zone:IsA("BasePart") then
+			local localPos = zone.CFrame:PointToObjectSpace(pos)
+			local half = zone.Size / 2
+			local clamped = Vector3.new(
+				math.clamp(localPos.X, -half.X, half.X),
+				math.clamp(localPos.Y, -half.Y, half.Y),
+				math.clamp(localPos.Z, -half.Z, half.Z)
+			)
+			best = math.min(best, (localPos - clamped).Magnitude)
+		end
+	end
+	return best
+end
+
+-- pos nằm trong khu an toàn thì trả về chỗ ngay ngoài mặt hộp gần nhất (SAFE_EDGE_MARGIN stud), không thì nil
+local function outsideSafe(pos: Vector3): Vector3?
+	for _, zone in services.WorldService.Tagged("SafeZone") do
+		if zone:IsA("BasePart") and zone:IsDescendantOf(workspace) then
+			local p = zone.CFrame:PointToObjectSpace(pos)
+			local half = zone.Size / 2
+			if math.abs(p.X) <= half.X and math.abs(p.Y) <= half.Y and math.abs(p.Z) <= half.Z then
+				local out: Vector3
+				if half.X - math.abs(p.X) <= half.Z - math.abs(p.Z) then
+					out = Vector3.new((if p.X < 0 then -1 else 1) * (half.X + SAFE_EDGE_MARGIN), p.Y, p.Z)
+				else
+					out = Vector3.new(p.X, p.Y, (if p.Z < 0 then -1 else 1) * (half.Z + SAFE_EDGE_MARGIN))
+				end
+				return zone.CFrame:PointToWorldSpace(out)
+			end
+		end
+	end
+	return nil
+end
+
+-- Quay mặt quái (giữ thẳng đứng) về phía pos
+local function faceTowards(monster: Monster, pos: Vector3)
+	local here = monster.root.Position
+	local face = Vector3.new(pos.X, here.Y, pos.Z)
+	if (face - here).Magnitude > 0.1 then
+		monster.root.CFrame = CFrame.lookAt(here, face)
+	end
+end
+
+-- Người trong khu an toàn gần quái nhất (trong SightRange), khi quái đang cách khu an toàn ≤ SafeZoneStareRange
+local function safeStareTarget(monster: Monster): Player?
+	local range = tuning(monster, "SafeZoneStareRange")
+	local here = monster.root.Position
+	if type(range) ~= "number" or safeDistance(here) > range then
+		return nil
+	end
+	local sight = tuning(monster, "SightRange") or 60
+	local best: Player? = nil
+	local bestDistance = math.huge
+	for _, p in Players:GetPlayers() do
+		local root = rootOf(p)
+		if root and services.WorldService.IsSafe(root.Position) then
+			local distance = (root.Position - here).Magnitude
+			if distance <= sight and distance < bestDistance then
+				best, bestDistance = p, distance
+			end
+		end
+	end
+	return best
+end
+
+-- Đi tuần tới gần khu an toàn mà có người ở trong: dừng, quay mặt nhìn người đó SafeZoneStareSeconds giây rồi đi
+-- tiếp từ điểm tuyến gần nhất; mỗi con cách nhau SafeZoneStareCooldown giây (Thành 15/12).
+-- Trả về true khi đang đứng nhìn (think không cho đi tuần).
+local function safeStare(monster: Monster): boolean
+	local now = os.clock()
+	if monster.stareUntil > 0 then
+		local target = monster.stareTarget
+		local root = if target then rootOf(target) else nil
+		if now < monster.stareUntil and root then
+			faceTowards(monster, root.Position)
+			return true
+		end
+		monster.stareUntil = 0
+		monster.stareTarget = nil
+		monster.rejoin = true -- đi tiếp từ điểm tuyến gần nhất
+		return false
+	end
+	local seconds = tuning(monster, "SafeZoneStareSeconds")
+	if type(seconds) ~= "number" or seconds <= 0 or now < monster.stareCooldownUntil then
+		return false
+	end
+	local target = safeStareTarget(monster)
+	local root = if target then rootOf(target) else nil
+	if target == nil or root == nil then
+		return false
+	end
+	monster.stareUntil = now + seconds
+	monster.stareTarget = target
+	monster.stareCooldownUntil = now + seconds + (tuning(monster, "SafeZoneStareCooldown") or 0)
+	stop(monster)
+	faceTowards(monster, root.Position)
+	print(`[MonsterAI] {monster.model.Name} đi tuần gần khu an toàn: đứng nhìn {target.Name} {seconds} giây`)
+	return true
+end
+
 -- Kẹt lúc dí: ChaseStuckGiveUp giây không nhích được CHASE_PROGRESS_MOVE stud cũng không lại gần người bị dí
 -- (không có đường, người đứng trên bục cao...). Bỏ dí, về tuyến luôn (không lục), và bỏ qua người đó
--- GiveUpIgnoreSeconds để không quay lại dí ngay.
-local function giveUpChase(monster: Monster, target: Player)
-	warn(`[MonsterAI] {monster.model.Name} kẹt {tuning(monster, "ChaseStuckGiveUp")} giây lúc dí {target.Name}: bỏ dí, về tuyến`)
+-- GiveUpIgnoreSeconds để không quay lại dí ngay. reason: bỏ dí vì lý do khác (tới gần khu an toàn), in thường thay vì cảnh báo.
+local function giveUpChase(monster: Monster, target: Player, reason: string?)
+	if reason then
+		print(`[MonsterAI] {monster.model.Name} {reason} lúc dí {target.Name}: bỏ dí, về tuyến`)
+	else
+		warn(`[MonsterAI] {monster.model.Name} kẹt {tuning(monster, "ChaseStuckGiveUp")} giây lúc dí {target.Name}: bỏ dí, về tuyến`)
+	end
 	endChase(monster)
 	monster.giveUpUntil[target] = os.clock() + (tuning(monster, "GiveUpIgnoreSeconds") or 0)
 	monster.noisePos = nil
@@ -1035,6 +1156,26 @@ local function chase(monster: Monster)
 		loseTrack(monster, "ra khỏi vùng được dí")
 		return
 	end
+	-- Quái tới gần nhà an toàn (41, 42, 33): đứng yên nhìn người đó SafeZoneStareSeconds giây (Thành 15/12) rồi bỏ dí,
+	-- về tuyến, bỏ qua người đó GiveUpIgnoreSeconds (Thành 14/12)
+	local nearSafe = tuning(monster, "SafeZoneGiveUpDistance")
+	if type(nearSafe) == "number" and safeDistance(monster.root.Position) <= nearSafe then
+		local stare = tuning(monster, "SafeZoneStareSeconds") or 0
+		monster.chaseProgressAt = now -- đứng nhìn không tính là kẹt
+		if monster.safeWaitUntil == 0 then
+			monster.safeWaitUntil = now + stare
+			monster.chaseGoal = nil
+			stop(monster)
+		end
+		local face = if targetRoot then targetRoot.Position else monster.lastSeenPos
+		if face then
+			faceTowards(monster, face)
+		end
+		if now >= monster.safeWaitUntil then
+			giveUpChase(monster, target, `tới gần khu an toàn ({nearSafe} stud), đứng nhìn {stare} giây`)
+		end
+		return
+	end
 	if targetRoot and services.WorldService.IsSafe(targetRoot.Position) then
 		-- Người chạy vào khu an toàn: đứng ngoài SafeZoneWaitSeconds (GDD 4.10) rồi bỏ đi; ra lại thì dí tiếp
 		local wait = tuning(monster, "SafeZoneWaitSeconds") or 0
@@ -1145,7 +1286,7 @@ local function think(monster: Monster)
 	if state == "Patrol" then
 		if monster.noisePos then
 			investigate(monster)
-		else
+		elseif not safeStare(monster) then
 			patrol(monster)
 		end
 	elseif state == "Suspicious" then
@@ -1349,7 +1490,8 @@ local function stuckHop(monster: Monster, avoid: Vector3?, avoidRadius: number):
 			end
 			if total >= STUCK_HOP_MIN then
 				local ground = groundedSpot(spot, here.Y - monster.humanoid.HipHeight - monster.root.Size.Y / 2)
-				if ground and bodyFits(monster, ground, body)
+				-- không dịch chuyển vào khu an toàn (Thành 15/12: Guard kẹt ở cửa nhà 41 bị đặt vào trong nhà)
+				if ground and bodyFits(monster, ground, body) and not services.WorldService.IsSafe(ground)
 					and (avoid == nil or (ground - avoid).Magnitude >= avoidRadius) then
 					return ground, i
 				end
@@ -1378,6 +1520,10 @@ local function onStuck(monster: Monster)
 			or groundedSpot(waypoint.Position, here.Y - monster.humanoid.HipHeight - monster.root.Size.Y / 2)
 		if target and avoid and spot == nil and (target - avoid).Magnitude < avoidRadius then
 			target = nil
+		end
+		if target and spot == nil and services.WorldService.IsSafe(target)
+			and not services.WorldService.IsSafe(here) then
+			target = nil -- waypoint đang nhắm nằm trong khu an toàn: không dịch chuyển vào
 		end
 		if target == nil then
 			-- Không có chỗ nào trên mặt đất để đặt (mọi chỗ đều là mái, nóc vật, hoặc lơ lửng): không dịch chuyển,
@@ -1599,6 +1745,14 @@ local function stepMovement(monster: Monster, dt: number)
 		stop(monster) -- tới nơi
 		return
 	end
+	-- Đang ở trong khu an toàn mà đích cũng ở trong (lọt vào bằng cách nào đó): đổi đích ra ngoài mép (Thành 15/12)
+	if services.WorldService.IsSafe(pos) and monster.goal and services.WorldService.IsSafe(monster.goal) then
+		local out = outsideSafe(pos)
+		if out then
+			MonsterAI.MoveTo(monster.model, out)
+			return
+		end
+	end
 		-- Không bước vào khu an toàn. Quái đang đứng sẵn trong đó (spawn nhầm, bị đẩy vào) thì cho đi tiếp để ra.
 	if services.WorldService.IsSafe(target.Position) and not services.WorldService.IsSafe(pos) then
 		local now = os.clock()
@@ -1689,8 +1843,13 @@ function MonsterAI.MoveTo(model: Model, goal: Vector3)
 		return
 	end
 	if services.WorldService.IsSafe(goal) then
-		warn(`[MonsterAI] {model.Name} không đi vào khu an toàn`)
-		return
+		-- đích trong khu an toàn (vd nghe ồn trong nhà 41): đi tới ngay ngoài mép thay vì vào trong
+		local outside = outsideSafe(goal)
+		if outside == nil or services.WorldService.IsSafe(outside) then
+			warn(`[MonsterAI] {model.Name} không đi vào khu an toàn`)
+			return
+		end
+		goal = outside
 	end
 	monster.goal = groundBelow(goal)
 	monster.stuckCount = 0
@@ -2111,6 +2270,9 @@ local function register(model: Model, kind: string): Monster?
 		sightTime = {},
 		spotted = nil,
 		safeWaitUntil = 0,
+		stareUntil = 0,
+		stareTarget = nil,
+		stareCooldownUntil = 0,
 		patrolPath = PathfindingService:CreatePath({
 			AgentRadius = patrolRadius,
 			AgentHeight = agentHeight,
@@ -2202,23 +2364,6 @@ end
 
 -- Tạo quái ở điểm đầu của một tuyến chạy đêm nay trong khu `zone`. Khu có nhiều tuyến thì mỗi lần gọi
 -- chọn tuyến đang ít quái nhất, nên gọi N lần là N con chia N tuyến (xem MonsterAI.RouteCount).
--- Khoảng cách từ pos tới khu an toàn gần nhất (mép part SafeZone), math.huge nếu không có
-local function safeDistance(pos: Vector3): number
-	local best = math.huge
-	for _, zone in services.WorldService.Tagged("SafeZone") do
-		if zone:IsA("BasePart") then
-			local localPos = zone.CFrame:PointToObjectSpace(pos)
-			local half = zone.Size / 2
-			local clamped = Vector3.new(
-				math.clamp(localPos.X, -half.X, half.X),
-				math.clamp(localPos.Y, -half.Y, half.Y),
-				math.clamp(localPos.Z, -half.Z, half.Z)
-			)
-			best = math.min(best, (localPos - clamped).Magnitude)
-		end
-	end
-	return best
-end
 
 -- Điểm xuất hiện trên tuyến (GDD v1.0 6.1): cách mọi người chơi ít nhất SpawnMinPlayerDistance và khu an toàn
 -- ít nhất SpawnMinSafeDistance, chọn ngẫu nhiên trong các điểm thoả; không có thì lấy điểm xa người chơi nhất.
