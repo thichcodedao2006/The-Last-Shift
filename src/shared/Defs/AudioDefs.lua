@@ -105,6 +105,14 @@ local Sounds: { [string]: Sound } = {
 	Mot_CongTac = { Asset = "rbxassetid://129708861232883", Volume = 1, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 15 }, -- D1 tắt quạt xong (AmKhiXong), file Nam chọn 15/12; quạt im nhờ ImKhiXongNode. Trùng tên với âm công tắc của Tiến (TatQuat): khi gộp giữ một dòng
 	Mot_GapChan = { Asset = "rbxassetid://9113534108", Volume = 2.5, PitchMin = 0.9, PitchMax = 1.1 }, -- 2D, MG11 mỗi lần gấp đúng ("Body Pats Cloth Hits 24", tiếng vải phất)
 	Mot_CauDao_Giu = { Asset = "rbxassetid://109031963015631", Volume = 0.2, Looping = true, MinDistance = 2, MaxDistance = 12 }, -- D3 đang giữ E cài cầu dao tầng 2 (AmBatDau, lặp): cùng file Vat_DienRe nhưng nhỏ hơn; xong thì Mot_CauDao
+	-- Canh nhịp thật (MinigameUI/Rhythm, Kieu = MGCN): mỗi task một cặp âm 2D, gắn qua Attribute AmTrung / AmTrat trên node.
+	-- File Nam chọn 15/12. B1 trật (9125426183) tạm, có thể thay file hợp hơn.
+	Mot_MayPhat_Trung = { Asset = "rbxassetid://103512494263069", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- A1 bật máy phát: giật dây đề trúng nhịp
+	Mot_MayPhat_Trat = { Asset = "rbxassetid://121015065903312", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- A1: giật hụt, máy khục khặc tắt
+	Mot_CayCua_Trung = { Asset = "rbxassetid://125931088047252", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- B1 cạy cửa kho 27: xà beng bẩy được
+	Mot_CayCua_Trat = { Asset = "rbxassetid://9125426183", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- B1: xà beng trượt, kim loại va
+	Mot_CauDao_Trung = { Asset = "rbxassetid://9125626478", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- D3 cài cầu dao: cần gạt ăn khớp
+	Mot_CauDao_Trat = { Asset = "rbxassetid://112416614144985", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- D3: tia lửa điện xẹt
 
 
 	-- Ưu tiên 3: bước chân (3D, một lần mỗi bước)
@@ -265,4 +273,4 @@ return DeepFreeze({
 	Ambience = Ambience,
 	Footsteps = Footsteps,
 
-})
+})
