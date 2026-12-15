@@ -6,6 +6,7 @@
 --   Luật (GDD v0.6 MG10): mỗi tờ có hai ô ký ("Issued by", "Received by"). Đủ 2 chữ ký thì đóng dấu (STAMP),
 --   thiếu chữ ký thì gạt ra (SET ASIDE). Đúng thì tờ đi và tờ kế hiện ra; sai thì tờ ở lại, rung đỏ, khoá thao tác
 --   WrongLockSeconds giây, không mất gì. Soát hết SheetCount tờ là xong.
+--   Kho tối: phải rọi đèn pin (vùng sáng đi theo chuột, như MG12 Đếm thùng) mới đọc được chữ trên tờ phiếu.
 --   Khó (Đêm 3, hoặc node MG_KhoNhin = true): chữ ký mờ, và ô thiếu chữ ký có thể chỉ có một chấm mực làm mồi.
 --   Thoát (Q hoặc di chuyển) gửi "Fail"; xấp phiếu và số tờ đã soát giữ ở client cho lần sau.
 --   Node có thể ghi đè: MG_SoTo (số tờ), MG_KhoNhin (bật chế độ khó).
@@ -15,9 +16,11 @@
 -- Nối với server giống Count: InteractMinigame = "MG10" thì mở; xong thì chờ tới InteractEnd rồi Minigame.Report "Done".
 -- Bản chơi thử không cần server: lệnh chat /papers (mở hoặc đóng), /papers hard (bản khó), /papers monster.
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextChatService = game:GetService("TextChatService")
+local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(script.Parent.Util)
@@ -70,7 +73,7 @@ local LOOK = {
 	Desk = { X = 16, Y = 40, W = 488, H = 266 }, -- mặt bàn
 	Sheet = { X = 20, Y = 14, W = 280, H = 238 }, -- tờ phiếu, tính trong mặt bàn
 	Buttons = { X = 318, Y = 70, W = 154, H = 46, Gap = 16 }, -- hai nút, tính trong mặt bàn
-	DeskColor = Color3.fromRGB(74, 52, 36),
+	DeskColor = Color3.fromRGB(26, 19, 14), -- bàn trong kho tối
 	PaperColor = Color3.fromRGB(236, 228, 206),
 	InkColor = Color3.fromRGB(40, 36, 52),
 	SignColor = Color3.fromRGB(30, 50, 120),
@@ -89,6 +92,11 @@ local LOOK = {
 	TextSize = 14,
 	FaintSign = 0.55, -- độ trong suốt chữ ký ở bản khó
 	ToastSeconds = 1.6,
+	SpotImage = "rbxassetid://135849721310256", -- timdung_spot 512×512 của Find (dùng chung với Count)
+	SpotSize = 240, -- cỡ ảnh quầng sáng
+	LightRadius = 92, -- bán kính đọc được chữ (px)
+	SheetLightRadius = 190, -- bán kính làm sáng nền tờ phiếu (px)
+	DarkFloor = 0.06, -- độ sáng còn lại ngoài vùng sáng (0 = đen hẳn)
 	Demo = true,
 }
 
@@ -116,6 +124,11 @@ local stampButton: TextButton
 local asideButton: TextButton
 local countLabel: TextLabel
 local modalButton: TextButton
+local spot: ImageLabel
+local litTexts: { TextLabel } = {} -- chữ trên tờ phiếu, chỉ đọc được trong vùng sáng
+local litLines: { Frame } = {}
+local baseTransparency: { [TextLabel]: number } = {} -- độ trong suốt khi rọi thẳng (chữ ký mờ ở bản khó)
+local pointer: Vector2? = nil
 
 -- Trạng thái
 local open = false
@@ -294,7 +307,7 @@ local function showSheet(slideIn: boolean)
 		local sign = signLabels[i]
 		sign.Text = value
 		sign.Rotation = rng:NextNumber(-6, 6)
-		sign.TextTransparency = if s.hard and value ~= "." then LOOK.FaintSign else 0
+		baseTransparency[sign] = if s.hard and value ~= "." then LOOK.FaintSign else 0
 		sign.TextSize = if value == "." then 26 else 22
 	end
 	stampMark.Visible = false
@@ -346,6 +359,7 @@ local function openGame(id: string, isDemo: boolean, forceHard: boolean?)
 	showSheet(true)
 	root.Visible = true
 	scale.Scale = 0.96
+	Audio.Play2D("Mot_DenPin") -- bật đèn pin rọi sổ
 	modalButton.Modal = true -- góc nhìn thứ nhất khoá chuột; Modal thả chuột ra để bấm nút
 end
 
@@ -541,6 +555,20 @@ local function build(ctx: Util.Context)
 	desk.ClipsDescendants = true
 	corner(desk, 8)
 
+	-- Quầng sáng đèn pin (nằm dưới tờ phiếu, chỉ làm sáng mặt bàn)
+	spot = Instance.new("ImageLabel")
+	spot.Name = "Spot"
+	spot.Image = look.SpotImage
+	spot.BackgroundTransparency = 1
+	spot.ScaleType = Enum.ScaleType.Stretch
+	spot.AnchorPoint = Vector2.new(0.5, 0.5)
+	spot.Size = UDim2.fromOffset(look.SpotSize, look.SpotSize)
+	spot.Position = UDim2.fromOffset(d.W / 2, d.H / 2)
+	spot.ImageTransparency = 0.5
+	spot.Interactable = false
+	spot.ZIndex = 1
+	spot.Parent = desk
+
 	-- Tờ phiếu
 	local p = look.Sheet
 	sheetFrame = plainFrame("Sheet", Vector2.new(p.W, p.H), Vector2.new(p.X, p.Y), desk)
@@ -576,6 +604,7 @@ local function build(ctx: Util.Context)
 	item.Size = UDim2.fromOffset(p.W - 24, 18)
 	item.TextTruncate = Enum.TextTruncate.AtEnd
 	item.ZIndex = 3
+	litTexts = { header, numberLabel, nameLabel, item }
 
 	-- Hai ô ký
 	for i, caption in { "Issued by", "Received by" } do
@@ -586,10 +615,13 @@ local function build(ctx: Util.Context)
 		cap.Position = UDim2.fromOffset(12, y)
 		cap.Size = UDim2.fromOffset(110, 18)
 		cap.ZIndex = 3
+		table.insert(litTexts, cap)
+		baseTransparency[cap] = 0.25
 		local line = plainFrame("Line" .. i, Vector2.new(p.W - 24, 1), Vector2.new(12, y + 46), sheetFrame)
 		line.BackgroundTransparency = 0.3
 		line.BackgroundColor3 = look.InkColor
 		line.ZIndex = 3
+		table.insert(litLines, line)
 		local sign = Instance.new("TextLabel")
 		sign.Name = "Sign" .. i
 		sign.BackgroundTransparency = 1
@@ -602,6 +634,7 @@ local function build(ctx: Util.Context)
 		sign.ZIndex = 4
 		sign.Parent = sheetFrame
 		signLabels[i] = sign
+		table.insert(litTexts, sign)
 	end
 
 	-- Dấu đỏ (hiện khi đóng dấu đúng)
@@ -639,7 +672,7 @@ local function build(ctx: Util.Context)
 	-- Hàng dưới: hướng dẫn, số tờ
 	local fy = d.Y + d.H + 12
 	local hintText = label("HintText", root)
-	hintText.Text = "Check both signatures on every sheet"
+	hintText.Text = "Shine the light, check both signatures"
 	hintText.Position = UDim2.fromOffset(d.X + 4, fy)
 	hintText.Size = UDim2.fromOffset(360, 26)
 	countLabel = label("CountText", root, 16)
@@ -659,6 +692,30 @@ local function build(ctx: Util.Context)
 	toast.Size = UDim2.fromScale(1, 1)
 	toast.TextTransparency = 1
 	toast.TextStrokeTransparency = 1
+end
+
+-- Toạ độ con trỏ trong khung thiết kế của panel (px), nil nếu chưa có
+local function panelPoint(): Vector2?
+	local p = pointer
+	if p == nil or root.AbsoluteSize.X <= 0 then
+		return nil
+	end
+	return (p - root.AbsolutePosition) / root.AbsoluteSize * LOOK.Size
+end
+
+-- Tâm một ô giao diện trong khung thiết kế của panel (theo vị trí đang vẽ, kể cả khi tờ đang trượt)
+local function panelCenter(gui: GuiObject): Vector2
+	local c = gui.AbsolutePosition + gui.AbsoluteSize / 2
+	return (c - root.AbsolutePosition) / root.AbsoluteSize * LOOK.Size
+end
+
+-- Độ sáng 0..1 tại một điểm, mượt dần về mép vùng sáng
+local function lightAt(at: Vector2?, point: Vector2, radius: number): number
+	if at == nil then
+		return 0
+	end
+	local k = math.clamp(1 - (point - at).Magnitude / radius, 0, 1)
+	return k * k * (3 - 2 * k)
 end
 
 local function render(dt: number, now: number)
@@ -691,6 +748,26 @@ local function render(dt: number, now: number)
 	asideButton.AutoButtonColor = not blocked
 	stampButton.TextTransparency = if blocked then 0.5 else 0
 	asideButton.TextTransparency = if blocked then 0.5 else 0
+
+	-- Đèn pin: quầng sáng theo chuột; chữ trên tờ chỉ đọc được trong vùng sáng
+	local d = LOOK.Desk
+	local at = panelPoint()
+	if at then
+		spot.Position = UDim2.fromOffset(math.clamp(at.X - d.X, 0, d.W), math.clamp(at.Y - d.Y, 0, d.H))
+	end
+	spot.Visible = at ~= nil
+	local floor = LOOK.DarkFloor
+	local paper = lightAt(at, panelCenter(sheetFrame), LOOK.SheetLightRadius)
+	sheetFrame.BackgroundColor3 = Color3.new(0, 0, 0):Lerp(LOOK.PaperColor, floor + (1 - floor) * paper)
+	for _, t in litTexts do
+		local light = lightAt(at, panelCenter(t), LOOK.LightRadius)
+		local base = baseTransparency[t] or 0
+		t.TextTransparency = 1 - (1 - base) * (floor + (1 - floor) * light)
+	end
+	for _, line in litLines do
+		local light = lightAt(at, panelCenter(line), LOOK.LightRadius * 1.4)
+		line.BackgroundTransparency = 1 - 0.7 * (floor + (1 - floor) * light)
+	end
 end
 
 local function trackHumanoid(character: Model?)
@@ -722,6 +799,14 @@ local function onMinigameChanged()
 	end
 end
 
+-- Toạ độ con trỏ cùng hệ với AbsolutePosition (trừ GuiInset như Count)
+local function screenPosition(input: InputObject): Vector2
+	if input.UserInputType == Enum.UserInputType.Touch then
+		return Vector2.new(input.Position.X, input.Position.Y)
+	end
+	return UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+end
+
 function Papers.Build(ctx: Util.Context)
 	build(ctx)
 end
@@ -741,6 +826,19 @@ function Papers.Start(ctx: Util.Context)
 			end
 		end)
 	end
+
+	UserInputService.InputBegan:Connect(function(inputObject: InputObject)
+		local t = inputObject.UserInputType
+		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+			pointer = screenPosition(inputObject)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(inputObject: InputObject)
+		local t = inputObject.UserInputType
+		if t == Enum.UserInputType.MouseMovement or t == Enum.UserInputType.Touch then
+			pointer = screenPosition(inputObject)
+		end
+	end)
 
 	stampButton.Activated:Connect(function()
 		decide(true, os.clock())
