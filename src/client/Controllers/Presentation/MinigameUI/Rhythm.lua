@@ -10,17 +10,27 @@
 --   Thoát (Q, hoặc di chuyển) thì giữ %; quái tới gần thì panel nháy đỏ rồi đóng; bị bắt thì lùi 25%.
 --   Đang chơi thì tắt nhảy để Space chỉ dùng cho bấm.
 --
---   HIỆN CHỈ LÀ BẢN CHƠI THỬ TRÊN CLIENT (LOOK.Demo): mở bằng lệnh chat
+--   Nối với server như các mini game khác (Nam 15/12): node có Kieu = "MGCN" thì server mở mini game loại MGCN
+--   (Config.Task.Minigame.MinSeconds.MGCN); tiến độ chạy trên client, đủ 100% thì chờ tới InteractEnd rồi
+--   Minigame.Report "Done"; thoát (Q, di chuyển) gửi "Fail", tiến độ giữ ở client cho lần sau.
+--   Số luật đọc từ node (thiếu thì lấy RULES): NenGiay (giây nền), CN_RongO (độ rộng ô %, theo chuỗi),
+--   CN_HeSo (hệ số tốc độ), CN_ChuKy (giây kim quét), CN_KhoaSai (giây khoá khi hụt). Node có NoiseRadius
+--   hoặc On = true thì hiện cảnh báo gây ồn. Tên hiện là ActionText của node (nên viết tiếng Anh).
+--   Âm: AmTrung (bấm trúng ô xanh) và AmTrat (bấm hụt) trên node là id trong AudioDefs.Sounds, phát 2D cho người chơi.
+--   Node Kieu = "CanhNhip" (vd Tắt loa Đêm 1) vẫn là giữ E như cũ cho tới khi đổi Kieu.
+--   Bản chơi thử (LOOK.Demo): lệnh chat
 --     /mg            → mở hoặc đóng Tắt loa (18 giây)
 --     /mg chi        → Thay cầu chì (40 giây)
 --     /mg quai       → giả lập quái tới gần
 --     /mg bat        → giả lập bị bắt (lùi 25%)
---   TaskService (K4) hiện coi Canh nhịp là giữ E có lưu TienDo, chưa có tăng tốc theo chuỗi. Muốn nối thật cần K3/K4
---   thống nhất cách client báo từng lần bấm cho server; các số luật ở RULES khi đó chuyển vào Config.
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextChatService = game:GetService("TextChatService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(script.Parent.Util)
+local Audio = require(script.Parent.Parent.Audio)
 
 local corner = Util.corner
 local plainFrame = Util.plainFrame
@@ -29,6 +39,8 @@ local tween = Util.tween
 local player = Players.LocalPlayer
 
 local Rhythm = {}
+
+local KIND = "MGCN"
 
 -- Số luật của bản chơi thử (theo tài liệu thiết kế). Khi nối server thì chuyển vào Config
 local RULES = {
@@ -39,9 +51,25 @@ local RULES = {
 	CaughtLossPercent = 25,
 }
 
-local DEMO_TASKS = {
-	loa = { name = "Tắt loa", where = "Hội trường 12 — bước 3/5", base = 18, done = "Đã tắt loa", loud = true },
-	chi = { name = "Thay cầu chì", where = "Trạm điện 24 — sự kiện mất điện", base = 40, done = "Đã thay cầu chì", loud = false },
+type Spec = {
+	name: string,
+	where: string,
+	base: number,
+	done: string,
+	loud: boolean,
+	zoneWidth: { number },
+	speed: { number },
+	sweep: number,
+	missLock: number,
+	hitSound: string?,
+	missSound: string?,
+}
+
+local DEMO_TASKS: { [string]: Spec } = {
+	loa = { name = "Shut down the speakers", where = "Building 12", base = 18, done = "Speakers off", loud = true,
+		zoneWidth = RULES.ZoneWidth, speed = RULES.Speed, sweep = RULES.SweepSeconds, missLock = RULES.MissLockSeconds },
+	chi = { name = "Replace the fuse", where = "Building 24", base = 40, done = "Fuse replaced", loud = false,
+		zoneWidth = RULES.ZoneWidth, speed = RULES.Speed, sweep = RULES.SweepSeconds, missLock = RULES.MissLockSeconds },
 }
 
 -- Thông số hình ảnh (px trên khung thiết kế 1920×1080 trong Figma), không phải số cân bằng game
@@ -56,9 +84,9 @@ local LOOK = {
 	-- Ghim giữa mép dưới panel vào giữa mép dưới màn hình, nằm trên hàng ô vật phẩm
 	AnchorPoint = Vector2.new(0.5, 1),
 	ScreenPoint = Vector2.new(0.5, 1),
-	Offset = Vector2.new(0, -150),
+	Offset = Vector2.new(0, -110),
 	MinScale = 0.5,
-	Scale = 1,
+	Scale = 1.66, -- bằng các mini game khác (Shelf, Count, Papers): chữ 14 px thiết kế đọc được
 	Size = Vector2.new(560, 150),
 	Meter = { X = 15, Y = 35, W = 530, H = 46 },
 	Needle = Vector2.new(8, 50),
@@ -102,8 +130,13 @@ local waves: { { img: ImageLabel, scale: UIScale } } = {}
 local cardStroke: UIStroke
 
 -- Trạng thái ván
-local current = DEMO_TASKS.loa
+local current: Spec = DEMO_TASKS.loa
 local open = false
+local demo = true
+local currentId = ""
+local finishing = false
+local kept: { [string]: number } = {} -- tiến độ giữ lại theo InteractId khi thoát
+local controllers: { [string]: any } = {}
 local progress = 0
 local streak = 0
 local zoneLeft = 0.35
@@ -121,7 +154,7 @@ local function label(name: string, parent: Instance, size: number?, bold: boolea
 	t.Name = name
 	t.BackgroundTransparency = 1
 	t.FontFace = LOOK.Font
-	t.TextSize = size or LOOK.TextSize
+	t.TextSize = math.max(size or LOOK.TextSize, 14)
 	t.TextColor3 = LOOK.TextColor
 	t.TextStrokeTransparency = 0.6
 	t.RichText = true
@@ -132,7 +165,7 @@ end
 local function keyChip(text: string, parent: Instance, position: UDim2, width: number): Frame
 	local chip = Instance.new("Frame")
 	chip.Name = "Key"
-	chip.Size = UDim2.fromOffset(width, 18)
+	chip.Size = UDim2.fromOffset(width, 20)
 	chip.Position = position
 	chip.BackgroundColor3 = Color3.new(0, 0, 0)
 	chip.BackgroundTransparency = 0.4
@@ -147,7 +180,7 @@ local function keyChip(text: string, parent: Instance, position: UDim2, width: n
 	t.BackgroundTransparency = 1
 	t.Size = UDim2.fromScale(1, 1)
 	t.Font = LOOK.KeyFont
-	t.TextSize = 11
+	t.TextSize = 14
 	t.TextColor3 = LOOK.TextColor
 	t.Text = text
 	t.Parent = chip
@@ -165,15 +198,15 @@ local function image(name: string, id: string, parent: Instance, size: Vector2):
 end
 
 local function level(): number
-	return math.min(streak, 5) + 1 -- chỉ số mảng Lua bắt đầu từ 1
+	return math.min(streak, #current.speed - 1) + 1 -- chỉ số mảng Lua bắt đầu từ 1
 end
 
 local function decimal(n: number): string
-	return (string.gsub(string.format("%.1f", n), "%.", ","))
+	return string.format("%.1f", n)
 end
 
 local function placeZone()
-	local w = RULES.ZoneWidth[level()]
+	local w = current.zoneWidth[level()]
 	zoneLeft = rng:NextNumber() * (1 - w)
 	tween(zone, 0.18, { Position = UDim2.fromScale(zoneLeft, 0), Size = UDim2.fromScale(w, 1) })
 end
@@ -197,11 +230,11 @@ local function renderStats()
 		pip.BackgroundColor3 = if streak >= 5 then Color3.fromRGB(255, 210, 122) elseif on then LOOK.NeedleColor else Color3.new(1, 1, 1)
 		pip.BackgroundTransparency = if on then 0 else 0.88
 	end
-	mul.Text = "×" .. decimal(RULES.Speed[lv])
+	mul.Text = "×" .. decimal(current.speed[lv])
 	barFill.Size = UDim2.fromScale(progress / 100, 1)
 	pct.Text = string.format("%d%%", math.floor(progress))
-	local left = (100 - progress) / (100 / current.base * RULES.Speed[lv])
-	eta.Text = if progress >= 100 then "xong" else string.format("~%d giây", math.ceil(left))
+	local left = (100 - progress) / (100 / current.base * current.speed[lv])
+	eta.Text = if progress >= 100 then "done" else string.format("~%ds", math.ceil(left))
 end
 
 local function setJump(enabled: boolean)
@@ -223,7 +256,7 @@ local function close(message: string?, color: Color3?, now: number)
 	end
 end
 
-local function openGame(spec: typeof(DEMO_TASKS.loa), now: number)
+local function openGame(spec: Spec, now: number)
 	if open then
 		return
 	end
@@ -249,22 +282,38 @@ local function openGame(spec: typeof(DEMO_TASKS.loa), now: number)
 	setJump(false)
 end
 
+local lastSound: Audio.Handle? = nil
+
+-- Âm trúng/trật: file dài hơn nhịp bấm thì cắt đuôi âm trước cho khỏi chồng lên nhau
+local function playPress(id: string?)
+	if id == nil then
+		return
+	end
+	local previous = lastSound
+	if previous then
+		previous:Stop(0.08)
+	end
+	lastSound = Audio.Play2D(id)
+end
+
 local function hit(now: number)
 	if not open or closing or progress >= 100 or now < lockUntil then
 		return
 	end
-	local w = RULES.ZoneWidth[level()]
+	local w = current.zoneWidth[level()]
 	if needlePos >= zoneLeft and needlePos <= zoneLeft + w then
 		streak += 1
 		flashMeter(LOOK.HitColor)
+		playPress(current.hitSound)
 		zone.BackgroundTransparency = 0.1
 		tween(zone, 0.22, { BackgroundTransparency = 0.45 })
 		mulScale.Scale = 1.35
 		tween(mulScale, 0.25, { Scale = 1 }, 0, Enum.EasingStyle.Back)
 	else
 		streak = 0
-		lockUntil = now + RULES.MissLockSeconds
+		lockUntil = now + current.missLock
 		flashMeter(LOOK.MissColor)
+		playPress(current.missSound)
 		-- rung ngang
 		local base = UDim2.fromOffset(LOOK.Meter.X, LOOK.Meter.Y)
 		meter.Position = base + UDim2.fromOffset(-5, 0)
@@ -282,9 +331,9 @@ local function monsterNear(now: number)
 	cardStroke.Color = LOOK.MissColor
 	cardStroke.Transparency = 0
 	tween(cardStroke, 0.25, { Transparency = 1 }, 0, Enum.EasingStyle.Sine)
-	showToast("Có gì đó đang tới…", Color3.fromRGB(255, 138, 122), now)
+	showToast("Something is coming...", Color3.fromRGB(255, 138, 122), now)
 	task.delay(1, function()
-		close(string.format("Bị gián đoạn · giữ %d%%", math.floor(progress)), Color3.fromRGB(255, 138, 122), os.clock())
+		close(string.format("Interrupted · kept %d%%", math.floor(progress)), Color3.fromRGB(255, 138, 122), os.clock())
 	end)
 end
 
@@ -292,7 +341,155 @@ local function caught(now: number)
 	local before = progress
 	progress = math.max(0, progress - RULES.CaughtLossPercent)
 	renderStats()
-	close(string.format("Bị bắt · tiến độ %d%% → %d%%", math.floor(before), math.floor(progress)), Color3.fromRGB(255, 138, 122), now)
+	close(string.format("Caught · progress %d%% → %d%%", math.floor(before), math.floor(progress)), Color3.fromRGB(255, 138, 122), now)
+end
+
+-- Nối server ---------------------------------------------------------------------------------------
+
+local function report(id: string, result: "Done" | "Fail")
+	local minigame = controllers.Minigame
+	if minigame and minigame.Report then
+		minigame.Report(id, result)
+	end
+end
+
+local function nodeOf(id: string): Instance?
+	for _, inst in CollectionService:GetTagged("Interactable") do
+		if inst:GetAttribute("InteractId") == id then
+			return inst
+		end
+	end
+	return nil
+end
+
+-- "30,24,19" → { 0.30, 0.24, 0.19 } (chia 100 khi là phần trăm)
+local function numberList(value: unknown, percent: boolean): { number }?
+	if typeof(value) ~= "string" then
+		return nil
+	end
+	local list: { number } = {}
+	for piece in string.gmatch(value, "[^,]+") do
+		local n = tonumber(piece)
+		if n == nil then
+			return nil
+		end
+		table.insert(list, if percent then n / 100 else n)
+	end
+	return if #list > 0 then list else nil
+end
+
+local function positive(node: Instance, name: string): number?
+	local v = node:GetAttribute(name)
+	return if typeof(v) == "number" and v > 0 then v else nil
+end
+
+local function specOf(node: Instance?): Spec
+	local name = "Keep the rhythm"
+	local where = ""
+	local base = 20
+	local loud = false
+	local zoneWidth, speed = RULES.ZoneWidth, RULES.Speed
+	local sweep, missLock = RULES.SweepSeconds, RULES.MissLockSeconds
+	local hitSound: string?, missSound: string? = nil, nil
+	if node then
+		local action = node:GetAttribute("ActionText")
+		if typeof(action) == "string" and action ~= "" then
+			name = action
+		end
+		local code = node:GetAttribute("Building")
+		if typeof(code) == "string" then
+			where = "Building " .. code
+		end
+		base = positive(node, "NenGiay") or base
+		loud = positive(node, "NoiseRadius") ~= nil or node:GetAttribute("On") == true
+		zoneWidth = numberList(node:GetAttribute("CN_RongO"), true) or zoneWidth
+		speed = numberList(node:GetAttribute("CN_HeSo"), false) or speed
+		sweep = positive(node, "CN_ChuKy") or sweep
+		missLock = positive(node, "CN_KhoaSai") or missLock
+		local h, m = node:GetAttribute("AmTrung"), node:GetAttribute("AmTrat")
+		hitSound = if typeof(h) == "string" and h ~= "" then h else nil
+		missSound = if typeof(m) == "string" and m ~= "" then m else nil
+	end
+	-- hai bảng phải cùng độ dài để chỉ số chuỗi dùng chung
+	local n = math.min(#zoneWidth, #speed)
+	return {
+		name = name,
+		where = where,
+		base = base,
+		done = "Done",
+		loud = loud,
+		zoneWidth = table.move(zoneWidth, 1, n, 1, {}),
+		speed = table.move(speed, 1, n, 1, {}),
+		sweep = sweep,
+		missLock = missLock,
+		hitSound = hitSound,
+		missSound = missSound,
+	}
+end
+
+local function quit(now: number)
+	if not open or closing then
+		return
+	end
+	if not demo then
+		kept[currentId] = progress
+		report(currentId, "Fail")
+	end
+	close(string.format("Exited · kept %d%%", math.floor(progress)), nil, now)
+end
+
+local function finish(now: number)
+	closing = true
+	showToast(current.done, Color3.fromRGB(157, 255, 180), now)
+	local id = currentId
+	if demo then
+		task.delay(0.9, function()
+			close(nil, nil, os.clock())
+		end)
+		return
+	end
+	kept[id] = nil
+	local finishAt = player:GetAttribute("InteractEnd")
+	local wait = if typeof(finishAt) == "number" then finishAt - workspace:GetServerTimeNow() else 0
+	task.delay(math.max(wait, 0) + Config.Interaction.MinigameSendDelay, function()
+		if player:GetAttribute("InteractId") == id then
+			report(id, "Done")
+		end
+	end)
+	task.delay(math.max(wait, 0) + 0.9, function()
+		if open and currentId == id then
+			close(nil, nil, os.clock())
+		end
+	end)
+end
+
+local function openTask(id: string, now: number)
+	local spec = specOf(nodeOf(id))
+	demo = false
+	currentId = id
+	current = spec
+	progress = kept[id] or 0
+	openGame(spec, now)
+end
+
+local function onMinigameChanged()
+	local now = os.clock()
+	local kind = player:GetAttribute("InteractMinigame")
+	local id = player:GetAttribute("InteractId")
+	if kind == KIND and typeof(id) == "string" and id ~= "" then
+		if open and currentId == id then
+			return
+		end
+		close(nil, nil, now)
+		openTask(id, now)
+	elseif open and not demo then
+		if closing then
+			close(nil, nil, now)
+		else
+			kept[currentId] = progress
+			close(string.format("Interrupted · kept %d%%", math.floor(progress)), Color3.fromRGB(255, 138, 122), now)
+		end
+	end
 end
 
 local function build(ctx: Util.Context)
@@ -319,7 +516,7 @@ local function build(ctx: Util.Context)
 	doing.Position = UDim2.fromOffset(16, 8)
 	doing.Size = UDim2.fromOffset(440, 22)
 	local exitText = label("ExitText", root, 12)
-	exitText.Text = "Thoát"
+	exitText.Text = "Exit"
 	exitText.TextTransparency = look.Muted
 	exitText.TextXAlignment = Enum.TextXAlignment.Right
 	exitText.AnchorPoint = Vector2.new(1, 0)
@@ -388,7 +585,7 @@ local function build(ctx: Util.Context)
 	mulScale = Instance.new("UIScale")
 	mulScale.Parent = mul
 	local pressText = label("PressText", root, 12)
-	pressText.Text = "Bấm"
+	pressText.Text = "Hit"
 	pressText.TextTransparency = look.Muted
 	pressText.TextXAlignment = Enum.TextXAlignment.Right
 	pressText.AnchorPoint = Vector2.new(1, 0)
@@ -417,7 +614,7 @@ local function build(ctx: Util.Context)
 
 	-- Cảnh báo bước gây ồn và thông báo ngắn phía trên panel
 	warn = label("Warn", root, 13)
-	warn.Text = "⚠ Bước này gây ồn"
+	warn.Text = "⚠ This step is loud"
 	warn.TextTransparency = 1
 	warn.TextColor3 = look.NeedleColor
 	warn.TextXAlignment = Enum.TextXAlignment.Left
@@ -456,12 +653,12 @@ local function render(dt: number, now: number)
 	-- Di chuyển thì thoát (giữ %)
 	local h = humanoid
 	if h and h.MoveDirection.Magnitude > 0.1 and not closing then
-		close(string.format("Đã thoát · giữ %d%%", math.floor(progress)), nil, now)
+		quit(now)
 		return
 	end
 
 	-- Kim quét đi và về
-	local phase = ((now - phaseStart) % RULES.SweepSeconds) / RULES.SweepSeconds
+	local phase = ((now - phaseStart) % current.sweep) / current.sweep
 	needlePos = if phase < 0.5 then phase * 2 else (1 - phase) * 2
 	needle.Position = UDim2.fromScale(needlePos, 0.5)
 	glow.Position = needle.Position
@@ -471,14 +668,10 @@ local function render(dt: number, now: number)
 
 	-- Tiến độ tự chạy
 	if progress < 100 and not closing then
-		progress = math.min(100, progress + dt * (100 / current.base) * RULES.Speed[level()])
+		progress = math.min(100, progress + dt * (100 / current.base) * current.speed[level()])
 		renderStats()
 		if progress >= 100 then
-			closing = true
-			showToast(current.done, Color3.fromRGB(157, 255, 180), now)
-			task.delay(0.9, function()
-				close(nil, nil, os.clock())
-			end)
+			finish(now)
 		end
 	end
 
@@ -503,6 +696,14 @@ function Rhythm.Build(ctx: Util.Context)
 end
 
 function Rhythm.Start(ctx: Util.Context)
+	controllers = ctx.controllers
+	local minigame = controllers.Minigame
+	if minigame and minigame.Claim then
+		minigame.Claim(KIND)
+	end
+	player:GetAttributeChangedSignal("InteractMinigame"):Connect(onMinigameChanged)
+	player:GetAttributeChangedSignal("InteractId"):Connect(onMinigameChanged)
+
 	local input = ctx.controllers.Input
 	if input then
 		input.Pressed:Connect(function(action: string)
@@ -510,7 +711,7 @@ function Rhythm.Start(ctx: Util.Context)
 			if action == "MinigameHit" then
 				hit(now)
 			elseif action == "MinigameExit" and open then
-				close(string.format("Đã thoát · giữ %d%%", math.floor(progress)), nil, now)
+				quit(now)
 			end
 		end)
 	end
@@ -537,10 +738,12 @@ function Rhythm.Start(ctx: Util.Context)
 				caught(now)
 			elseif arg == "chi" then
 				close(nil, nil, now)
+				demo = true
 				openGame(DEMO_TASKS.chi, now)
 			elseif open then
-				close(string.format("Đã thoát · giữ %d%%", math.floor(progress)), nil, now)
+				quit(now)
 			else
+				demo = true
 				openGame(DEMO_TASKS.loa, now)
 			end
 		end)

@@ -84,8 +84,10 @@ Config.Task = {
 	-- MinSeconds lấy cận dưới thời gian chơi của từng loại. Loại không có ở đây thì giữ E như thường
 	Minigame = {
 		Enabled = true,
-		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5, MG9 = 2, MG10 = 4, MG11 = 3, MG12 = 3 } :: { [string]: number },
+		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5, MG9 = 2, MG10 = 4, MG11 = 3, MG12 = 3, MGCN = 6 } :: { [string]: number },
 		MaxSeconds = 45,     -- chơi quá bấy nhiêu giây mà chưa báo kết quả thì huỷ, để không ai giữ node mãi
+		-- MGCN: Canh nhịp chơi thật (MinigameUI/Rhythm), node đặt Kieu = "MGCN". Nhanh nhất NenGiay / hệ số cao nhất
+		-- (20 / 2,5 = 8 giây), lấy cận dưới 6. Node Kieu = "CanhNhip" vẫn là giữ E như cũ.
 		MonsterRadius = 25,  -- quái vào trong bấy nhiêu stud thì mini game tự đóng; bước đã xong vẫn giữ
 	},
 		-- Màu thẻ chìa xe (MG4) theo thứ tự chìa; tủ chìa 41 tô chìa đã treo cùng màu (KeyRackService)
@@ -560,4 +562,4 @@ local function deepFreeze<T>(t: T): T
 	return table.freeze(t :: any) :: any
 end
 
-return deepFreeze(Config)
+return deepFreeze(Config)
