@@ -76,6 +76,7 @@ type TaskRun = {
 	workers: { [Player]: boolean }, -- ai đã làm ít nhất một node (helpers khi xong task)
 	order: number,
 	state: Configuration?, -- NightState.Tasks/<id> cho HUD
+	waitFor: string?, -- khoá luồng: mã task phải xong trước (TaskDefs After); nil là đã mở
 }
 
 type NodeRef = { run: TaskRun, step: number, done: boolean, seconds: number, noise: number? }
@@ -195,6 +196,9 @@ local function openStep(run: TaskRun, index: number)
 end
 
 local function openSteps(run: TaskRun)
+	if run.waitFor then
+		return -- khoá luồng: task trước chưa xong
+	end
 	if run.def.Kind == "Chain" then
 		openStep(run, run.current)
 	else
@@ -293,6 +297,11 @@ local function createState(run: TaskRun)
 	state:SetAttribute("Main", run.def.Side ~= true)
 	state:SetAttribute("Order", run.order)
 	state:SetAttribute("Kind", run.def.Kind)
+	-- Khoá luồng: bảng giao ca hiện "LOCKED" và tên việc phải xong trước
+	local before = if run.waitFor then runById[run.waitFor] else nil
+	local beforeTemplate = if before then (Defs.TaskTemplates :: any)[before.template] else nil
+	state:SetAttribute("Locked", run.waitFor ~= nil)
+	state:SetAttribute("LockedBy", if beforeTemplate then beforeTemplate.Title elseif before then before.def.Name else nil)
 	for i, step in run.steps do
 		local text, building, rooms = stepLabel(run, step)
 		state:SetAttribute(`S{i}Text`, text)
@@ -328,6 +337,18 @@ local function finishTask(run: TaskRun, finisher: Player)
 	writeProgress()
 	writeRun(run)
 	Services.TelemetryService.Log("TaskDone", { task = run.id, group = run.group, finisher = finisher.UserId, helpers = #helpers })
+	-- Khoá luồng: mở task đang chờ task này (B chờ A, D chờ C)
+	for _, other in runs do
+		if other.waitFor == run.id then
+			other.waitFor = nil
+			if other.state then
+				other.state:SetAttribute("Locked", false)
+				other.state:SetAttribute("LockedBy", nil)
+			end
+			openSteps(other)
+			print(`[TaskService] {other.id} ({other.group}) mở khoá vì {run.id} ({run.group}) đã xong`)
+		end
+	end
 	TaskService.TaskDone:Fire(run.id, finisher, helpers)
 end
 
@@ -368,6 +389,9 @@ local function canUse(p: Player, node: Instance): boolean
 		return false
 	end
 	local run = ref.run
+	if run.waitFor then
+		return false
+	end
 	local step = run.steps[ref.step]
 	if step.complete or (run.def.Kind == "Chain" and run.current ~= ref.step) then
 		return false
@@ -680,6 +704,36 @@ local function buildNight()
 		end
 	end
 
+	-- Khoá luồng (TaskDefs After): task chờ task của mẫu After trong cùng đêm; đêm không bốc mẫu đó thì mở luôn
+	for _, run in runs do
+		local after = run.def.After
+		if after then
+			for _, other in runs do
+				if other ~= run and other.template == after then
+					run.waitFor = other.id
+				end
+			end
+		end
+	end
+
+	-- Bảng giao ca: việc mở ngay (A, C) xếp trước, việc nối tiếp (B, D) xếp sau, nên tờ trái là việc đầu chuỗi,
+	-- tờ "(TIẾP)" là việc làm tiếp. Mỗi nhóm giữ thứ tự bốc.
+	local ordered: { TaskRun } = {}
+	for _, run in runs do
+		if run.waitFor == nil then
+			table.insert(ordered, run)
+		end
+	end
+	for _, run in runs do
+		if run.waitFor ~= nil then
+			table.insert(ordered, run)
+		end
+	end
+	for i, run in ordered do
+		run.order = i
+	end
+	runs = ordered
+
 	tasksTotal = #runs
 	tasksMin = minFor(night, k)
 	tasksDone = 0
@@ -714,7 +768,8 @@ local function printStatus()
 			local mark = if step.complete then "x" elseif run.def.Kind == "Loose" or run.current == index then ">" else " "
 			table.insert(parts, `[{mark}] {index}.{step.def.Type} {step.done}/{step.need}`)
 		end
-		print(`  {run.id} {run.group} ({run.def.Kind}){if run.done then " XONG" else ""}: {table.concat(parts, "  ")}`)
+		local lock = if run.waitFor then ` KHOÁ (chờ {run.waitFor})` else ""
+		print(`  {run.id} {run.group} ({run.def.Kind}){if run.done then " XONG" else ""}{lock}: {table.concat(parts, "  ")}`)
 	end
 	for p, items in carrying do
 		for item, taskId in items do
@@ -762,6 +817,9 @@ local function taskCommand(p: Player, action: string?, value: string?)
 		local run = findRun(value)
 		if run == nil or run.done then
 			error(`Không có task đang làm: {value}`)
+		end
+		if run.waitFor then
+			error(`{run.id} đang khoá, chờ {run.waitFor} xong`)
 		end
 		if action == "step" then
 			forceStep(p, run)

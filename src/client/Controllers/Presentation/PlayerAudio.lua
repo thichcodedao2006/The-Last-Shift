@@ -7,6 +7,8 @@
 --   - Nhịp tim: quái (Model con trực tiếp của Workspace có Attribute Kind) càng gần càng to, xa hơn HEART_FAR thì tắt.
 --   - Bước chân: mọi nhân vật trong STEP_RANGE quanh camera. Mỗi bước phát một lần âm 3D theo vật liệu sàn
 --     (AudioDefs.Footsteps), nhịp theo MoveMode (Walk / Run / Slow); Crawl và Downed thì im.
+--   - Chìa leng keng: người đang mang chìa của task (Player.TaskCarry có "Chia:") thì cứ KEY_EVERY bước chân
+--     lại kêu AudioDefs.Carry.Key một lần, 3D tại người đó (vd mang chìa kho 30 từ tủ 42 sang kho).
 -- Phải tắt âm nhân vật mặc định của Roblox (LocalScript rỗng tên RbxCharacterSounds trong
 -- StarterPlayerScripts), không thì bước chân nghe đôi.
 local Players = game:GetService("Players")
@@ -32,6 +34,7 @@ local STEP_INTERVAL: { [string]: number } = { Walk = 0.45, Run = 0.3, Slow = 0.6
 local STEP_VOLUME: { [string]: number } = { Walk = 1, Run = 1.3, Slow = 0.45 }
 local STEP_CUT_FADE = 0.08 -- giây: bước mới cắt đuôi bước cũ của cùng người
 local START_CUT_FADE = 0.12 -- giây: thả E giữa chừng thì tắt âm bắt đầu nhanh cỡ này
+local KEY_EVERY = 3 -- bước chân: mang chìa thì cứ bấy nhiêu bước kêu leng keng một lần
 
 local PlayerAudio = {}
 
@@ -40,6 +43,8 @@ local breath: Audio.Handle? = nil
 local heart: Audio.Handle? = nil
 local stepTimers: { [Player]: number } = {}
 local lastSteps: { [Player]: Audio.Handle } = {}
+local keySteps: { [Player]: number } = {} -- đếm bước từ lần leng keng trước
+local lastKeys: { [Player]: Audio.Handle } = {}
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.RespectCanCollide = true
@@ -515,6 +520,25 @@ local function updateSteps(dt: number)
 			if handle ~= nil then
                 lastSteps[p] = handle
             end
+			-- Đang mang chìa của task: leng keng theo nhịp bước
+			local carry = p:GetAttribute("TaskCarry")
+			if typeof(carry) == "string" and string.find(carry, "Chia:", 1, true) then
+				local n = (keySteps[p] or KEY_EVERY - 1) + 1 -- bước đầu sau khi cầm chìa kêu luôn
+				if n >= KEY_EVERY then
+					n = 0
+					local previous = lastKeys[p]
+					if previous then
+						previous:Stop(0.15)
+					end
+					local key = Audio.Attach(AudioDefs.Carry.Key, root)
+					if key then
+						lastKeys[p] = key
+					end
+				end
+				keySteps[p] = n
+			else
+				keySteps[p] = nil
+			end
 		end
 	end
 end
@@ -631,4 +655,4 @@ function PlayerAudio.Start()
 	end)
 end
 
-return PlayerAudio
+return PlayerAudio

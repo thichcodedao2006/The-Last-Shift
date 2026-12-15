@@ -94,6 +94,18 @@ local Sounds: { [string]: Sound } = {
 	Mot_DatThung = { Asset = "rbxassetid://9113579530", Volume = 0.9 }, -- 2D, MG7 xếp đúng ngăn ("Box Slide Cardboard Rub 11", ProSoundEffects)
 	Mot_BamSai = { Asset = "rbxassetid://742272572", Volume = 0.5, Group = "UI" }, -- 2D, MG12 và MG7 bấm sai ("Wheel Of Fortune Wrong Answer Buzzer", SimasTube19)
 
+	-- Đêm 2 · task C Soát hồ sơ (kho 30), task D Dọn phòng TĐ9 (KTX 25). Nguồn: Creator Store, Pro Sound Effects (Claude 15/12, Nam nghe lại).
+	-- 3D gắn qua Attribute AmBatDau / AmKhiXong trên node (PlayerAudio); 2D phát trong mini game Papers (MG10), Fold (MG11).
+	Mot_ChiaLengKeng = { Asset = "rbxassetid://9113849492", Volume = 2.5, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 18 }, -- C1 lấy xong chìa kho 30 ở tủ 42 (AmKhiXong) ("Coins Or Keys Jingle 6")
+	Mot_ChiaLengKeng_Buoc = { Asset = "rbxassetid://9113849492", Volume = 1.2, PitchMin = 1.05, PitchMax = 1.2, MinDistance = 2, MaxDistance = 15 }, -- mang chìa đi: leng keng theo nhịp bước (PlayerAudio, AudioDefs.Carry.Key)
+	Mot_GomHoSo = { Asset = "rbxassetid://9116472221", Volume = 0.9, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 18 }, -- C2 gom hồ sơ trên bàn ("Map Movement 1", giấy sột soạt)
+	Mot_DongDau = { Asset = "rbxassetid://9114026047", Volume = 0.9, PitchMin = 0.96, PitchMax = 1.04 }, -- 2D, MG10 đóng dấu tờ đủ chữ ký ("Date Stamp Big Office Impact 2")
+	Mot_LatGiay = { Asset = "rbxassetid://9118094671", Volume = 0.8, PitchMin = 1.05, PitchMax = 1.15 }, -- 2D, MG10 gạt tờ thiếu chữ ký sang bên ("Record Sleeve Pulled Out 8")
+	Mot_ChuongBao = { Asset = "rbxassetid://133396060859544", Volume = 1.5, MinDistance = 10, MaxDistance = 90 }, -- C5 kéo chuông báo kho 30 xong (AmKhiXong), nghe xa (gây ồn dụ Intruder). File Nam chọn 15/12
+	Mot_CongTac = { Asset = "rbxassetid://129708861232883", Volume = 1, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 15 }, -- D1 tắt quạt xong (AmKhiXong), file Nam chọn 15/12; quạt im nhờ ImKhiXongNode. Trùng tên với âm công tắc của Tiến (TatQuat): khi gộp giữ một dòng
+	Mot_GapChan = { Asset = "rbxassetid://9113534108", Volume = 2.5, PitchMin = 0.9, PitchMax = 1.1 }, -- 2D, MG11 mỗi lần gấp đúng ("Body Pats Cloth Hits 24", tiếng vải phất)
+	Mot_CauDao_Giu = { Asset = "rbxassetid://109031963015631", Volume = 0.2, Looping = true, MinDistance = 2, MaxDistance = 12 }, -- D3 đang giữ E cài cầu dao tầng 2 (AmBatDau, lặp): cùng file Vat_DienRe nhưng nhỏ hơn; xong thì Mot_CauDao
+
 
 	-- Ưu tiên 3: bước chân (3D, một lần mỗi bước)
 	Buoc_Gach = { Asset = "rbxassetid://74248045236792", Volume = 0.5, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 3, MaxDistance = 30 },
@@ -179,6 +191,12 @@ local InteractStart: { MoKhoa: string, LayChia: string, MinigameOpen: string, By
 	},
 }
 
+-- Âm khi mang vật của task (Controllers/Presentation/PlayerAudio), 3D tại người mang.
+-- Key: Player.TaskCarry có "Chia:" (đang mang chìa của task) thì kêu theo nhịp bước chân.
+local Carry: { Key: string } = {
+	Key = "Mot_ChiaLengKeng_Buoc",
+}
+
 -- Đèn pin: theo Attribute FlashlightOn của từng người chơi; 3D tại đầu nhân vật.
 -- Bật và tắt đang dùng chung một âm; muốn tách thì thêm id mới vào Sounds rồi đổi Off.
 local Flashlight: { On: string, Off: string } = {
@@ -242,6 +260,7 @@ return DeepFreeze({
 	Doors = Doors,
 	InteractStart = InteractStart,
 	Flashlight = Flashlight,
+	Carry = Carry,
 	Hiding = Hiding,
 	Ambience = Ambience,
 	Footsteps = Footsteps,
