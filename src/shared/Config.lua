@@ -284,6 +284,30 @@ Config.Monster = {
 		{ Path = "Khu3.26_SanTapTrung.CotLoa_26.CotLoa_Khoi", Note = "cột loa sân tập trung 26" },
 		{ Path = "Khu2.12_HoiTruong.Cot.ThanCot",
 			Note = "8 cột hành lang hội trường 12 (rộng 1,7 stud): Guard Khu2 đi sát hàng cột, cạ cột kẹt rồi dịch chuyển qua từng cột" },
+		-- (Thành 16/12) Kho 27: Pathfinding vẽ đường sát kệ pallet / thùng đạn (cách mặt kệ < 0,9 stud) nên quái cạ kệ,
+		-- kẹt rồi dịch chuyển (Intruder kẹt ở (592, 107), (650, 112), (600, 103)). Chạy thử chắn các vật này: hết cạ kệ,
+		-- mọi lối trong kho vẫn đi được, tuyến Intruder_Toa27 không đổi.
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Tay_1" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Tay_2" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Tay_3" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Tay_4" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua1_1" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua1_2" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua1_3" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua1_4" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua2_1" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua2_2" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua2_3" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua2_4" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_1" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_2" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_3" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_4" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_5" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_6" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_7" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.PalletGo" }, { Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_2" },
+		{ Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_4" }, { Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_5" },
+		{ Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_6" }, { Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_7" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_1" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_2" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_3" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_4" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_5" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_6" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungGo" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungGoLon" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungPhuy" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSat" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSat_TD9" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.BanSuaChua" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSungGo_1" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSungGo_2" },
 	},
 
 	-- Mắt và tai (tạm, GDD chưa ghi số)
@@ -433,12 +457,9 @@ Config.Scare = {
 	QuietMonsterDistance = 40,    -- stud: quái thật gần hơn thì không hù (đang căng sẵn); đang bị dí cũng không
 	ShowSeconds = 1.3,            -- quái hiện bấy nhiêu giây rồi biến mất
 
-	-- Mở cửa: người vừa mở (gần cửa nhất, trong DoorOpenerRange) có DoorChanceFirst bị hù nếu đêm nay chưa bị
-	-- hù kiểu này lần nào, đã bị rồi thì DoorChance (Thành 02/12)
-	DoorScare = false,            -- (Thành 15/12) tắt hù ngẫu nhiên khi mở cửa thường; chỉ còn hù gương và cửa hé
-	DoorChanceFirst = 0.6,
-	DoorChance = 0.1,
-	DoorStandSeconds = 1.5,       -- (Thành 02/12, cần test lại) mở cửa thường: quái chỉ đứng yên bấy nhiêu giây rồi biến mất
+	-- Mở cửa thường: không còn hù (Thành 16/12, cả Đêm 1 và 2; chỉ còn cửa hé và gương). Các số Door* dưới đây
+	-- dùng cho hù cửa hé (quái lao ra) và lệnh /debug scare door (xem kiểu quái đứng sau khung cửa).
+	DoorStandSeconds = 1.5,       -- /debug scare door: quái chỉ đứng yên bấy nhiêu giây rồi biến mất
 	DoorSanityLoss = 0,           -- mở cửa thường không trừ sanity (cửa hé, gương vẫn trừ SanityLoss)
 	DoorOpenerRange = 9,
 	DoorBehind = 4,               -- stud: quái đứng phía bên kia khung cửa, cách tâm cửa bấy nhiêu
@@ -465,19 +486,21 @@ Config.Scare = {
 	MirrorLookSeconds = 0.8,
 
 	-- Cửa hé (Thành 02/12): cả server mỗi lúc chỉ 1 cửa hé, cạnh 1 người chơi bất kì (cửa bản lề đang đóng, không khoá,
-	-- cách người đó AjarMinRange–AjarRange stud, trước mặt, nhìn thấy; chỉ máy người đó thấy). Mỗi (người, cánh) gieo
-	-- AjarChanceFirst / AjarChance, gieo lại sau AjarRetrySeconds. Người đó đi xa quá AjarLeaveRange thì cửa khép lại,
+	-- cách người đó AjarMinRange–AjarRange stud, trước mặt, nhìn thấy; chỉ máy người đó thấy). Mọi cánh hé được quanh
+	-- người đó tính chung 1 lần gieo (Thành 16/12): gieo xong thì mọi cánh trong AjarRange quanh họ AjarRetrySeconds
+	-- sau mới gieo lại; trúng thì hé 1 cánh ngẫu nhiên trong cụm. Người đó đi xa quá AjarLeaveRange thì cửa khép lại,
 	-- cửa hé chuyển sang chỗ khác. Người đó mở cửa ấy ra là bị hù (quái lao vào mặt); hù xong AjarCooldownSeconds
-	-- mới có cửa hé tiếp.
-	AjarChanceFirst = 0.6,        -- người đó đêm nay chưa bị hù cửa hé lần nào
-	AjarChance = 0.15,            -- đã bị hù cửa hé rồi
+	-- mới có cửa hé tiếp. Không hé trong StartGraceSeconds đầu đêm.
+	AjarChanceBase = 0.05,        -- (Thành 16/12) tỉ lệ mỗi lần gieo lúc đầu đêm và ngay sau mỗi lần có cửa hé
+	AjarChanceStep = 0.05,        -- mỗi lần gieo trượt cộng thêm bấy nhiêu…
+	AjarChanceMax = 0.3,          -- …tối đa bấy nhiêu (5% → 10% → … → 30% sau 5 lần trượt)
 	AjarRange = 60,               -- (16 → 28 → 60, Thành 15/12) cách cửa bấy nhiêu stud là cửa có thể hé: đi bộ 12 stud/giây
 	AjarMinRange = 45,            -- (6 → 45) … và ít nhất bấy nhiêu: cửa hé khi người chơi còn đi bộ ~4–5 giây mới tới
 	                              -- (giữ ≤ StreamingMinRadius 64 để cánh cửa chắc chắn đã tải về máy người chơi)
 	AjarLeaveRange = 80,          -- (40 → 80) người giữ cửa hé đi xa hơn bấy nhiêu stud thì cửa khép lại, hé chỗ khác
 	AjarDegrees = 15,             -- (10 → 15) độ hé
 	AjarCooldownSeconds = 300,    -- giây thật: hù cửa hé xong bao lâu mới có cửa hé tiếp (5 phút)
-	AjarRetrySeconds = 60,        -- mỗi người, mỗi cánh: gieo xong bấy nhiêu giây mới gieo lại
+	AjarRetrySeconds = 60,        -- mỗi người: cụm cửa vừa gieo bấy nhiêu giây sau mới gieo lại
 
 	-- (13/12) Hù tự gieo: mỗi CheckSeconds, người nào đủ điều kiện thì gieo tỉ lệ của từng kiểu.
 	CheckSeconds = 5,
