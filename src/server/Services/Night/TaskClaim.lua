@@ -119,6 +119,9 @@ local function claim(p: Player, id: string): string?
 	if row:GetAttribute("Done") == true then
 		return "việc đã xong"
 	end
+	if row:GetAttribute("Locked") == true then
+		return "việc đang khoá, chờ việc trước xong"
+	end
 	if isBusy(p) then
 		return `đang cầm việc {activeOf(p)} chưa xong`
 	end

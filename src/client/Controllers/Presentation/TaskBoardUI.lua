@@ -57,7 +57,7 @@ local LOOK = {
 	Demo = false,
 }
 
-type Row = { id: string, title: string, place: string, order: number, done: boolean, owner: string, ownerId: number }
+type Row = { id: string, title: string, place: string, order: number, done: boolean, owner: string, ownerId: number, locked: boolean, lockedBy: string }
 
 local player = Players.LocalPlayer
 local gui: ScreenGui
@@ -105,6 +105,8 @@ local function demoList(): { Row }
 			done = false,
 			owner = if i == 2 then "Hùng" else "",
 			ownerId = if i == 2 then -1 else 0,
+			locked = false,
+			lockedBy = "",
 		})
 	end
 	return list
@@ -126,6 +128,8 @@ local function readRows(): { Row }
 				done = child:GetAttribute("Done") == true,
 				owner = text(child:GetAttribute("Owner")),
 				ownerId = if typeof(ownerId) == "number" then ownerId else 0,
+				locked = child:GetAttribute("Locked") == true,
+				lockedBy = text(child:GetAttribute("LockedBy")),
 			})
 		end
 		table.sort(rows, function(a, b)
@@ -253,8 +257,8 @@ local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: 
 		local y = s.Top + (k - 1) * s.Row
 		local mine = r.ownerId == player.UserId and r.ownerId ~= 0
 		local taken = r.owner ~= "" and not mine and not r.done
-		local free = r.owner == "" and not r.done
-		local fade = if r.done or taken then LOOK.TakenTransparency else 0
+		local free = r.owner == "" and not r.done and not r.locked
+		local fade = if r.done or taken or r.locked then LOOK.TakenTransparency else 0
 
 		local button = Instance.new("TextButton")
 		button.Name = "Row" .. (offset + k)
@@ -327,7 +331,27 @@ local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: 
 
 		-- cột trạng thái bên phải
 		local right = s.W - 26
-		if free then
+		if r.locked and r.owner == "" and not r.done then
+			newLabel(sheet, {
+				Text = "LOCKED",
+				FontFace = LOOK.TitleFont,
+				TextSize = 15,
+				TextTransparency = 0.35,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.fromOffset(right - 110, y + 8),
+				Size = UDim2.fromOffset(110, 20),
+				ZIndex = 3,
+			})
+			newLabel(sheet, {
+				Text = if r.lockedBy ~= "" then "after " .. r.lockedBy else "",
+				TextSize = 14,
+				TextTransparency = 0.45,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.fromOffset(right - 150, y + 30),
+				Size = UDim2.fromOffset(150, 18),
+				ZIndex = 3,
+			})
+		elseif free then
 			newLabel(sheet, {
 				Text = "CÒN TRỐNG",
 				FontFace = LOOK.TitleFont,
@@ -391,7 +415,7 @@ local function render()
 	else
 		local anyFree = false
 		for _, r in rows do
-			anyFree = anyFree or (r.owner == "" and not r.done)
+			anyFree = anyFree or (r.owner == "" and not r.done and not r.locked)
 		end
 		message = if anyFree then "Chọn một việc còn trống." else "Đã hết việc trống."
 	end
