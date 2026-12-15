@@ -683,7 +683,10 @@ local function buildNight()
 		end
 	end
 
-	local choice = TaskPicker.Choose(night, Config.Dev.TaskSeed or (os.time() + math.random(0, 9999)), nodes)
+	-- Tổng số task theo số người đã chốt lúc bắt đầu đêm (GDD 3.2); đêm không có bảng thì đủ quota
+	local countByNight = Config.Task.CountByNight[night]
+	local count = if countByNight then countByNight[math.min(k, #countByNight)] else nil
+	local choice = TaskPicker.Choose(night, Config.Dev.TaskSeed or (os.time() + math.random(0, 9999)), nodes, count)
 	seed = choice.seed
 	local picks = choice.picks
 	routeInfo = if choice.route and choice.base
