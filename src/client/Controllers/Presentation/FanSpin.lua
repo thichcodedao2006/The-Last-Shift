@@ -7,6 +7,13 @@
 --   - Quạt có Attribute QuayTat = true thì luôn đứng yên (quạt hỏng, quạt trang trí).
 --   - Chỉ quạt trong RANGE stud quanh camera được cập nhật mỗi frame, tối đa MAX_ACTIVE quạt gần nhất,
 --     quạt xa giữ nguyên góc đang có.
+-- Trục quay (Thành 16/12): quạt là một khối Union gộp cả chân gắn trần, cần, thân và cánh, tâm khối không trùng trục
+-- quạt (quạt 3 cánh lệch tâm), nên trước đây quay quanh tâm khối làm chân gắn và cần đảo vòng tròn. Giờ lấy trục:
+--   - Part tên Motor trong quạt (quạt giảng đường MauV2…): trục đi qua Part đó;
+--   - Union có trong AXIS_UNIONS (quạt 3 cánh căng tin 33, nhà công vụ 31, TTGDQPAN 32): trục lệch theo bảng;
+--   - còn lại (QuatTranDon): tâm quạt như cũ (trục đã trùng tâm).
+--   Quay quanh đúng trục thì chân gắn, cần và thân (tròn) đứng yên trong mắt, chỉ thấy cánh và đầu quạt quay.
+--   Part chân gắn riêng (STATIC_PARTS, vd JHookPart) không quay.
 -- Streaming (map bật StreamingEnabled): Model quạt và từng Part của nó stream vào lúc khác nhau, nên Part nào
 -- vào sau thì gắn thêm vào quạt; Part stream ra thì bỏ.
 local CollectionService = game:GetService("CollectionService")
@@ -16,6 +23,12 @@ local FAN_NAMES: { [string]: boolean } = {
 	QuatTranDon = true,
 	QuatTran = true,
 }
+-- Union quạt → trục quay, tính theo khung của chính Union (đo trên quạt căng tin 33 bằng ảnh chụp từ dưới lên)
+local AXIS_UNIONS: { { name: string, size: Vector3, offset: Vector3 } } = {
+	{ name = "QuatTran_Khoi", size = Vector3.new(3.736, 1.687, 4.301), offset = Vector3.new(0.5, 0, 0) },
+}
+local AXIS_PARTS: { [string]: boolean } = { Motor = true }
+local STATIC_PARTS: { [string]: boolean } = { JHookPart = true, JHookAttachment = true }
 local SPEED = 7 -- rad/giây khi quay đều (khoảng 1,1 vòng/giây)
 local SPIN_UP = 3 -- rad/giây² lúc bật lại
 local SPIN_DOWN = 2.5 -- rad/giây² lúc tắt: quạt thật quay thêm vài giây mới đứng
@@ -28,6 +41,7 @@ type Fan = {
 	model: Model,
 	center: Vector3,
 	parts: { [BasePart]: CFrame }, -- Part → CFrame gốc (góc 0), tính theo khung đặt ở tâm quạt
+	axisFound: boolean, -- đã lấy được trục thật (Motor / Union trong bảng)
 	angle: number,
 	speed: number,
 }
@@ -37,11 +51,45 @@ local FanSpin = {}
 local fans: { [Model]: Fan } = {}
 local near: { Fan } = {}
 
+-- Trục quay quạt suy từ Part này (nil: Part không cho biết trục)
+local function axisFrom(part: BasePart): Vector3?
+	if AXIS_PARTS[part.Name] then
+		return part.Position
+	end
+	if part:IsA("UnionOperation") then
+		for _, item in AXIS_UNIONS do
+			if part.Name == item.name and (part.Size - item.size).Magnitude < 0.01 then
+				return part.CFrame:PointToWorldSpace(item.offset)
+			end
+		end
+	end
+	return nil
+end
+
+-- Dời tâm quay, giữ nguyên tư thế góc 0 của các Part đã có
+local function recenter(fan: Fan, point: Vector3)
+	local center = Vector3.new(point.X, fan.center.Y, point.Z)
+	local old = CFrame.new(fan.center)
+	local new = CFrame.new(center)
+	for part, base in fan.parts do
+		fan.parts[part] = new:ToObjectSpace(old * base)
+	end
+	fan.center = center
+end
+
 -- Part mới của quạt: còn ở góc 0 như trong Studio, nên lấy CFrame hiện tại làm gốc
 local function addPart(fan: Fan, part: BasePart)
-	if fan.parts[part] == nil then
-		fan.parts[part] = CFrame.new(fan.center):ToObjectSpace(part.CFrame)
+	if STATIC_PARTS[part.Name] or fan.parts[part] ~= nil then
+		return
 	end
+	if not fan.axisFound then
+		local axis = axisFrom(part)
+		if axis then
+			fan.axisFound = true
+			recenter(fan, axis)
+		end
+	end
+	fan.parts[part] = CFrame.new(fan.center):ToObjectSpace(part.CFrame)
 end
 
 local function addFan(instance: Instance)
@@ -55,6 +103,7 @@ local function addFan(instance: Instance)
 		model = instance,
 		center = instance:GetPivot().Position, -- WorldPivot có sẵn dù Part chưa stream vào
 		parts = {},
+		axisFound = false,
 		angle = 0,
 		speed = 0,
 	}
