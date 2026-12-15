@@ -134,7 +134,7 @@ type IntruderVisual = {
 	radius: number,
 }
 type TaskVisual = { root: Frame, gradient: UIGradient, pin: GuiObject, top: Vector2, id: string }
-type StationVisual = { wave: Frame, stroke: UIStroke }
+type StationVisual = { wave: Frame, stroke: UIStroke, icon: GuiObject, id: string }
 
 local safeVisuals: { SafeVisual } = {}
 local intruders: { [string]: IntruderVisual } = {}
@@ -304,7 +304,7 @@ local function buildStations()
 		end
 		icon.AnchorPoint = Vector2.new(0.5, 0.5)
 		icon.Position = UDim2.fromOffset(p.X, p.Y)
-		table.insert(stations, { wave = w, stroke = st })
+		table.insert(stations, { wave = w, stroke = st, icon = icon, id = s.id })
 	end
 end
 
@@ -640,7 +640,12 @@ local function render(now: number)
 		local look = LOOK.Station
 		local k = wave01(now, look.WaveSeconds)
 		local d = (look.Icon / 2 + k * look.Wave) * 2
+		-- Chỉ hiện trạm phải sửa trong đêm này (NightState.PowerStation); chưa có thì hiện hết
+		local current = nightState and nightState:GetAttribute("PowerStation")
 		for _, s in stations do
+			local shown = current == nil or s.id == current
+			s.wave.Visible = shown
+			s.icon.Visible = shown
 			s.wave.Size = UDim2.fromOffset(d, d)
 			s.stroke.Transparency = k
 		end

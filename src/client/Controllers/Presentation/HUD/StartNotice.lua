@@ -4,6 +4,8 @@
 --   Phase = "Waiting": "Đang đợi người chơi khác... (1/4)" + "Bắt đầu sau 27 giây" (hết chờ thì bắt đầu với số người đang có)
 --                      đủ người: "Đủ người, bắt đầu sau 5 giây"
 --   StartAt (NightDirector chờ StartDelaySeconds trước khi đồng hồ chạy): "Bắt đầu sau 3"
+--   Sự kiện cúp điện (EventDirector): PowerWarnAt → "Loa: sắp cúp điện! (5)"; PowerFixBy → "Mất điện! Sửa ở trạm điện 06 · còn 3:42";
+--                      PowerFixedAt / PowerDeadAt → báo vài giây "Đã có điện lại" / "Không kịp sửa: mất điện tới sáng".
 --   Còn lại thì ẩn.
 -- Đọc ReplicatedStorage.NightState: Phase, WaitPlayers, WaitExpected, WaitEndsAt, StartAt (giờ server, do NightDirector ghi).
 -- Chữ cỡ một nửa đồng hồ, cùng font Special Elite, trắng viền đen.
@@ -61,6 +63,31 @@ local function secondsUntil(at: any): number?
 	return math.max(0, math.ceil(at - workspace:GetServerTimeNow()))
 end
 
+-- Sự kiện cúp điện
+local POWER_NOTICE_SECONDS = 5 -- "Đã có điện lại" / "mất điện tới sáng" hiện bấy nhiêu giây
+
+local function powerText(state: Instance): string?
+	local warnLeft = secondsUntil(state:GetAttribute("PowerWarnAt"))
+	if warnLeft then
+		return `Loa: sắp cúp điện! ({warnLeft})`
+	end
+	local fixLeft = secondsUntil(state:GetAttribute("PowerFixBy"))
+	if fixLeft and state:GetAttribute("PowerOut") == true then
+		local station = state:GetAttribute("PowerStation")
+		return `Mất điện! Sửa ở trạm điện {station or "?"} · còn {fixLeft // 60}:{string.format("%02d", fixLeft % 60)}`
+	end
+	local now = workspace:GetServerTimeNow()
+	local deadAt = state:GetAttribute("PowerDeadAt")
+	if type(deadAt) == "number" and now - deadAt < POWER_NOTICE_SECONDS then
+		return "Không kịp sửa: mất điện tới sáng"
+	end
+	local fixedAt = state:GetAttribute("PowerFixedAt")
+	if type(fixedAt) == "number" and now - fixedAt < POWER_NOTICE_SECONDS then
+		return "Đã có điện lại"
+	end
+	return nil
+end
+
 local function textNow(state: Instance): string?
 	local phase = state:GetAttribute("Phase")
 	if phase == "Waiting" then
@@ -83,7 +110,7 @@ local function textNow(state: Instance): string?
 	if left then
 		return `Bắt đầu sau {left}`
 	end
-	return nil
+	return powerText(state)
 end
 
 function StartNotice.Build(ctx: Util.Context)

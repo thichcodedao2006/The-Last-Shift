@@ -186,10 +186,13 @@ local Templates: { [string]: Template } = {
 	DonPhong = { Title = "Platoon 9 room", Main = true, Steps = { 4, 3, 1, 1 }, Buildings = { "25" } }, -- Đêm 2 · D
 }
 
--- Mẫu được phép bốc theo đêm (Đêm 2–3 chưa thiết kế bước)
+-- Mẫu được phép bốc theo đêm (Đêm 3 chưa thiết kế bước).
+-- Đêm 2 dùng lại KhoaVoi (KTX B2 17, nhóm KhoaVoi_17)
 local NightTemplates: { [number]: { string } } = {
 	[1] = { "ThuChiaXe", "KhoaVoi", "DonLop", "TatDenPha", "DongKhoi", "CatHoSo", "TatLoa" },
-	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong" },
+
+	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong", "KhoaVoi" },
+
 	[3] = {},
 }
 

@@ -295,6 +295,17 @@ function NightClock.Release(reason: string)
 	holds[reason] = nil
 end
 
+-- Thêm một mốc sự kiện cho đêm đang chạy (EventDirector: giờ cúp điện). Đồng hồ dừng đúng mốc và về tốc độ
+-- thường trước mốc như mốc trong Config. Mốc đã qua thì bỏ qua. NightClock.Reset xoá mốc thêm vào.
+function NightClock.AddMark(min: number)
+	if min <= now or table.find(marks, min) then
+		return
+	end
+	table.insert(marks, min)
+	table.sort(marks)
+	firedMarks[min] = nil
+end
+
 
 -- Bắt đầu đêm mới: về 0h, nạp mốc sự kiện của đêm `night`. Chỉ NightDirector gọi, lúc đồng hồ đang Hold
 function NightClock.Reset(night: number)

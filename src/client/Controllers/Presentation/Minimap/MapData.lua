@@ -53,10 +53,8 @@ MapData.SafeZones = {
 
 -- Trạm điện (EventStation PowerFix): chỉ hiện trên sơ đồ khi mất điện
 MapData.PowerStations = {
-	{ id = "24", x = 674.6, z = -31.3 },
-	{ id = "24", x = 665, z = -31 },
-	{ id = "24", x = 674.6, z = -31.3 },
-	{ id = "24", x = 665, z = -31 },
+	{ id = "06", x = -683, z = 33.5 }, -- Đêm 1: cầu dao + hộp cầu chì trong nhà hoang 06
+	{ id = "24", x = 669, z = -31 }, -- Đêm 2: phòng điều khiển trạm điện 24
 } :: { { id: string, x: number, z: number } }
 
 return table.freeze(MapData)
