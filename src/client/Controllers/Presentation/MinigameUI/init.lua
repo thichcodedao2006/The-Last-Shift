@@ -12,6 +12,8 @@
 --   Lockpick · Bẻ khoá MG8 (mở cửa bị khoá sẵn); bản chơi thử: lệnh chat /bekhoa
 --   Tune   · Dò sóng MG9 (radio trực ban, Đêm 2); bản chơi thử: lệnh chat /tune
 --   Count  · Đếm thùng MG12 (kiểm kê kho 27, Đêm 2); bản chơi thử: lệnh chat /count
+--   Papers · Soát giấy tờ MG10 (soát hồ sơ kho 30, Đêm 2); bản chơi thử: lệnh chat /papers
+--   Fold   · Gấp chăn MG11 (dọn phòng TĐ9 KTX 25, Đêm 2); bản chơi thử: lệnh chat /fold
 -- Mỗi mini game có LOOK riêng ở đầu file và các hàm Build(ctx), Start(ctx)?, Render(dt, now), giống các phần của HUD.
 -- Rojo dựng thư mục có init.lua thành một ModuleScript tên MinigameUI; các file khác là con của nó nên Main
 -- chỉ nạp MinigameUI làm controller. Hàm và kiểu chung lấy từ HUD/Util qua MinigameUI/Util.
@@ -37,6 +39,8 @@ local GAMES: { Game } = {
 	require(script.Lockpick) :: any,
 	require(script.Tune) :: any,
 	require(script.Count) :: any,
+	require(script.Papers) :: any,
+	require(script.Fold) :: any,
 }
 
 local DISPLAY_ORDER = 5 -- nằm trên HUD (HUD để mặc định 0)

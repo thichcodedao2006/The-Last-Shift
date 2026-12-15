@@ -34,6 +34,8 @@ export type TaskTemplate = {
 	Name: string,              -- tên task, HUD ghép thêm toà: "Khoá vòi · Toà 37"
 	Kind: "Chain" | "Loose",   -- Chuỗi: mở từng bước · Riêng lẻ: mở mọi bước cùng lúc
 	Side: boolean?,            -- task phụ (ngoài trời); quota chia chính/phụ
+	After: string?,            -- khoá luồng: mẫu phải xong trước trong cùng đêm (Đêm 2: B chờ A, D chờ C).
+	                           -- Đêm không bốc mẫu đó thì task này mở từ đầu
 	Steps: { Step },           -- chỉ số = Step trên node
 }
 
@@ -128,11 +130,39 @@ local Tasks: { [string]: TaskTemplate } = {
 	KiemKe = {
 		Name = "Kiểm kê kho",
 		Kind = "Chain",
+		After = "DoRadio",
 		Steps = {
 			{ Type = "Hold", Text = "Mở cửa kho", Rhythm = 20, OpensDoor = true },
 			{ Type = "Hold", Text = "Đếm thùng gian A", Minigame = "MG12" },
 			{ Type = "Hold", Text = "Đếm thùng gian B", Minigame = "MG12" },
 			{ Type = "Hold", Text = "Xếp thùng TĐ9 lên kệ", Minigame = "MG7" },
+		},
+	},
+	-- Đêm 2 · C ★ Soát hồ sơ quân trang, kho 30 (Task Workflow Đêm 2). Chuỗi có chìa: chìa treo ở tủ chìa trạm gác 42
+	-- (node bước chung Nhom = "*"), KeyId đặt trên node của nhóm SoatHoSo_30. Bước 5 kéo chuông: ồn 40 stud, dụ
+	-- Người giữ phòng (Intruder) khỏi phòng TĐ9 KTX 25 (IntruderAI, Part tag IntruderGuardPost).
+	SoatHoSo = {
+		Name = "Records check",
+		Kind = "Chain",
+		Steps = {
+			{ Type = "Pickup", Text = "Take the storehouse 30 key", TakesKey = true, Hold = 0.5 },
+			{ Type = "Pickup", Text = "Collect the records", Item = "HoSo", NeedsKey = true, Hold = 0.5 },
+			{ Type = "Deliver", Text = "Shelve the records", Item = "HoSo", NoSprint = true, Minigame = "MG7" },
+			{ Type = "Hold", Text = "Check the issue log", Minigame = "MG10" },
+			{ Type = "Hold", Text = "Pull the alarm bell", Hold = 2, Noise = 40 },
+		},
+	},
+	-- Đêm 2 · D ★ Dọn phòng TĐ9, KTX 25 tầng 2, mở khi C xong. Người giữ phòng ở trong phòng 203 cho tới khi bị
+	-- chuông kho 30 dụ đi. Bước 4: cửa phòng 203 (node MoDauDem) mở sẵn và khoá đầu đêm, xong thì đóng và khoá.
+	DonPhong = {
+		Name = "Platoon 9 room",
+		Kind = "Chain",
+		After = "SoatHoSo",
+		Steps = {
+			{ Type = "Repeat", Text = "Turn off the fans", Hold = 0.6 },
+			{ Type = "Repeat", Text = "Fold the blankets", Minigame = "MG11" },
+			{ Type = "Hold", Text = "Reset the floor 2 breaker", Rhythm = 20 },
+			{ Type = "Hold", Text = "Close the Platoon 9 room", Hold = 1 },
 		},
 	},
 }
@@ -152,12 +182,17 @@ local Templates: { [string]: Template } = {
 	TatLoa = { Title = "Tắt loa", Main = true, Steps = { 1, 1, 1, 1, 1 }, Buildings = { "12" } },
 	DoRadio = { Title = "Dò radio", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "21" } }, -- Đêm 2 · A
 	KiemKe = { Title = "Kiểm kê kho", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "27" } }, -- Đêm 2 · B
+	SoatHoSo = { Title = "Records check", Main = true, Steps = { 1, 2, 1, 1, 1 }, Buildings = { "30" } }, -- Đêm 2 · C
+	DonPhong = { Title = "Platoon 9 room", Main = true, Steps = { 4, 3, 1, 1 }, Buildings = { "25" } }, -- Đêm 2 · D
 }
 
--- Mẫu được phép bốc theo đêm (Đêm 2–3 chưa thiết kế bước)
+-- Mẫu được phép bốc theo đêm (Đêm 3 chưa thiết kế bước).
+-- Đêm 2 dùng lại KhoaVoi (KTX B2 17, nhóm KhoaVoi_17)
 local NightTemplates: { [number]: { string } } = {
 	[1] = { "ThuChiaXe", "KhoaVoi", "DonLop", "TatDenPha", "DongKhoi", "CatHoSo", "TatLoa" },
-	[2] = { "DoRadio", "KiemKe" },
+
+	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong", "KhoaVoi" },
+
 	[3] = {},
 }
 

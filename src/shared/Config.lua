@@ -25,6 +25,14 @@ Config.Task = {
 		[2] = { 4, 5, 5, 5 },
 		[3] = { 4, 5, 5, 5 },
 	},
+	-- Tổng số task bốc theo đêm rồi theo số người 1–4 (GDD v1.0 mục 3.2), chốt lúc bắt đầu đêm.
+	-- Bốc đủ QuotaByNight trước rồi bỏ ngẫu nhiên task không cố định (RulesByNight.Fixed) cho tới con số này.
+	-- Đêm không có ở đây thì giữ đủ quota
+	CountByNight = {
+		[1] = { 4, 5, 6, 7 },
+		[2] = { 4, 6, 7, 8 },
+		[3] = { 4, 6, 7, 8 },
+	} :: { [number]: { number } },
 	-- Số task bốc mỗi đêm theo khu 1–3: { chính, phụ }. Đêm 1 bỏ Khu 3, thêm 1 chính ở Khu 2 (Nhóm task Đêm 1, 09/11); Đêm 2–3 là đề xuất (8 task)
 	QuotaByNight = {
 		[1] = { { 3, 1 }, { 2, 1 }, { 0, 0 } },
@@ -51,12 +59,12 @@ Config.Task = {
 			},
 		},
 		[2] = {
-			Fixed = { "DoRadio_21", "KiemKe_27" },
+			Fixed = { "DoRadio_21", "KiemKe_27", "KhoaVoi_17", "SoatHoSo_30", "DonPhong_25" },
 			Zones = { 2, 3 },
 			AllowRepeat = false,
 			-- Chỉ bốc trong danh sách này: node Đêm 1 đang ghi Dem = "1,2,3" nên thiếu dòng này sẽ lẫn task Đêm 1.
-			-- Thêm SoatHoSo_30, DonPhong_25 và task thường khi có node
-			Groups = { "DoRadio_21", "KiemKe_27" },
+			-- Gộp task từ cả hai nhánh: KhoaVoi_17, SoatHoSo_30 và DonPhong_25.
+			Groups = { "DoRadio_21", "KiemKe_27", "KhoaVoi_17", "SoatHoSo_30", "DonPhong_25" },
 		},
 	} :: { [number]: { Fixed: { string }?, Zones: { number }?, AllowRepeat: boolean?, Groups: { string }? } },
 	TasksPerBuilding = { ["01"] = 2, ["12"] = 2 } :: { [string]: number }, -- toà khác tối đa 1 task mỗi đêm
@@ -76,14 +84,15 @@ Config.Task = {
 	-- MinSeconds lấy cận dưới thời gian chơi của từng loại. Loại không có ở đây thì giữ E như thường
 	Minigame = {
 		Enabled = true,
-		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5, MG9 = 2, MG12 = 3 } :: { [string]: number },
+		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5, MG9 = 2, MG10 = 4, MG11 = 3, MG12 = 3, MGCN = 6 } :: { [string]: number },
 		MaxSeconds = 45,     -- chơi quá bấy nhiêu giây mà chưa báo kết quả thì huỷ, để không ai giữ node mãi
+		-- MGCN: Canh nhịp chơi thật (MinigameUI/Rhythm), node đặt Kieu = "MGCN". Nhanh nhất NenGiay / hệ số cao nhất
+		-- (20 / 2,5 = 8 giây), lấy cận dưới 6. Node Kieu = "CanhNhip" vẫn là giữ E như cũ.
 		MonsterRadius = 25,  -- quái vào trong bấy nhiêu stud thì mini game tự đóng; bước đã xong vẫn giữ
 	},
 		-- Màu thẻ chìa xe (MG4) theo thứ tự chìa; tủ chìa 41 tô chìa đã treo cùng màu (KeyRackService)
 	KeyColors = {
 		Color3.fromRGB(214, 72, 60), Color3.fromRGB(64, 128, 214), Color3.fromRGB(232, 190, 60),
-		Color3.fromRGB(80, 170, 100), Color3.fromRGB(200, 110, 190),
 	} :: { Color3 },
 	MinigameMaxParts = 10, -- số phần tối đa một mini game được báo (Progress)
 	DefaultHoldSeconds = 1,         -- node không ghi HoldGiay, NenGiay
@@ -219,6 +228,7 @@ Config.Monster = {
 	PatrolSpeed = 16,
 	ChaseSpeed = 25,              -- 23 → 25 (Thành 01/12)
 	ChaseRampSeconds = 4,         -- tăng tốc ChaseStartSpeed → 25 trong 4 giây
+	AlertSeconds = 0.8,           -- vừa phát hiện người chơi: đứng im bấy nhiêu giây (phát âm Alert) rồi mới tăng tốc từ 0 đuổi; 0 = dí ngay
 	StartAcceleration = 16, 	  -- đứng yên thì tăng từ 0 -> 16 trong 1s
 	LoseTrackSeconds = 8,
 	CooldownSeconds = 30,         -- yên 30 giây sau mỗi lần bắt hoặc mất dấu
@@ -416,8 +426,10 @@ Config.Scare = {
 	Model = "Ghost",              -- tên model trong ReplicatedStorage/ScareModels
 	SanityLoss = 5,               -- mỗi lần bị hù
 	StartGraceSeconds = 60,       -- vào đêm bấy nhiêu giây mới bắt đầu hù (0 → 60 theo GDD ch.6 P0, Thành 15/12: phút đầu là pha Nghỉ)
-	CooldownSeconds = 90,         -- mỗi người: hai lần hù cách nhau ít nhất bấy nhiêu giây
-	MaxPerNight = 4,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần
+	CooldownSeconds = 240,        -- mỗi người: hai lần hù thấy ma cách nhau ít nhất bấy nhiêu giây (90 → 240, 13/12: mỗi đêm 2–3 lần)
+	MaxPerNight = 3,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần hù thấy ma (4 → 3, 13/12); gương gài vẫn bỏ qua giới hạn
+	QuietAfterChaseSeconds = 45,  -- (13/12, GDD mục 8) hết bị dí bấy nhiêu giây mới được hù (mọi kiểu)
+	MinGapSeconds = 30,           -- (13/12) hai lần hù bất kì (tiếng động lừa hay thấy ma) cách nhau ít nhất bấy nhiêu giây
 	QuietMonsterDistance = 40,    -- stud: quái thật gần hơn thì không hù (đang căng sẵn); đang bị dí cũng không
 	ShowSeconds = 1.3,            -- quái hiện bấy nhiêu giây rồi biến mất
 
@@ -466,11 +478,75 @@ Config.Scare = {
 	AjarDegrees = 15,             -- (10 → 15) độ hé
 	AjarCooldownSeconds = 300,    -- giây thật: hù cửa hé xong bao lâu mới có cửa hé tiếp (5 phút)
 	AjarRetrySeconds = 60,        -- mỗi người, mỗi cánh: gieo xong bấy nhiêu giây mới gieo lại
+
+	-- (13/12) Hù tự gieo: mỗi CheckSeconds, người nào đủ điều kiện thì gieo tỉ lệ của từng kiểu.
+	CheckSeconds = 5,
+	AloneRange = 20,              -- stud: thở sau gáy chỉ khi không có đồng đội nào trong bấy nhiêu stud
+	-- Tiếng động lừa (không có ma, không trừ sanity): sột soạt bụi cây, bước chân đi theo, thở sau gáy kiểu "None".
+	-- Giới hạn riêng, không tính vào MaxPerNight.
+	LightMaxPerNight = 3,
+	LightCooldownSeconds = 120,
+	-- Sột soạt ngoài trời: người chơi đang đi trên RustleMaterials hoặc có bụi cây (tag BuiCay) trong RustleMaxRange.
+	-- Âm phát ở bụi cây sau lưng hoặc bên cạnh (không có bụi tag thì ở một điểm trên cỏ phía sau).
+	RustleChance = 0.12,
+	RustleMaterials = { "Grass", "LeafyGrass" },
+	RustleMinRange = 8,
+	RustleMaxRange = 15,
+	RustleSnapChance = 0.5,       -- còn lại là kiểu sột soạt lướt qua
+	RustleSnapPause = 1.2,        -- kiểu gãy cành: gãy cành, im bấy nhiêu giây rồi nghe chạy xa dần
+	RustleRunAway = 14,           -- stud: tiếng chạy đi xa bấy nhiêu
+	RustleRunSeconds = 2.5,
+	-- Bước chân đi theo (trong toà): lặp lại bước của người chơi, trễ FollowLag; người chơi dừng thì bước thêm một bước
+	-- sau FollowStopLag rồi im. Người chơi quay nhìn về phía tiếng bước thì tắt ngay.
+	FollowChance = 0.08,
+	FollowMinSpeed = 4,           -- stud/giây: chỉ gieo khi người chơi đang đi
+	FollowSeconds = 8,            -- đi theo ít nhất bấy nhiêu giây, hết thì chờ người chơi dừng lại
+	FollowMaxSeconds = 15,
+	FollowDistance = 6,           -- stud sau lưng
+	FollowStride = 5,             -- stud: người chơi đi được bấy nhiêu thì có một bước giả
+	FollowLag = 0.22,
+	FollowStopLag = 0.6,
+	-- Thở sau gáy (trong toà, một mình, không đang giữ E / mini game): tiếng thở sau đầu to dần. Quay lại trong
+	-- BreathWindowSeconds (lệch quá BreathTurnAngle độ so với lúc đầu) thì theo kiểu đã gieo:
+	--   Behind: ma ngay sau lưng. Front: sau lưng trống, mọi âm nền tắt; quay lên trước (lệch dưới BreathBackAngle)
+	--   thì ma hiện trước mặt. None: không có gì (tính là tiếng động lừa, không trừ sanity).
+	-- Không quay lại: tiếng thở tắt dần kèm tiếng thì thầm.
+	BreathChance = 0.1,
+	BreathBehindChance = 0.4,
+	BreathFrontChance = 0.4,      -- còn lại là None
+	BreathSanityLoss = 3,
+	BreathWindowSeconds = 5,
+	BreathRampSeconds = 2.5,      -- tiếng thở to dần trong bấy nhiêu giây
+	BreathTurnAngle = 110,
+	BreathBackAngle = 60,
+	BreathFrontWaitSeconds = 6,   -- kiểu Front: chờ người chơi quay lên trước tối đa bấy nhiêu giây
+	BreathSilenceSeconds = 1,     -- kiểu None: âm nền tắt bấy nhiêu giây
+	BreathClearance = 4,          -- stud: sau lưng (và trước mặt với kiểu Front) phải trống bấy nhiêu, không thì không gieo
+	BreathBehindDistance = 2.5,
+	BreathFrontDistance = 3,
+	BreathShowSeconds = 0.7,      -- ma hiện bấy nhiêu giây rồi tan
 }
 
 Config.Lighting = {
 	FlickerStepSeconds = 0.08,    -- nhịp đổi sáng/tắt khi đèn chập chờn
 	FlickerOnChance = 0.6,        -- xác suất đèn sáng ở mỗi nhịp chập chờn
+}
+
+-- Sự kiện cúp điện (Services/Night/EventDirector). Mỗi đêm cúp đúng một lần, chỉ ở các khu đêm đó đi được.
+-- Sửa ở trạm của đêm (Model tag EventStation, Event = PowerFix, Attribute Building): 1 người giữ cầu dao
+-- (Role Breaker), 1 người thay cầu chì (Role Fuse). Chơi một mình thì tự kéo cầu dao rồi thay cầu chì.
+Config.PowerOut = {
+	-- Khung giờ có thể cúp (phút game, 60 = 1h): bốc ngẫu nhiên một khung rồi một phút trong khung
+	Windows = { { 60, 135 }, { 225, 240 } } :: { { number } },
+	WarnSeconds = 5,              -- loa báo trước bấy nhiêu giây thật rồi mới cúp
+	FixDeadlineSeconds = 240,     -- quá 4 phút thật chưa sửa xong thì các khu đó tối tới sáng
+	BreakerHoldSeconds = 2,       -- giữ E bấy nhiêu giây để kéo cầu dao xuống
+	BreakerLatchSeconds = 15,     -- cầu dao tự bật lại sau bấy nhiêu giây (chơi một mình thì giữ tới khi sửa xong)
+	FuseSeconds = 40,             -- tổng thời gian giữ E thay cầu chì; thả tay vẫn giữ tiến độ
+	ByNight = {
+		[1] = { Zones = { 1, 2 }, Station = "06" },
+		[2] = { Zones = { 2, 3 }, Station = "24" },
+	} :: { [number]: { Zones: { number }, Station: string } },
 }
 
 -- Luồng một đêm (NightDirector, C1)
@@ -481,6 +557,11 @@ Config.Night = {
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua
 	MonsterByNight = { [1] = "Guard", [2] = "Guard", [3] = "Guard" } :: { [number]: string },
+	-- Theo đêm (Attribute Dem trên vật, dạng "1" hoặc "1,2"; không có Attribute thì dùng mọi đêm, chuỗi rỗng thì tắt):
+	--   SpawnLocation: đêm nào chỉ bật chỗ spawn có Dem chứa đêm đó (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33)
+	--   Part tag TaskBoard: bảng giao task chỉ mở ở đêm có trong Dem (41 cho Đêm 1, 33 cho Đêm 2)
+	--   Part tag ChanKhu: tường chặn khu, chỉ chặn (CanCollide) ở đêm có trong Dem, đêm khác cho đi qua
+	ChanKhuTag = "ChanKhu",
 }
 
 

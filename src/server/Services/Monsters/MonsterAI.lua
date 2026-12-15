@@ -8,7 +8,9 @@
 --     Tai: nghe NoiseService.Heard trong bán kính tiếng ồn, đang đứng yên thì quay về phía tiếng (D1.3).
 -- 		Quái di chuyển theo PatrolZone, khi nghe Emit tiếng ồn thì lại vị trí đó, nhìn quanh rồi quay lại điểm tuyến
 --   - Dí (D1.7): tăng tốc PatrolSpeed → ChaseSpeed trong ChaseRampSeconds; ghi ChasedBy (mã quái) lên người
---     bị dí, chập đèn pin người đó lúc bắt đầu dí; mất dấu sau LoseTrackSeconds.
+--     bị dí. Vừa phát hiện (đang tuần/nghi ngờ) thì sững AlertSeconds: đứng im quay mặt về người đó, không bắt,
+--     rồi mới tăng tốc từ 0 (Hunt/lunge, Alarm/Siren, đổi người đang dí thì không sững).
+--     Chập đèn pin người bị dí lúc bắt đầu dí; mất dấu sau LoseTrackSeconds.
 --   - Yên CooldownSeconds sau mỗi lần bắt hoặc mất dấu: bỏ qua mắt và tai (D1.5).
 --   - Chỗ trốn (D1.6): tủ đã đóng thì không thấy; thấy người chui vào gầm giường/buồng vệ sinh thì tới lục
 --     SearchSeconds rồi bỏ đi. Chỗ trốn chưa khuất (cửa còn hở) thì thấy như thường.
@@ -147,6 +149,7 @@ type Monster = {
 	chaseStartedAt: number, -- os.clock() lúc bắt đầu dí, để tăng tốc dần
 	speed: number, -- WalkSpeed đang đặt, tăng dần đều (stepSpeed)
 	lunging: boolean, -- Hunt lunge: tăng tốc theo StartAcceleration thẳng tới ChaseSpeed
+	alertUntil: number, -- Chase: vừa phát hiện, đứng im tới mốc này rồi mới đuổi (AlertSeconds); 0 = không sững
 	lastSeenPlayer: Player?, -- người thấy gần nhất (kể cả khi không dí)
 	stunnedUntil: number, -- Stun: trước mốc này đứng im
 	breaching: boolean, -- đang phá cửa (DoorService.Breach đang chờ)
@@ -758,7 +761,8 @@ local function refreshChasedBy(p: Player)
 	p:SetAttribute("ChasedBy", "")
 end
 
-local function startChase(monster: Monster, p: Player)
+-- alert: số giây sững trước khi đuổi (chỉ tryChase truyền, lúc vừa phát hiện); nil = đuổi luôn
+local function startChase(monster: Monster, p: Player, alert: number?)
 	local previous = monster.target
 	if previous == p then
 		return
@@ -774,6 +778,9 @@ local function startChase(monster: Monster, p: Player)
 	monster.noisePos = nil
 	monster.chaseStartedAt = os.clock()
 	monster.lunging = false
+	monster.alertUntil = if alert then os.clock() + alert else 0
+	-- Ghi trước AIState để client (Audio) thấy AlertUntil ngay khi vào Chase: âm đuổi chờ hết sững mới phát
+	monster.model:SetAttribute("AlertUntil", if alert then workspace:GetServerTimeNow() + alert else nil)
 	monster.safeWaitUntil = 0
 	monster.chaseAnchor = monster.root.Position
 	monster.chaseBest = math.huge
@@ -796,6 +803,8 @@ local function endChase(monster: Monster)
 	monster.safeWaitUntil = 0
 	--monster.humanoid.WalkSpeed = Config.Monster.PatrolSpeed\
 	monster.lunging = false -- tốc độ giảm dần về PatrolSpeed ở stepSpeed
+	monster.alertUntil = 0
+	monster.model:SetAttribute("AlertUntil", nil)
 	monster.model:SetAttribute("ChaseTarget", nil)
 	refreshChasedBy(target)
 	MonsterAI.ChaseEnded:Fire(monster.model)
@@ -840,7 +849,32 @@ local function tryChase(monster: Monster, p: Player)
 		end
 		return
 	end
-	startChase(monster, p)
+	-- Vừa phát hiện: sững AlertSeconds (đứng im, quay mặt về người đó, không bắt) để người chơi kịp chạy,
+	-- rồi stepSpeed tăng tốc từ 0. Alarm/Siren thì dí luôn.
+	local fresh = monster.state == "Patrol" or monster.state == "Suspicious"
+	local alert = tuning(monster, "AlertSeconds") or 0
+	local alerting = fresh and alert > 0 and mode ~= "Alarm" and mode ~= "Siren"
+	startChase(monster, p, if alerting then alert else nil)
+	if alerting and monster.target == p and monster.alertUntil > 0 then
+		stop(monster)
+		monster.speed = 0
+		monster.humanoid.WalkSpeed = 0
+		print(`[MonsterAI] {monster.model.Name} sững {alert}s trước khi dí {p.Name}`)
+	end
+end
+
+-- Đang sững (AlertSeconds): quay mặt về người bị dí
+local function faceTarget(monster: Monster)
+	local target = monster.target
+	local root = if target then rootOf(target) else nil
+	if root == nil then
+		return
+	end
+	local here = monster.root.Position
+	local face = Vector3.new(root.Position.X, here.Y, root.Position.Z)
+	if (face - here).Magnitude > 0.5 then
+		monster.root.CFrame = CFrame.lookAt(here, face)
+	end
 end
 
 -- Mất dấu: tới chỗ thấy lần cuối nhìn quanh SearchSeconds (vẫn nhìn, vẫn nghe), lục xong mới yên
@@ -1108,6 +1142,16 @@ local function chase(monster: Monster)
 	end
 	local target = monster.target :: Player
 	local targetRoot = rootOf(target)
+	if now < monster.alertUntil then
+		-- Đang sững: chưa đi, chưa bắt; giữ mốc thấy / tiến triển để không tính là mất dấu hay kẹt
+		monster.chaseAnchor = monster.root.Position
+		monster.chaseProgressAt = now
+		if targetRoot and seen == target then
+			monster.lastSeenPos = targetRoot.Position
+			monster.lastSeenAt = now
+		end
+		return
+	end
 	if not mayChase(monster, target) then
 		loseTrack(monster, "ra khỏi vùng được dí")
 		return
@@ -2074,7 +2118,8 @@ local function look(monster: Monster): Player?
 		end
 	end
 	monster.spotted = spotted
-	if touched and not quiet and catchable(touched) and monster.state ~= "Catch" and not chasedByOther(monster, touched)
+	if touched and not quiet and catchable(touched) and monster.state ~= "Catch" and os.clock() >= monster.alertUntil
+		and not chasedByOther(monster, touched)
 		and mayChase(monster, touched) then
 		monster.spotted = touched
 		if monster.state ~= "Chase" then
@@ -2214,6 +2259,7 @@ local function register(model: Model, kind: string): Monster?
 		chaseStartedAt = 0,
 		speed = 0,
 		lunging = false,
+		alertUntil = 0,
 		lastSeenPlayer = nil,
 		stunnedUntil = 0,
 		breaching = false,
@@ -2457,6 +2503,8 @@ function MonsterAI.Hunt(model: Model, p: Player, lunge: boolean?): boolean
 	monster.lastSeenPos = root.Position -- chưa chắc thấy (bị chiếu đèn từ sau lưng): tới chỗ người đó trước
 	monster.lastSeenAt = os.clock()
 	monster.lunging = lunge == true
+	monster.alertUntil = 0 -- bị gọi dí thẳng (vd Guard bị chiếu đèn lúc đang sững): đuổi luôn
+	model:SetAttribute("AlertUntil", nil)
 	return true
 end
 
@@ -3038,6 +3086,14 @@ function MonsterAI.Start()
 			end
 			if not aiEnabled or now < monster.stunnedUntil or monster.breaching or monster.held then
 				monster.humanoid:Move(Vector3.zero)
+				continue
+			end
+			if now < monster.alertUntil then
+				-- Vừa phát hiện: đứng im quay mặt về người đó; hết sững thì stepSpeed tăng tốc từ 0
+				monster.humanoid:Move(Vector3.zero)
+				monster.speed = 0
+				monster.humanoid.WalkSpeed = 0
+				faceTarget(monster)
 				continue
 			end
 			-- Dí: tăng tốc dần PatrolSpeed → ChaseSpeed trong ChaseRampSeconds (bẻ góc không mất tốc)
