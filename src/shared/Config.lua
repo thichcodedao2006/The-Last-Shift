@@ -93,6 +93,7 @@ Config.Task = {
 		-- Màu thẻ chìa xe (MG4) theo thứ tự chìa; tủ chìa 41 tô chìa đã treo cùng màu (KeyRackService)
 	KeyColors = {
 		Color3.fromRGB(214, 72, 60), Color3.fromRGB(64, 128, 214), Color3.fromRGB(232, 190, 60),
+		Color3.fromRGB(80, 170, 100), Color3.fromRGB(200, 110, 190),
 	} :: { Color3 },
 	MinigameMaxParts = 10, -- số phần tối đa một mini game được báo (Progress)
 	DefaultHoldSeconds = 1,         -- node không ghi HoldGiay, NenGiay
