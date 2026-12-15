@@ -15,10 +15,19 @@
 --        AjarLeaveRange (hoặc không còn Alive, bị dí, cửa bị mở/khoá) thì cửa khép lại, cửa hé chuyển sang chỗ khác.
 --        Người đó mở cửa ấy ra là luôn bị hù: quái lao vào mặt, trừ SanityLoss; hù xong AjarCooldownSeconds mới có
 --        cửa hé tiếp.
+--   (13/12) Tự gieo mỗi CheckSeconds:
+--     Sột soạt (ngoài trời, đang đi trên cỏ hoặc gần bụi tag BuiCay): Fx "Scare" "Rustle" vị trí, "Snap"|"Pass".
+--     Bước chân đi theo (trong toà, đang đi): Fx "Scare" "Follow".
+--     Thở sau gáy (trong toà, một mình, không giữ E, sau lưng trống): Fx "Scare" "Breath" "Behind"|"Front"|"None".
+--     Sột soạt, đi theo và thở kiểu None là tiếng động lừa: giới hạn riêng LightMaxPerNight / LightCooldownSeconds,
+--     không trừ sanity. Thở Behind/Front tính như hù thấy ma (MaxPerNight, CooldownSeconds), trừ BreathSanityLoss,
+--     không ra hai lần liền.
 --   Chỉ người bị hù thấy (server gửi Fx "Scare", client Monsters/ScareFx dựng quái cục bộ), trừ SanityLoss.
---   Không hù khi: chưa vào đêm đủ StartGraceSeconds, không Alive, đang bị dí (ChasedBy), quái thật trong
---   QuietMonsterDistance, chưa hết CooldownSeconds, đã đủ MaxPerNight.
--- Lệnh debug: /debug scare door | mirror | ajar | arm [all|off] | here [stand] | info
+--   Không hù khi: chưa vào đêm đủ StartGraceSeconds, không Alive, đang bị dí (ChasedBy) hoặc vừa hết bị dí chưa
+--   quá QuietAfterChaseSeconds, quái thật trong QuietMonsterDistance, chưa hết CooldownSeconds, đã đủ MaxPerNight,
+--   chưa cách lần hù bất kì trước đó MinGapSeconds.
+-- Lệnh debug: /debug scare door | mirror | ajar | arm [all|off] | here [stand] | rustle [snap|pass] |
+--   breath [behind|front|none] | follow | info
 --   door: cửa gần nhất; mirror: gương gần nhất; ajar: hé cửa gần nhất (mở ra là bị hù);
 --   arm: gài gương gần nhất (all: gài mọi gương, off: gỡ hết); here [stand] (stand: kiểu mở cửa thường, đứng yên); here: quái hiện trước mặt (xem model). Bỏ qua tỉ lệ và cooldown.
 local CollectionService = game:GetService("CollectionService")
@@ -32,6 +41,8 @@ local ScareService = {}
 
 local MIRROR_TAG = "ScareMirror"
 local MIRROR_NAME = "Guong"
+local BUILDING_TAG = "Building"
+local FOLIAGE_TAG = "BuiCay"
 local TICK_SECONDS = 0.25
 
 type PlayerTrack = {
@@ -43,6 +54,10 @@ type PlayerTrack = {
 	lookTime: number,
 	ajar: Ajar?, -- cửa đang hé cho người này (cả server chỉ 1 người có)
 	ajarTried: { [Instance]: number }, -- cánh cửa → os.clock() lần gieo gần nhất
+	lightLast: number, -- os.clock() lần tiếng động lừa gần nhất
+	lightCount: number, -- số lần tiếng động lừa trong đêm
+	lastChased: number, -- os.clock() lần cuối thấy đang bị dí
+	lastKind: string?, -- kiểu hù thấy ma gần nhất (thở sau gáy không ra hai lần liền)
 }
 type Ajar = { door: Instance, leaf: Instance }
 
@@ -61,7 +76,20 @@ local LAMP_RADIUS = 1.5 -- stud: Flicker quanh tâm đèn, chỉ trúng đúng �
 local function trackOf(p: Player): PlayerTrack
 	local t = tracks[p]
 	if t == nil then
-		t = { last = 0, count = 0, doorCount = 0, ajarCount = 0, lookMirror = nil, lookTime = 0, ajar = nil, ajarTried = {} }
+		t = {
+			last = 0,
+			count = 0,
+			doorCount = 0,
+			ajarCount = 0,
+			lookMirror = nil,
+			lookTime = 0,
+			ajar = nil,
+			ajarTried = {},
+			lightLast = 0,
+			lightCount = 0,
+			lastChased = -math.huge,
+			lastKind = nil,
+		}
 		tracks[p] = t
 	end
 	return t
@@ -83,21 +111,26 @@ local function headOf(p: Player): Vector3?
 	return if root then root.Position + Vector3.new(0, 1.5, 0) else nil
 end
 
--- Có được hù người này lúc này không (bỏ qua tỉ lệ)
-local function canScare(p: Player, now: number): boolean
+local function isChased(p: Player): boolean
+	local chased = p:GetAttribute("ChasedBy")
+	return type(chased) == "string" and chased ~= ""
+end
+
+-- Điều kiện chung của mọi kiểu hù: trong đêm, Alive, không bị dí và đã yên QuietAfterChaseSeconds, cách lần hù
+-- bất kì trước đó MinGapSeconds, không có quái thật gần
+local function quietFor(p: Player, now: number): boolean
 	local c = Config.Scare
 	if not c.Enabled or nightStarted == nil then
 		return false
 	end
-	if p:GetAttribute("State") ~= "Alive" then
-		return false
-	end
-	local chased = p:GetAttribute("ChasedBy")
-	if type(chased) == "string" and chased ~= "" then
+	if p:GetAttribute("State") ~= "Alive" or isChased(p) then
 		return false
 	end
 	local t = trackOf(p)
-	if t.count >= c.MaxPerNight or now - t.last < c.CooldownSeconds then
+	if now - t.lastChased < c.QuietAfterChaseSeconds then
+		return false
+	end
+	if now - math.max(t.last, t.lightLast) < c.MinGapSeconds then
 		return false
 	end
 	local root = rootOf(p)
@@ -115,11 +148,32 @@ local function canScare(p: Player, now: number): boolean
 	return true
 end
 
+-- Có được hù thấy ma người này lúc này không (bỏ qua tỉ lệ)
+local function canScare(p: Player, now: number): boolean
+	local c = Config.Scare
+	local t = trackOf(p)
+	if t.count >= c.MaxPerNight or now - t.last < c.CooldownSeconds then
+		return false
+	end
+	return quietFor(p, now)
+end
+
+-- Có được phát tiếng động lừa cho người này lúc này không
+local function canLight(p: Player, now: number): boolean
+	local c = Config.Scare
+	local t = trackOf(p)
+	if t.lightCount >= c.LightMaxPerNight or now - t.lightLast < c.LightCooldownSeconds then
+		return false
+	end
+	return quietFor(p, now)
+end
+
 -- Gửi cảnh hù xuống client, tính cooldown và số lần; loss: sanity bị trừ (mặc định SanityLoss)
 local function fireLoss(p: Player, loss: number, kind: string, ...: any)
 	local t = trackOf(p)
 	t.last = os.clock()
 	t.count += 1
+	t.lastKind = kind
 	Net.FireClient("Fx", p, "Scare", kind, ...)
 	local sanity = services.SanityService
 	if sanity and loss > 0 then
@@ -129,6 +183,14 @@ end
 
 local function fire(p: Player, kind: string, ...: any)
 	fireLoss(p, Config.Scare.SanityLoss, kind, ...)
+end
+
+-- Tiếng động lừa: không trừ sanity, tính vào LightMaxPerNight
+local function fireLight(p: Player, kind: string, ...: any)
+	local t = trackOf(p)
+	t.lightLast = os.clock()
+	t.lightCount += 1
+	Net.FireClient("Fx", p, "Scare", kind, ...)
 end
 
 -- Cửa ------------------------------------------------------------------------
@@ -565,6 +627,233 @@ local function stepMirrors(dt: number, _now: number)
 	end
 end
 
+-- Sột soạt, đi theo, thở sau gáy (13/12) --------------------------------------
+
+local buildings: { BasePart } = {}
+local foliage: { Instance } = {}
+local foliageFoot: { [Instance]: Vector3 } = {} -- gốc cây (đáy khung bao + 1 stud): tâm cây cao nằm giữa tán lá
+local nextCheckAt = 0
+
+local function addBuilding(inst: Instance)
+	if inst:IsA("BasePart") and not table.find(buildings, inst) then
+		table.insert(buildings, inst)
+	end
+end
+
+local function addFoliage(inst: Instance)
+	if (inst:IsA("BasePart") or inst:IsA("Model")) and not table.find(foliage, inst) then
+		local cf, size
+		if inst:IsA("Model") then
+			cf, size = inst:GetBoundingBox()
+		else
+			cf, size = (inst :: BasePart).CFrame, (inst :: BasePart).Size
+		end
+		table.insert(foliage, inst)
+		foliageFoot[inst] = cf.Position - Vector3.new(0, size.Y / 2 - 1, 0)
+	end
+end
+
+local function insideBuilding(pos: Vector3): boolean
+	for _, part in buildings do
+		if part.Parent ~= nil then
+			local rel = part.CFrame:PointToObjectSpace(pos)
+			local half = part.Size / 2
+			if math.abs(rel.X) <= half.X and math.abs(rel.Y) <= half.Y and math.abs(rel.Z) <= half.Z then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function charactersIgnore(): { Instance }
+	local ignore: { Instance } = {}
+	for _, other in Players:GetPlayers() do
+		if other.Character then
+			table.insert(ignore, other.Character)
+		end
+	end
+	return ignore
+end
+
+local function flatLook(p: Player): Vector3?
+	local look = services.FlashlightService and services.FlashlightService.Look(p)
+	if typeof(look) ~= "Vector3" then
+		local root = rootOf(p)
+		look = root and root.CFrame.LookVector
+	end
+	if typeof(look) ~= "Vector3" then
+		return nil
+	end
+	local flat = Vector3.new(look.X, 0, look.Z)
+	return if flat.Magnitude > 1e-3 then flat.Unit else nil
+end
+
+local function alone(p: Player, pos: Vector3): boolean
+	for _, other in Players:GetPlayers() do
+		if other ~= p and other:GetAttribute("State") == "Alive" then
+			local root = rootOf(other)
+			if root and (root.Position - pos).Magnitude < Config.Scare.AloneRange then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local function speedOf(root: BasePart): number
+	local v = root.AssemblyLinearVelocity
+	return Vector3.new(v.X, 0, v.Z).Magnitude
+end
+
+local function onGrass(p: Player): boolean
+	local character = p.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil then
+		return false
+	end
+	return table.find(Config.Scare.RustleMaterials, humanoid.FloorMaterial.Name) ~= nil
+end
+
+-- Chỗ phát tiếng sột soạt: bụi cây tag BuiCay cách RustleMinRange–RustleMaxRange, không ở trước mặt; không có
+-- thì (đang đứng trên cỏ) một điểm trên mặt đất phía sau chếch sang bên
+local function rustleSpot(p: Player, root: BasePart): Vector3?
+	local c = Config.Scare
+	local look = flatLook(p) or Vector3.new(0, 0, -1)
+	local pool: { Vector3 } = {}
+	for _, bush in foliage do
+		local center = foliageFoot[bush]
+		if center == nil or bush.Parent == nil then
+			continue
+		end
+		local offset = center - root.Position
+		local flat = Vector3.new(offset.X, 0, offset.Z)
+		local d = flat.Magnitude
+		if d >= c.RustleMinRange and d <= c.RustleMaxRange and look:Dot(flat.Unit) < 0.3 then
+			table.insert(pool, center)
+		end
+	end
+	if #pool > 0 then
+		return pool[math.random(#pool)]
+	end
+	if not onGrass(p) then
+		return nil
+	end
+	local angle = math.rad(math.random(-70, 70))
+	local back = CFrame.fromAxisAngle(Vector3.yAxis, angle):VectorToWorldSpace(-look)
+	local dist = c.RustleMinRange + math.random() * (c.RustleMaxRange - c.RustleMinRange)
+	local guess = root.Position + back * dist
+	local hit = workspace:Raycast(guess + Vector3.new(0, 8, 0), Vector3.new(0, -20, 0), rayParams(charactersIgnore()))
+	return if hit then hit.Position + Vector3.new(0, 1, 0) else nil
+end
+
+local function nearFoliage(root: BasePart): boolean
+	for _, bush in foliage do
+		local foot = foliageFoot[bush]
+		if foot and bush.Parent ~= nil then
+			local flat = Vector3.new(foot.X - root.Position.X, 0, foot.Z - root.Position.Z)
+			if flat.Magnitude <= Config.Scare.RustleMaxRange then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Sau lưng (và trước mặt nếu front) có trống BreathClearance stud không, để ma hiện không lọt vào tường
+local function breathRoom(p: Player, front: boolean): boolean
+	local head = headOf(p)
+	local look = flatLook(p)
+	if head == nil or look == nil then
+		return false
+	end
+	local params = rayParams(charactersIgnore())
+	local reach = Config.Scare.BreathClearance
+	if workspace:Raycast(head, -look * reach, params) then
+		return false
+	end
+	if front and workspace:Raycast(head, look * reach, params) then
+		return false
+	end
+	return true
+end
+
+local function rollBreath(): string
+	local c = Config.Scare
+	local r = math.random()
+	if r < c.BreathBehindChance then
+		return "Behind"
+	elseif r < c.BreathBehindChance + c.BreathFrontChance then
+		return "Front"
+	end
+	return "None"
+end
+
+-- Thử hù thở sau gáy; force: bỏ qua tỉ lệ, giới hạn (debug)
+local function tryBreath(p: Player, now: number, variant: string, force: boolean?): boolean
+	local t = trackOf(p)
+	if variant == "None" then
+		if not (force or canLight(p, now)) or not breathRoom(p, false) then
+			return false
+		end
+		fireLight(p, "Breath", "None")
+		return true
+	end
+	if not force and (t.lastKind == "Breath" or not canScare(p, now)) then
+		return false
+	end
+	if not breathRoom(p, variant == "Front") then
+		return false
+	end
+	fireLoss(p, Config.Scare.BreathSanityLoss, "Breath", variant)
+	return true
+end
+
+local function tryRustle(p: Player, root: BasePart, variant: string?): boolean
+	local spot = rustleSpot(p, root)
+	if spot == nil then
+		return false
+	end
+	local kind = variant or (if math.random() < Config.Scare.RustleSnapChance then "Snap" else "Pass")
+	fireLight(p, "Rustle", spot, kind)
+	return true
+end
+
+local function stepAmbient(now: number)
+	local c = Config.Scare
+	for _, p in Players:GetPlayers() do
+		local t = trackOf(p)
+		if isChased(p) then
+			t.lastChased = now
+		end
+	end
+	if now < nextCheckAt then
+		return
+	end
+	nextCheckAt = now + c.CheckSeconds
+	for _, p in Players:GetPlayers() do
+		local root = rootOf(p)
+		if root == nil or not quietFor(p, now) then
+			continue
+		end
+		local moving = speedOf(root) >= c.FollowMinSpeed
+		if insideBuilding(root.Position) then
+			local interacting = p:GetAttribute("InteractId")
+			local busy = type(interacting) == "string" and interacting ~= ""
+			if not busy and alone(p, root.Position) and math.random() < c.BreathChance then
+				if tryBreath(p, now, rollBreath()) then
+					continue
+				end
+			end
+			if moving and canLight(p, now) and math.random() < c.FollowChance then
+				fireLight(p, "Follow")
+			end
+		elseif moving and canLight(p, now) and (onGrass(p) or nearFoliage(root)) and math.random() < c.RustleChance then
+			tryRustle(p, root)
+		end
+	end
+end
+
 -- Debug ----------------------------------------------------------------------
 
 local function nearest(list: { Instance }, pos: Vector3): Instance?
@@ -652,6 +941,18 @@ local function registerDebug()
 					print(`[ScareService] Gài {mirror:GetFullName()}, đèn {armed[mirror :: BasePart]:GetFullName()}`)
 				end
 			end
+		elseif what == "rustle" then
+			local variant = if arg2 == "snap" then "Snap" elseif arg2 == "pass" then "Pass" else nil
+			if not tryRustle(p, root, variant) then
+				warn("[ScareService] Không có bụi cây tag BuiCay quanh đây và không đứng trên cỏ")
+			end
+		elseif what == "breath" then
+			local variant = if arg2 == "front" then "Front" elseif arg2 == "none" then "None" else "Behind"
+			if not tryBreath(p, os.clock(), variant, true) then
+				warn(`[ScareService] Sau lưng{if variant == "Front" then " hoặc trước mặt" else ""} không trống {Config.Scare.BreathClearance} stud`)
+			end
+		elseif what == "follow" then
+			Net.FireClient("Fx", p, "Scare", "Follow")
 		elseif what == "here" then
 			local front = root.Position + root.CFrame.LookVector * 7
 			local hit = workspace:Raycast(front + Vector3.new(0, 3, 0), Vector3.new(0, -12, 0), rayParams({ p.Character :: Instance }))
@@ -665,6 +966,7 @@ local function registerDebug()
 		else
 			local t = trackOf(p)
 			print(`[ScareService] {#mirrors} gương; {p.Name}: đã hù {t.count}/{Config.Scare.MaxPerNight} (cửa {t.doorCount}, cửa hé {t.ajarCount}), lần trước cách {math.floor(os.clock() - t.last)} giây, được hù ngay: {canScare(p, os.clock())}, vào đêm: {nightStarted ~= nil}`)
+			print(`[ScareService]   tiếng động lừa {t.lightCount}/{Config.Scare.LightMaxPerNight}, được ngay: {canLight(p, os.clock())}; trong toà: {insideBuilding(root.Position)}; {#foliage} bụi cây tag BuiCay`)
 			for mirror, lamp in armed do
 				print(`[ScareService]   gài: {mirror:GetFullName()} → đèn {lamp:GetFullName()}`)
 			end
@@ -697,6 +999,15 @@ function ScareService.Start()
 		end
 	end
 
+	for _, inst in CollectionService:GetTagged(BUILDING_TAG) do
+		addBuilding(inst)
+	end
+	CollectionService:GetInstanceAddedSignal(BUILDING_TAG):Connect(addBuilding)
+	for _, inst in CollectionService:GetTagged(FOLIAGE_TAG) do
+		addFoliage(inst)
+	end
+	CollectionService:GetInstanceAddedSignal(FOLIAGE_TAG):Connect(addFoliage)
+
 	services.DoorService.Changed:Connect(onDoorChanged)
 	Players.PlayerRemoving:Connect(function(p: Player)
 		if ajarOwner == p then
@@ -725,7 +1036,11 @@ function ScareService.Start()
 						t.ajarCount = 0
 						table.clear(t.ajarTried)
 						t.last = now - Config.Scare.CooldownSeconds + Config.Scare.StartGraceSeconds
+						t.lightCount = 0
+						t.lightLast = now - Config.Scare.LightCooldownSeconds + Config.Scare.StartGraceSeconds
+						t.lastKind = nil
 					end
+					nextCheckAt = now + Config.Scare.StartGraceSeconds
 				end
 				if nextArmAt == nil then
 					nextArmAt = (nightStarted :: number) + Config.Scare.StartGraceSeconds
@@ -740,6 +1055,7 @@ function ScareService.Start()
 				pulseLamps()
 				stepMirrors(dt, now)
 				stepAjar(now)
+				stepAmbient(now)
 			elseif nightStarted ~= nil then
 				nightStarted = nil
 				nextArmAt = nil

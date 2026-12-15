@@ -90,6 +90,7 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player | `InSafeZone` | true/false | Thế giới | HUD, FX, Sanity |
 | Player | `NoiseLevel` | 0–3 | Thế giới | HUD (biểu tượng ồn) |
 | Player | `ChasedBy`, `ShadeGaze` | mã quái hoặc `""`, 0–1 | Quái vật | Audio, FX |
+| Model quái | `AlertUntil` | giờ server lúc hết sững sau khi vừa phát hiện (`Config.Monster.AlertSeconds`), nil khi không sững; ghi trước `AIState = "Chase"` | Quái vật (`MonsterAI`) | Audio (âm đuổi chờ hết sững mới phát) |
 | NightState | `Night`, `Clock` | 1–3, phút game 0–360 | Luật của đêm | HUD, Audio |
 | NightState | `Locked`, `Alarm` | true/false | Luật của đêm | HUD, Audio, FX |
 | NightState | `TasksDone`, `TasksMin`, `TasksTotal` | số | Luật của đêm | HUD |

@@ -25,6 +25,14 @@ Config.Task = {
 		[2] = { 4, 5, 5, 5 },
 		[3] = { 4, 5, 5, 5 },
 	},
+	-- Tổng số task bốc theo đêm rồi theo số người 1–4 (GDD v1.0 mục 3.2), chốt lúc bắt đầu đêm.
+	-- Bốc đủ QuotaByNight trước rồi bỏ ngẫu nhiên task không cố định (RulesByNight.Fixed) cho tới con số này.
+	-- Đêm không có ở đây thì giữ đủ quota
+	CountByNight = {
+		[1] = { 4, 5, 6, 7 },
+		[2] = { 4, 6, 7, 8 },
+		[3] = { 4, 6, 7, 8 },
+	} :: { [number]: { number } },
 	-- Số task bốc mỗi đêm theo khu 1–3: { chính, phụ }. Đêm 1 bỏ Khu 3, thêm 1 chính ở Khu 2 (Nhóm task Đêm 1, 09/11); Đêm 2–3 là đề xuất (8 task)
 	QuotaByNight = {
 		[1] = { { 3, 1 }, { 2, 1 }, { 0, 0 } },
@@ -203,6 +211,7 @@ Config.Monster = {
 	PatrolSpeed = 16,
 	ChaseSpeed = 25,              -- 23 → 25 (Thành 01/12)
 	ChaseRampSeconds = 4,         -- tăng tốc ChaseStartSpeed → 25 trong 4 giây
+	AlertSeconds = 0.8,           -- vừa phát hiện người chơi: đứng im bấy nhiêu giây (phát âm Alert) rồi mới tăng tốc từ 0 đuổi; 0 = dí ngay
 	StartAcceleration = 16, 	  -- đứng yên thì tăng từ 0 -> 16 trong 1s
 	LoseTrackSeconds = 8,
 	CooldownSeconds = 30,         -- yên 30 giây sau mỗi lần bắt hoặc mất dấu
@@ -391,8 +400,10 @@ Config.Scare = {
 	Model = "Ghost",              -- tên model trong ReplicatedStorage/ScareModels
 	SanityLoss = 5,               -- mỗi lần bị hù
 	StartGraceSeconds = 0,        -- vào đêm bấy nhiêu giây mới bắt đầu hù (60 → 30 → 0: hù ngay từ đầu, Thành 02/12)
-	CooldownSeconds = 90,         -- mỗi người: hai lần hù cách nhau ít nhất bấy nhiêu giây
-	MaxPerNight = 4,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần
+	CooldownSeconds = 240,        -- mỗi người: hai lần hù thấy ma cách nhau ít nhất bấy nhiêu giây (90 → 240, 13/12: mỗi đêm 2–3 lần)
+	MaxPerNight = 3,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần hù thấy ma (4 → 3, 13/12); gương gài vẫn bỏ qua giới hạn
+	QuietAfterChaseSeconds = 45,  -- (13/12, GDD mục 8) hết bị dí bấy nhiêu giây mới được hù (mọi kiểu)
+	MinGapSeconds = 30,           -- (13/12) hai lần hù bất kì (tiếng động lừa hay thấy ma) cách nhau ít nhất bấy nhiêu giây
 	QuietMonsterDistance = 40,    -- stud: quái thật gần hơn thì không hù (đang căng sẵn); đang bị dí cũng không
 	ShowSeconds = 1.3,            -- quái hiện bấy nhiêu giây rồi biến mất
 
@@ -439,6 +450,53 @@ Config.Scare = {
 	AjarDegrees = 15,             -- (10 → 15) độ hé
 	AjarCooldownSeconds = 300,    -- giây thật: hù cửa hé xong bao lâu mới có cửa hé tiếp (5 phút)
 	AjarRetrySeconds = 60,        -- mỗi người, mỗi cánh: gieo xong bấy nhiêu giây mới gieo lại
+
+	-- (13/12) Hù tự gieo: mỗi CheckSeconds, người nào đủ điều kiện thì gieo tỉ lệ của từng kiểu.
+	CheckSeconds = 5,
+	AloneRange = 20,              -- stud: thở sau gáy chỉ khi không có đồng đội nào trong bấy nhiêu stud
+	-- Tiếng động lừa (không có ma, không trừ sanity): sột soạt bụi cây, bước chân đi theo, thở sau gáy kiểu "None".
+	-- Giới hạn riêng, không tính vào MaxPerNight.
+	LightMaxPerNight = 3,
+	LightCooldownSeconds = 120,
+	-- Sột soạt ngoài trời: người chơi đang đi trên RustleMaterials hoặc có bụi cây (tag BuiCay) trong RustleMaxRange.
+	-- Âm phát ở bụi cây sau lưng hoặc bên cạnh (không có bụi tag thì ở một điểm trên cỏ phía sau).
+	RustleChance = 0.12,
+	RustleMaterials = { "Grass", "LeafyGrass" },
+	RustleMinRange = 8,
+	RustleMaxRange = 15,
+	RustleSnapChance = 0.5,       -- còn lại là kiểu sột soạt lướt qua
+	RustleSnapPause = 1.2,        -- kiểu gãy cành: gãy cành, im bấy nhiêu giây rồi nghe chạy xa dần
+	RustleRunAway = 14,           -- stud: tiếng chạy đi xa bấy nhiêu
+	RustleRunSeconds = 2.5,
+	-- Bước chân đi theo (trong toà): lặp lại bước của người chơi, trễ FollowLag; người chơi dừng thì bước thêm một bước
+	-- sau FollowStopLag rồi im. Người chơi quay nhìn về phía tiếng bước thì tắt ngay.
+	FollowChance = 0.08,
+	FollowMinSpeed = 4,           -- stud/giây: chỉ gieo khi người chơi đang đi
+	FollowSeconds = 8,            -- đi theo ít nhất bấy nhiêu giây, hết thì chờ người chơi dừng lại
+	FollowMaxSeconds = 15,
+	FollowDistance = 6,           -- stud sau lưng
+	FollowStride = 5,             -- stud: người chơi đi được bấy nhiêu thì có một bước giả
+	FollowLag = 0.22,
+	FollowStopLag = 0.6,
+	-- Thở sau gáy (trong toà, một mình, không đang giữ E / mini game): tiếng thở sau đầu to dần. Quay lại trong
+	-- BreathWindowSeconds (lệch quá BreathTurnAngle độ so với lúc đầu) thì theo kiểu đã gieo:
+	--   Behind: ma ngay sau lưng. Front: sau lưng trống, mọi âm nền tắt; quay lên trước (lệch dưới BreathBackAngle)
+	--   thì ma hiện trước mặt. None: không có gì (tính là tiếng động lừa, không trừ sanity).
+	-- Không quay lại: tiếng thở tắt dần kèm tiếng thì thầm.
+	BreathChance = 0.1,
+	BreathBehindChance = 0.4,
+	BreathFrontChance = 0.4,      -- còn lại là None
+	BreathSanityLoss = 3,
+	BreathWindowSeconds = 5,
+	BreathRampSeconds = 2.5,      -- tiếng thở to dần trong bấy nhiêu giây
+	BreathTurnAngle = 110,
+	BreathBackAngle = 60,
+	BreathFrontWaitSeconds = 6,   -- kiểu Front: chờ người chơi quay lên trước tối đa bấy nhiêu giây
+	BreathSilenceSeconds = 1,     -- kiểu None: âm nền tắt bấy nhiêu giây
+	BreathClearance = 4,          -- stud: sau lưng (và trước mặt với kiểu Front) phải trống bấy nhiêu, không thì không gieo
+	BreathBehindDistance = 2.5,
+	BreathFrontDistance = 3,
+	BreathShowSeconds = 0.7,      -- ma hiện bấy nhiêu giây rồi tan
 }
 
 Config.Lighting = {

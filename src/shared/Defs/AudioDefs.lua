@@ -6,8 +6,7 @@
 -- Thêm âm mới: thêm một dòng vào Sounds rồi gọi Audio.Play2D / PlayAt / Attach với id đó.
 -- Thêm âm cho quái: điền vào Monsters theo mã quái (Attribute Kind) và AIState
 -- (Patrol | Suspicious | Chase | Catch | Leave).
--- Lưu ý: Catch chỉ kéo dài trong một frame trên server (Catch → Leave ngay), client có thể không
--- thấy giá trị này nên đừng gắn âm vào Enter.Catch. Âm lúc bắt sẽ làm cùng KnockdownService.
+-- Catch kéo dài CatchScareSeconds (cảnh bị bắt) rồi mới sang Leave, nên Enter.Catch phát được âm lúc bắt.
 local DeepFreeze = require(script.Parent.Parent.Util.DeepFreeze)
 
 export type Sound = {
@@ -31,8 +30,9 @@ local Sounds: { [string]: Sound } = {
 	-- Guard
 	Guard_Patrol = { Asset = "", Volume = 0.8, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 60 },
 	Guard_Suspicious = { Asset = "", Volume = 0.8, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 60 },
-	Guard_Chase = { Asset = "", Volume = 1, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 80 },
-	Guard_Alert = { Asset = "", Volume = 1, Group = "Monster", MinDistance = 5, MaxDistance = 80 }, -- vừa thấy người
+	Guard_Chase = { Asset = "rbxassetid://98400389878280", Volume = 1, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 80 }, -- lặp suốt lúc dí
+	Guard_Alert = { Asset = "", Volume = 1, Group = "Monster", MinDistance = 5, MaxDistance = 80 }, -- vừa phát hiện (bắt đầu dí), chưa có file
+	Guard_Catch = { Asset = "", Volume = 1, Group = "Monster", MinDistance = 5, MaxDistance = 80 }, -- bắt được người, chưa có file
 
 		-- Người chơi
 	-- 2D: mình vừa bị dí. File = Mot_GiatMinh trong kho âm thanh (stinger.mp3)
@@ -105,6 +105,27 @@ local Sounds: { [string]: Sound } = {
 	Than_ThoGap = { Asset = "rbxassetid://137794937623196", Volume = 0.6, Looping = true },
 	Than_NhipTim = { Asset = "rbxassetid://83037903718293", Volume = 1.4, Looping = true }, -- chưa cấp quyền cho universe; (0,7 → 1,4, Thành 02/12) to gấp đôi
 	Nhac_RuotDuoi = { Asset = "", Volume = 0.6, Looping = true, Group = "Music" }, -- chưa có file
+
+	-- Hù (Monsters/ScareFx, Config.Scare). Asset = "": chưa có file, cảnh hù vẫn chạy, chỉ thiếu tiếng.
+	-- Nên có vài bản cho mỗi âm: Asset = { "rbxassetid://…", "rbxassetid://…" } để mỗi lần bốc ngẫu nhiên.
+	-- Tiếng động lừa ngoài trời (3D, tại bụi cây sau lưng người chơi)
+	Hu_SotSoat = { Asset = "rbxassetid://72655636552868", Volume = 0.8, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 4, MaxDistance = 35 }, -- bụi cây bị gạt qua, 1–2 giây, 3–4 bản
+	Hu_GayCanh = { Asset = "rbxassetid://124383381247831", Volume = 1, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 4, MaxDistance = 40 }, -- một tiếng cành khô gãy, dưới 0,5 giây, 3 bản
+	Hu_ChayLaKho = { Asset = "rbxassetid://108825927593203", Volume = 0.8, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 4, MaxDistance = 40 }, -- bước chạy xa dần trên lá khô, 2–3 giây, 2 bản
+	-- Trong toà (3D, chỉ máy người bị hù)
+	Hu_ThoSauGay = { Asset = "", Volume = 0.9, Looping = true, MinDistance = 1, MaxDistance = 8 }, -- thở chậm sát tai, 3–4 giây, lặp được; khác tiếng khò khè của Intruder
+	Hu_ThiThamGan = { Asset = "", Volume = 0.8, MinDistance = 1, MaxDistance = 10 }, -- thì thầm "quay lại đi" khi người chơi không quay lại, 1–2 giây
+	Hu_BuocTheo = { Asset = "rbxassetid://74248045236792", Volume = 0.55, PitchMin = 0.82, PitchMax = 0.9, MinDistance = 3, MaxDistance = 25 }, -- bước chân đi theo sau lưng; tạm dùng file Buoc_Gach hạ pitch, có file riêng thì thay
+	-- Ma hiện
+	Hu_Stinger = { Asset = "", Volume = 1, Group = "Music" }, -- 2D: tiếng đập khi ma hiện, 1–1,5 giây, cắt sạch khoảng lặng đầu file; trống thì dùng tạm Stinger_Chase
+	Hu_MaGao = { Asset = "", Volume = 0.9, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 30 }, -- 3D tại ma: gào ngắn, méo, khoảng 1 giây
+	Hu_MaBienMat = { Asset = "", Volume = 0.8, MinDistance = 2, MaxDistance = 20 }, -- 3D tại ma: âm hút ngược khi ma tan, khoảng 1 giây
+	-- Chưa dùng (để sẵn cho ma đuổi, giường KTX, mốc 2 giờ)
+	Hu_GiuongSat = { Asset = "", Volume = 0.8, MinDistance = 3, MaxDistance = 25 }, -- giường sắt kẽo kẹt, 1–2 giây
+	Hu_MaChay = { Asset = "", Volume = 0.9, Looping = true, MinDistance = 4, MaxDistance = 50 }, -- bước chân trần chạy nhanh, lặp
+	Hu_MaRu = { Asset = "", Volume = 0.8, Looping = true, MinDistance = 4, MaxDistance = 60 }, -- tiếng rú lặp khi ma đuổi
+	Hu_KenTapHop = { Asset = "", Volume = 0.7, Group = "Ambience" }, -- 2D: kèn tập hợp vang xa, 4–6 giây (dùng kèn, không dùng còi để khỏi lẫn với Guard)
+	Hu_BuocDeuXa = { Asset = "", Volume = 0.6, Group = "Ambience" }, -- 2D: cả trung đội bước đều ở xa, 6–10 giây
 }
 
 local Monsters: { [string]: MonsterAudio } = {
@@ -116,7 +137,8 @@ local Monsters: { [string]: MonsterAudio } = {
 			Leave = "Guard_Patrol",
 		},
 		Enter = {
-			Chase = "Guard_Alert",
+			Chase = "Guard_Alert", -- phát hiện: âm bắt đầu (Loop.Chase lặp tiếp suốt lúc dí)
+			Catch = "Guard_Catch", -- bắt được: âm cuối (Loop.Chase tự tắt vì Catch không có âm lặp)
 		},
 		ChaseStinger = "Stinger_Chase",
 	},
