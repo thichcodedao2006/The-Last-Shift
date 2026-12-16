@@ -168,6 +168,8 @@ type Monster = {
 	routeDwell: { number }, -- giây đứng nhìn ở từng điểm tuyến (thuộc tính Dung), 0 = không dừng
 	routeDir: number, -- 1 hoặc -1: chiều đi tuyến (tới cuối tuyến có thể đảo chiều, ReverseChance)
 	dwellUntil: number, -- đang đứng nhìn ở điểm tuyến tới mốc này
+	pauseUntil: number, -- (17/12) dí quá ChaseMaxSeconds: đứng yên tới mốc này rồi về tuyến
+	relentless: boolean, -- (17/12) chạy về nhà an toàn: dí không ngừng (SetRelentless), hết lượt dí thì tắt
 	dwellIndex: number, -- điểm tuyến đã đứng nhìn gần nhất (không đứng lại 2 lần liền)
 	slot: string?, -- chỗ của Guard (G1, G2, G3); mỗi chỗ có tối đa 3 tuyến theo kịch bản (Variant)
 	variant: string?, -- kịch bản tuyến đang đi: DauDem, GiuaDem, MatDien
@@ -251,11 +253,45 @@ end
 
 -- Thông số theo loại quái: Config.<Kind>.<key> (vd Config.Guard.PatrolSpeed) đè lên Config.Monster.<key>.
 -- Giá trị là bảng theo đêm ({ [1] = 8, [2] = 10 }) thì lấy theo đêm hiện tại.
+-- Tiến độ task của đêm 0–1 (TasksDone / TasksTotal); chưa có task thì 0
+local function taskProgress(): number
+	local taskService = services.TaskService
+	if taskService == nil or taskService.Progress == nil then
+		return 0
+	end
+	local done, _, total = taskService.Progress()
+	if type(done) ~= "number" or type(total) ~= "number" or total <= 0 then
+		return 0
+	end
+	return math.clamp(done / total, 0, 1)
+end
+
+-- Nội suy Min → Max theo tiến độ task (Config.Monster.TaskScaling, ChaseMaxSeconds)
+local function byTasks(range: { Min: number, Max: number }): number
+	return range.Min + (range.Max - range.Min) * taskProgress()
+end
+
+local SCALED: { [string]: number } = {} -- khoá → 1 (nhân) hoặc -1 (chia) theo Config.Monster.TaskScaling
+for _, key in Config.Monster.TaskScaling.Keys do
+	SCALED[key] = 1
+end
+for _, key in Config.Monster.TaskScaling.InverseKeys do
+	SCALED[key] = -1
+end
+
 local function tuning(monster: Monster, key: string): any
 	local own = (Config :: any)[monster.kind]
 	local value = if type(own) == "table" and own[key] ~= nil then own[key] else (Config.Monster :: any)[key]
 	if type(value) == "table" and value[1] ~= nil and type(value[1]) == "number" and #value <= 3 then
-		return value[currentNight()] or value[1]
+		value = value[currentNight()] or value[1]
+	end
+	local scale = SCALED[key]
+	if scale and type(value) == "number" then
+		local scaling = Config.Monster.TaskScaling :: any
+		local minByKey = scaling.MinByKey or {}
+		local maxByKey = scaling.MaxByKey or {}
+		local factor = byTasks({ Min = minByKey[key] or scaling.Min, Max = maxByKey[key] or scaling.Max })
+		return if scale > 0 then value * factor else value / factor
 	end
 	return value
 end
@@ -799,6 +835,7 @@ local function endChase(monster: Monster)
 		return
 	end
 	monster.target = nil
+	monster.relentless = false
 	monster.chaseGoal = nil
 	monster.safeWaitUntil = 0
 	--monster.humanoid.WalkSpeed = Config.Monster.PatrolSpeed\
@@ -1142,6 +1179,27 @@ local function chase(monster: Monster)
 	end
 	local target = monster.target :: Player
 	local targetRoot = rootOf(target)
+	-- (17/12) Dí quá ChaseMaxSeconds (12 → 20 giây theo task): bỏ dí, đứng yên ChaseGiveUpPause giây rồi về tuyến
+	-- (17/12) Chạy về nhà an toàn (SetRelentless): dí không ngừng, luôn biết chỗ người đó. Người đó vào khu an toàn,
+	-- gục hoặc hết bắt được thì thả ra, về tuyến ngay (không chờ, không bỏ qua) để NightDirector giao người khác
+	if monster.relentless then
+		if targetRoot == nil or not catchable(target) or services.WorldService.IsSafe(targetRoot.Position) then
+			print(`[MonsterAI] {monster.model.Name} thôi dí {target.Name} (về nhà an toàn / gục): chờ giao người khác`)
+			endChase(monster)
+			stop(monster)
+			monster.rejoin = true
+			setState(monster, "Patrol")
+			return
+		end
+		monster.lastSeenPos = targetRoot.Position
+		monster.lastSeenAt = now
+	end
+	local maxChase = byTasks(m.ChaseMaxSeconds)
+	if not monster.relentless and now - monster.chaseStartedAt >= maxChase then
+		giveUpChase(monster, target, `dí quá {math.floor(maxChase + 0.5)} giây`)
+		monster.pauseUntil = now + m.ChaseGiveUpPause
+		return
+	end
 	if now < monster.alertUntil then
 		-- Đang sững: chưa đi, chưa bắt; giữ mốc thấy / tiến triển để không tính là mất dấu hay kẹt
 		monster.chaseAnchor = monster.root.Position
@@ -1159,7 +1217,7 @@ local function chase(monster: Monster)
 	-- Quái tới gần nhà an toàn (41, 42, 33): đứng yên nhìn người đó SafeZoneStareSeconds giây (Thành 15/12) rồi bỏ dí,
 	-- về tuyến, bỏ qua người đó GiveUpIgnoreSeconds (Thành 14/12)
 	local nearSafe = tuning(monster, "SafeZoneGiveUpDistance")
-	if type(nearSafe) == "number" and safeDistance(monster.root.Position) <= nearSafe then
+	if type(nearSafe) == "number" and not monster.relentless and safeDistance(monster.root.Position) <= nearSafe then
 		local stare = tuning(monster, "SafeZoneStareSeconds") or 0
 		monster.chaseProgressAt = now -- đứng nhìn không tính là kẹt
 		if monster.safeWaitUntil == 0 then
@@ -1270,6 +1328,10 @@ end
 
 
 local function think(monster: Monster)
+	if os.clock() < monster.pauseUntil then
+		stop(monster) -- vừa bỏ dí vì dí quá lâu: đứng yên, không nhìn không nghe
+		return
+	end
 	local state = monster.state
 	local quiet = os.clock() < monster.quietUntil
 	if monster.spotted and (state == "Patrol" or state == "Suspicious") and not quiet then
@@ -2282,6 +2344,8 @@ local function register(model: Model, kind: string): Monster?
 		routeDwell = {},
 		routeDir = 1,
 		dwellUntil = 0,
+		pauseUntil = 0,
+		relentless = false,
 		dwellIndex = 0,
 		slot = nil,
 		variant = nil,
@@ -2494,7 +2558,7 @@ function MonsterAI.Hunt(model: Model, p: Player, lunge: boolean?): boolean
 	local monster = monsters[model]
 	local root = rootOf(p)
 	if monster == nil or root == nil or not aiEnabled or monster.suppressedAt ~= nil or monster.breaching
-		or os.clock() < monster.stunnedUntil or monster.state == "Catch"
+		or os.clock() < monster.stunnedUntil or os.clock() < monster.pauseUntil or monster.state == "Catch"
 		or not catchable(p) or services.WorldService.IsSafe(root.Position) then
 		return false
 	end
@@ -2505,6 +2569,34 @@ function MonsterAI.Hunt(model: Model, p: Player, lunge: boolean?): boolean
 	monster.lunging = lunge == true
 	monster.alertUntil = 0 -- bị gọi dí thẳng (vd Guard bị chiếu đèn lúc đang sững): đuổi luôn
 	model:SetAttribute("AlertUntil", nil)
+	return true
+end
+
+-- Người quái đang dí (nil: không dí)
+function MonsterAI.TargetOf(model: Model): Player?
+	local monster = monsters[model]
+	return if monster and monster.state == "Chase" then monster.target else nil
+end
+
+-- (17/12) Dí không ngừng (chạy về nhà an toàn): bỏ giới hạn thời gian dí, không mất dấu, không đứng nhìn gần nhà
+-- an toàn; người bị dí vào khu an toàn / gục thì thả ra ngay. Tự tắt khi hết lượt dí. Trả false nếu quái không đang dí
+function MonsterAI.SetRelentless(model: Model, on: boolean): boolean
+	local monster = monsters[model]
+	if monster == nil or monster.state ~= "Chase" or monster.target == nil then
+		return false
+	end
+	monster.relentless = on
+	return true
+end
+
+-- Bỏ dí, về tuyến; bỏ qua người đó GiveUpIgnoreSeconds (Thành 17/12: lúc chạy về nhà an toàn mỗi người chỉ bị
+-- một Guard dí). Trả false nếu quái không đang dí
+function MonsterAI.GiveUp(model: Model, reason: string): boolean
+	local monster = monsters[model]
+	if monster == nil or monster.state ~= "Chase" or monster.target == nil then
+		return false
+	end
+	giveUpChase(monster, monster.target, reason)
 	return true
 end
 

@@ -688,6 +688,69 @@ local function armRandom()
 	end
 end
 
+-- (Thành 17/12) Hù gương: cửa (Model tag Door có KhoaKhiHuGuong = true) cùng phòng với gương, cách tối đa
+-- MirrorDoorRange stud, tự đóng và khoá suốt cảnh hù rồi mở khoá lại (cánh vẫn đóng). Cùng phòng: tia từ mặt gương
+-- tới tâm cửa (Attribute TamCua, không có thì tâm hộp bao) không vướng tường (chạm chính cửa hoặc không chạm gì)
+local mirrorLocked: { [Instance]: boolean } = {}
+
+local function lockMirrorDoors(mirror: BasePart)
+	local c = Config.Scare
+	local range = c.MirrorDoorRange or 0
+	if range <= 0 then
+		return
+	end
+	local characters = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(characters, p.Character)
+		end
+	end
+	local params = rayParams(characters)
+	local from = mirror.Position + openNormal(mirror) * 0.5
+	local seconds = busyFor("Mirror")
+	for _, door in CollectionService:GetTagged("Door") do
+		if door:GetAttribute("KhoaKhiHuGuong") ~= true or not door:IsA("Model") or not door:IsDescendantOf(workspace)
+			or door:GetAttribute("Locked") == true then
+			continue
+		end
+		-- TamCua: tâm cánh lúc đóng (cửa đang mở thì hộp bao lệch theo cánh, tia đo sai phòng)
+		local tam = door:GetAttribute("TamCua")
+		local center = if typeof(tam) == "Vector3" then tam else (door :: Model):GetBoundingBox().Position
+		if (center - mirror.Position).Magnitude > range then
+			continue
+		end
+		-- Cửa có ObjectValue "GuongKhoa" (trỏ tới gương) thì chỉ khoá theo đúng gương đó (gương gắn sau vách che, tia
+		-- tới cửa bị vách chắn dù cùng phòng); không có thì đo bằng tia
+		local linked, listed = false, false
+		for _, child in door:GetChildren() do
+			if child.Name == "GuongKhoa" and child:IsA("ObjectValue") then
+				listed = true
+				linked = linked or child.Value == mirror
+			end
+		end
+		if listed then
+			if not linked then
+				continue
+			end
+		else
+			local hit = workspace:Raycast(from, center - from, params)
+			if hit and not hit.Instance:IsDescendantOf(door) then
+				continue -- khác phòng
+			end
+		end
+		services.DoorService.Close(door)
+		door:SetAttribute("Locked", true)
+		mirrorLocked[door] = true
+		print(`[ScareService] Hù gương: đóng và khoá {door:GetFullName()} {seconds} giây`)
+		task.delay(seconds, function()
+			if mirrorLocked[door] then
+				mirrorLocked[door] = nil
+				door:SetAttribute("Locked", false)
+			end
+		end)
+	end
+end
+
 -- Gương gài vừa hù xong: hết gài, MirrorRearmSeconds sau mới gài gương tiếp
 local function mirrorFired(mirror: BasePart)
 	armed[mirror] = nil
@@ -752,6 +815,7 @@ local function stepMirrors(dt: number, _now: number)
 		local lamp = armed[mirror]
 		mirrorFired(mirror) -- hết gài: đèn thôi chớp (client tắt hẳn đèn trong lúc hù rồi trả về bình thường)
 		t.lookMirror, t.lookTime = nil, 0
+		lockMirrorDoors(mirror)
 		fire(p, "Mirror", mirror, lamp)
 	end
 end
@@ -1028,6 +1092,7 @@ local function registerDebug()
 			if armed[m] then
 				mirrorFired(m)
 			end
+			lockMirrorDoors(m)
 			fire(p, "Mirror", mirror, lamp)
 			print(`[ScareService] Hù gương {mirror:GetFullName()} (cách {math.floor(((mirror :: BasePart).Position - root.Position).Magnitude)} stud)`)
 		elseif what == "ajar" then

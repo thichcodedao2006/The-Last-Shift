@@ -24,6 +24,7 @@ export type MonsterAudio = {
 	Loop: { [string]: string }?, -- AIState → id âm lặp gắn trên HumanoidRootPart của quái
 	Enter: { [string]: string }?, -- AIState → id âm phát một lần khi quái vừa vào trạng thái đó
 	ChaseStinger: string?, -- id âm 2D phát cho người vừa bị quái loại này dí (Attribute ChasedBy)
+	LoopAfterTasks: { [string]: number }?, -- AIState → âm lặp chỉ phát khi đêm đã xong ít nhất bấy nhiêu task
 }
 
 local Sounds: { [string]: Sound } = {
@@ -161,6 +162,7 @@ local Monsters: { [string]: MonsterAudio } = {
 			Catch = "Guard_Catch", -- bắt được: âm cuối (Loop.Chase tự tắt vì Catch không có âm lặp)
 		},
 		ChaseStinger = "Stinger_Chase",
+		LoopAfterTasks = { Chase = 2 }, -- (Thành 17/12) tiếng gừ lúc dí chỉ có từ khi xong 2 task
 	},
 	Intruder = {
 		ChaseStinger = "Stinger_Chase", -- (Thành 02/12) bị Intruder dí cũng nghe cảnh báo, chung file với Guard

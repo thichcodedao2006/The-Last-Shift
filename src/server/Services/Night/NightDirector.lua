@@ -5,6 +5,9 @@
 --   Night   : chốt danh sách người, NightClock.Reset, bốc task, đầy sanity, đưa mọi người về nhà bảo vệ 41
 --             (SpawnLocation). Chờ StartDelaySeconds rồi cho đồng hồ chạy và thả quái ở mỗi khu có task.
 --   Gate    : 6h (NightClock.Dawn) hủy task dở, ghi NightState.GateOpenUntil (giờ server), mở cổng GateOpenSeconds.
+--             Đêm chạy về nhà an toàn (Config.Night.RunHomeByNight, Đêm 1): không mở cổng. 5h: NightState.RunHome = true,
+--             mọi Guard dí người gần nhất (mỗi người tối đa 1 Guard). Mọi người còn sống vào khu an toàn bất kỳ → thắng
+--             "SafeHome", cả nhóm mở đêm sau; 6h: ai trong khu an toàn sống sót và mở đêm sau, không ai thì thua "NotHome".
 --   Ended   : xét thắng thua, dọn quái, ghi NightState.Result/ResultReason, in tổng kết, phát Ended(result).
 -- Thắng thua (GDD 2.2):
 --   - Mọi người của đêm đều Dead (hết sanity) → thua "AllDead", ở bất kỳ lúc nào.
@@ -17,7 +20,8 @@
 -- Lệnh debug: /debug night                → phase, đêm, người chơi, giờ cổng còn lại
 --             /debug night start          → bỏ qua chờ đủ người
 --             /debug start                → như trên, gõ cho nhanh
---             /debug night dawn           → mở cổng ngay (bỏ qua đồng hồ)
+--             /debug night dawn           → mở cổng ngay (bỏ qua đồng hồ); đêm chạy về nhà: kết thúc như 6h
+--             /debug night run            → đêm chạy về nhà an toàn: bắt đầu ngay (Guard dí, như 5h)
 --             /debug night end win|lose   → kết thúc đêm ngay
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -111,7 +115,8 @@ end
 
 -- Kết thúc đêm ---------------------------------------------------------------
 
-local function endNight(won: boolean, reason: string, survivors: { Player })
+-- unlocked: người được mở đêm sau (nil: mọi người của đêm, NightProgress)
+local function endNight(won: boolean, reason: string, survivors: { Player }, unlocked: { Player }?)
 	if phase == "Ended" then
 		return
 	end
@@ -126,12 +131,14 @@ local function endNight(won: boolean, reason: string, survivors: { Player })
 		Survivors = survivors,
 		TasksDone = done,
 		TasksMin = minimum,
+		Unlocked = unlocked,
 	}
 
 	for _, model in services.MonsterAI.All() do
 		model:Destroy()
 	end
 	nightState:SetAttribute("GateOpenUntil", nil)
+	nightState:SetAttribute("RunHome", nil)
 	nightState:SetAttribute("Result", if won then "Won" else "Lost")
 	nightState:SetAttribute("ResultReason", reason)
 
@@ -197,9 +204,161 @@ local function checkGate(final: boolean)
 	end
 end
 
--- 6h: hủy task dở, mở cổng
+-- Chạy về nhà an toàn (Thành 17/12, Config.Night.RunHomeByNight) ----------------------------------
+-- 5h (đồng hồ không bị khoá thiếu task): mọi Guard dí người gần nhất, mỗi người tối đa 1 Guard; NightState.RunHome
+-- = true để HUD báo chạy về. Mọi người còn sống vào khu an toàn bất kỳ thì thắng; 6h ai ở ngoài là thua.
+local runHomeStarted = false
+local chaserOf: { [Model]: Player } = {} -- Guard → người được giao dí
+local nextAssignAt = 0
+
+local function runHomeNight(): boolean
+	return Config.Night.RunHomeByNight[night] == true
+end
+
+local function isHome(p: Player): boolean
+	local root = rootOf(p)
+	return root ~= nil and services.WorldService.IsSafe(root.Position)
+end
+
+-- Gán Guard rảnh cho người còn ở ngoài chưa có Guard dí: cặp gần nhau nhất trước. Guard khác lỡ dí trùng người
+-- đã có Guard thì cho bỏ dí, về tuyến.
+local function assignChasers()
+	local outside: { [Player]: boolean } = {}
+	for _, p in alivePlayers() do
+		if not isHome(p) and services.PlayerState.Get(p) ~= "Downed" then -- người gục thì Guard thả ra, dí người khác
+			outside[p] = true
+		end
+	end
+	local guards: { Model } = {}
+	for _, model in services.MonsterAI.All() do
+		if model.Parent ~= nil and model:GetAttribute("Kind") == "Guard" then
+			table.insert(guards, model)
+		end
+	end
+	-- Giữ cặp còn đang dí đúng người; bỏ cặp đã hết (người về tới, chết, Guard bắt xong / mất dấu)
+	local taken: { [Player]: Model } = {}
+	for model, p in chaserOf do
+		if model.Parent == nil or not outside[p] or services.MonsterAI.TargetOf(model) ~= p or taken[p] then
+			chaserOf[model] = nil
+		else
+			taken[p] = model
+		end
+	end
+	-- Guard ngoài danh sách tự thấy và dí người đã có Guard: bỏ dí
+	for _, model in guards do
+		local target = services.MonsterAI.TargetOf(model)
+		if chaserOf[model] == nil and target and taken[target] then
+			services.MonsterAI.GiveUp(model, "chạy về nhà an toàn: người đã có Guard dí")
+		elseif chaserOf[model] == nil and target and outside[target] then
+			chaserOf[model] = target -- tự dí người chưa có ai: nhận luôn
+			taken[target] = model
+			services.MonsterAI.SetRelentless(model, true)
+		end
+	end
+	-- Ghép cặp mới
+	local candidates: { { model: Model, p: Player, d: number } } = {}
+	for _, model in guards do
+		if chaserOf[model] == nil and services.MonsterAI.TargetOf(model) == nil then
+			local here = model:GetPivot().Position
+			for p in outside do
+				local root = rootOf(p)
+				if taken[p] == nil and root then
+					table.insert(candidates, { model = model, p = p, d = (root.Position - here).Magnitude })
+				end
+			end
+		end
+	end
+	table.sort(candidates, function(a, b)
+		return a.d < b.d
+	end)
+	for _, pair in candidates do
+		if chaserOf[pair.model] == nil and taken[pair.p] == nil then
+			if services.MonsterAI.Hunt(pair.model, pair.p, true) then
+				services.MonsterAI.SetRelentless(pair.model, true) -- dí không ngừng tới khi người đó về nhà an toàn / gục
+				chaserOf[pair.model] = pair.p
+				taken[pair.p] = pair.model
+			end
+		end
+	end
+end
+
+local function startRunHome()
+	if runHomeStarted then
+		return
+	end
+	runHomeStarted = true
+	nightState:SetAttribute("RunHome", true)
+	print(`[NightDirector] Đêm {night}: 5h, Guard dí, chạy về nhà an toàn!`)
+	assignChasers()
+end
+
+-- Kết thúc kiểu chạy về nhà. final: tới 6h
+local function finishRunHome(final: boolean)
+	local alive = alivePlayers()
+	local home = {}
+	for _, p in alive do
+		if isHome(p) then
+			table.insert(home, p)
+		end
+	end
+	if #alive > 0 and #home == #alive then
+		endNight(true, "SafeHome", home) -- mọi người còn sống về tới: cả nhóm mở đêm sau
+	elseif final then
+		if #home > 0 then
+			endNight(true, "SafeHome", home, home) -- 6h: chỉ ai về tới mới sống sót và mở đêm sau
+		else
+			endNight(false, "NotHome", {})
+		end
+	end
+end
+
+local function stepRunHome()
+	if phase ~= "Night" or not runHomeNight() then
+		return
+	end
+	if not runHomeStarted then
+		local clock = nightState:GetAttribute("Clock")
+		if type(clock) == "number" and clock >= Config.Night.RunHomeMinute and nightState:GetAttribute("Locked") ~= true then
+			startRunHome()
+		end
+		return
+	end
+	local now = os.clock()
+	if now >= nextAssignAt then
+		nextAssignAt = now + Config.Night.RunHomeAssignSeconds
+		assignChasers()
+	end
+	finishRunHome(false)
+end
+
+-- Guard ra muộn (Thành 17/12, Config.Night.LateSpawns): xong đủ AfterTasks task thì thả thêm một con ở khu Zone
+-- (khu riêng, không có task, vd tuyến quanh sân cờ Đêm 1)
+local lateSpawned: { [number]: boolean } = {}
+
+local function stepLateSpawns()
+	local list = (Config.Night.LateSpawns or {})[night]
+	if phase ~= "Night" or list == nil then
+		return
+	end
+	local kind = Config.Night.MonsterByNight[night]
+	local done = services.TaskService.Progress()
+	for i, entry in list do
+		if not lateSpawned[i] and kind and done >= entry.AfterTasks then
+			lateSpawned[i] = true
+			local model = services.MonsterAI.Spawn(kind, entry.Zone)
+			local route = if model then model:GetAttribute("Route") else nil
+			print(`[NightDirector] Xong {done} task: thả thêm {kind} khu {entry.Zone} ({route or "lỗi"})`)
+		end
+	end
+end
+
+-- 6h: hủy task dở, mở cổng (đêm chạy về nhà an toàn thì kết thúc luôn)
 local function openGate()
 	if phase ~= "Night" then
+		return
+	end
+	if runHomeNight() then
+		finishRunHome(true)
 		return
 	end
 	setPhase("Gate")
@@ -496,10 +655,15 @@ local function nightCommand(_p: Player, action: string?, value: string?)
 			error("Chỉ dùng được khi đang ở phase Night")
 		end
 		openGate()
+	elseif action == "run" then
+		if phase ~= "Night" or not runHomeNight() then
+			error("Chỉ dùng được ở phase Night của đêm chạy về nhà an toàn (Config.Night.RunHomeByNight)")
+		end
+		startRunHome()
 	elseif action == "end" and (value == "win" or value == "lose") then
 		endNight(value == "win", "Debug", if value == "win" then alivePlayers() else {})
 	elseif action ~= nil then
-		error("Dùng: /debug night [start | dawn | end win|lose]")
+		error("Dùng: /debug night [start | dawn | run | end win|lose]")
 	end
 	printStatus()
 end
@@ -574,6 +738,9 @@ function NightDirector.Start()
 	while phase ~= "Ended" do
 		if phase == "Gate" then
 			checkGate(workspace:GetServerTimeNow() >= gateEndsAt)
+		else
+			stepLateSpawns()
+			stepRunHome()
 		end
 		task.wait(CHECK_SECONDS)
 	end

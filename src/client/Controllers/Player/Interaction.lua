@@ -135,6 +135,25 @@ local function findFocus(): Instance?
 	end
 	local stateValue = player:GetAttribute("State")
 	local state = if typeof(stateValue) == "string" then stateValue else "Alive"
+	if state == "Hiding" then
+		-- (Thành 17/12) Đang trốn: luôn chọn chỗ trốn mình đang ở (gần nhất trong tầm), không cần nhắm camera vào
+		-- cửa tủ, để nút E "ra" hiện ngay
+		local spot: Instance? = nil
+		local spotDistance = math.huge
+		for _, instance in CollectionService:GetTagged("HidingSpot") do
+			if CollectionService:HasTag(instance, INTERACTABLE_TAG) and instance:GetAttribute("InteractDisabled") ~= true then
+				local position = positionOf(instance)
+				local range = instance:GetAttribute("InteractRange")
+				if position and typeof(range) == "number" then
+					local distance = (position - root.Position).Magnitude
+					if distance <= range and distance < spotDistance then
+						spot, spotDistance = instance, distance
+					end
+				end
+			end
+		end
+		return spot
+	end
 	local camera = workspace.CurrentCamera
 	local eye = camera.CFrame.Position
 	local look = camera.CFrame.LookVector
@@ -412,7 +431,7 @@ local function render()
 	end
 	showPrompt(focus, focus ~= nil, false)
 	label.Text = if focus then textOf(focus) else ""
-	highlight.Adornee = focus
+	highlight.Adornee = if player:GetAttribute("State") == "Hiding" then nil else focus -- trong tủ: không viền tủ
 end
 
 function Interaction.Start()

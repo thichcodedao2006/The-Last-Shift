@@ -1,6 +1,7 @@
 --!strict
 -- Sau mỗi đêm: lưu tiến trình rồi đưa cả nhóm về lobby 
---   Thắng Đêm N: mở Đêm N+1 cho mọi người của đêm còn trong trận (kể cả người đã hết sanity).
+--   Thắng Đêm N: mở Đêm N+1 cho mọi người của đêm còn trong trận (kể cả người đã hết sanity), hoặc chỉ những người
+--   trong result.Unlocked nếu có (đêm chạy về nhà an toàn, tới 6h).
 --   Lương và XP chưa làm: chỗ cộng tiền đánh dấu TODO (PayrollService).
 -- Vào thẳng map, không qua xe ở lobby (không phải reserved server): đưa về lobby.
 local Players = game:GetService("Players")
@@ -60,12 +61,14 @@ local function onEnded(result: Types.NightResult)
 	local list = services.NightDirector.Players()
 	if result.Won then
 		local nextNight = math.min(result.Night + 1, MAX_NIGHT)
-		for _, p in list do
+		-- Unlocked (Thành 17/12): đêm chạy về nhà an toàn, tới 6h chỉ ai về tới mới được mở
+		local unlocked = result.Unlocked or list
+		for _, p in unlocked do
 			PlayerData.Update(p, function(data)
 				data.UnlockedNight = math.max(data.UnlockedNight, nextNight)
 			end)
 		end
-		print(`[NightProgress] Thắng Đêm {result.Night}: mở tới Đêm {nextNight} cho {#list} người`)
+		print(`[NightProgress] Thắng Đêm {result.Night}: mở tới Đêm {nextNight} cho {#unlocked}/{#list} người`)
 	end
 	-- TODO PayrollService: cộng lương/XP theo bảng GDD 4.12 tại đây, trước khi về lobby
 

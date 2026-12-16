@@ -17,6 +17,7 @@ export type NightResult = {
 	Survivors: { Player },  
 	TasksDone: number,
 	TasksMin: number,
+	Unlocked: { Player }?, -- người được mở đêm sau khi thắng; nil thì mọi người của đêm (Thành 17/12)
 }
 
 return {}

@@ -266,6 +266,13 @@ function NightClock.Start()
 	Services.TaskService.TaskDone:Connect(function()
 		refreshLock()
 		NightClock.Advance(Config.Task.MinutesPerTask)
+		-- (Thành 17/12) Xong task cuối của đêm có JumpOnAllDoneByNight: nhảy thẳng tới mốc đó (Đêm 1: 5h, vào pha
+		-- chạy về nhà an toàn); đồng hồ đã qua mốc thì giữ nguyên
+		local jump = (CLOCK.JumpOnAllDoneByNight or {})[Services.NightDirector.Night()]
+		if jump and allTasksDone() and now < jump and not dawn then
+			print(`[NightClock] Xong hết task: nhảy {formatTime(now)} → {formatTime(jump)}`)
+			setNow(jump)
+		end
 	end)
 
 	Services.DebugService.Register("clock", clockCommand)

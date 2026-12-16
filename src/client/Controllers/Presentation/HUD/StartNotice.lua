@@ -6,9 +6,13 @@
 --   StartAt (NightDirector chờ StartDelaySeconds trước khi đồng hồ chạy): "Bắt đầu sau 3"
 --   Sự kiện cúp điện (EventDirector): PowerWarnAt → "Loa: sắp cúp điện! (5)"; PowerFixBy → "Mất điện! Sửa ở trạm điện 06 · còn 3:42";
 --                      PowerFixedAt / PowerDeadAt → báo vài giây "Đã có điện lại" / "Too late: no power until dawn".
+--   RunHome (Thành 17/12, Đêm 1 lúc 5h, NightDirector): "Guards are coming! Run to a safe house!"; mình đã vào
+--                      khu an toàn (Attribute InSafeZone) thì "You're safe. Waiting for others (1/2)".
 --   Còn lại thì ẩn.
 -- Đọc ReplicatedStorage.NightState: Phase, WaitPlayers, WaitExpected, WaitEndsAt, StartAt (giờ server, do NightDirector ghi).
 -- Chữ cỡ một nửa đồng hồ, cùng font Special Elite, trắng viền đen.
+local Players = game:GetService("Players")
+
 local Util = require(script.Parent.Util)
 
 local StartNotice = {}
@@ -109,6 +113,23 @@ local function textNow(state: Instance): string?
 	local left = secondsUntil(state:GetAttribute("StartAt"))
 	if left then
 		return `Starting in {left}`
+	end
+	local me = Players.LocalPlayer
+	-- đang gục: chỗ này dành cho đồng hồ gục và hướng dẫn hồi sinh (Downed), không chồng chữ
+	if state:GetAttribute("RunHome") == true and phase == "Night" and me:GetAttribute("State") ~= "Downed" then
+		if me:GetAttribute("InSafeZone") == true then
+			local home, total = 0, 0
+			for _, p in Players:GetPlayers() do
+				if p:GetAttribute("State") ~= "Dead" then
+					total += 1
+					if p:GetAttribute("InSafeZone") == true then
+						home += 1
+					end
+				end
+			end
+			return `You're safe. Waiting for others ({home}/{total})`
+		end
+		return "Guards are coming! Run to a safe house!"
 	end
 	return powerText(state)
 end

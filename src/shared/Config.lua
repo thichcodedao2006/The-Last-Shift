@@ -15,6 +15,9 @@ Config.Clock = {
 	-- Mốc sự kiện bắt buộc theo đêm (phút game): điểm danh 3h đêm 2, còi tập hợp 4h30 đêm 3 (GDD 4.5)
 	MarksByNight = { [2] = { 180 }, [3] = { 270 } },
 	NormalSpeedBeforeMarkMinutes = 30, -- đang ×4 thì về tốc độ thường 30 phút game trước mốc
+	-- (Thành 17/12) Xong task cuối thì đồng hồ nhảy thẳng tới phút này (đã qua thì giữ nguyên). Đêm 1: 5h = bắt đầu
+	-- chạy về nhà an toàn (Config.Night.RunHomeMinute)
+	JumpOnAllDoneByNight = { [1] = 300 } :: { [number]: number },
 }
 
 Config.Task = {
@@ -241,6 +244,25 @@ Config.Knockdown = {
 }
 
 Config.Monster = {
+	-- (Thành 17/12) Quái mạnh dần theo task đã xong của đêm (TasksDone / TasksTotal), mọi loại quái:
+	--   hệ số = Min (0,85) khi chưa xong task nào → Max (1,5) khi xong hết. Khoá trong Keys nhân hệ số (to hơn = mạnh hơn),
+	--   khoá trong InverseKeys chia hệ số (thời gian phát hiện: nhỏ hơn = mạnh hơn).
+	TaskScaling = {
+		Min = 0.85, -- (Thành 17/12: 0,8 → 0,7 → 0,85)
+		Max = 1.5, -- (Thành 17/12: 1,2 → 1,5)
+		-- Khoá có mức đầu đêm riêng (thay Min), vẫn lên tới Max (Thành 17/12: nhìn và nghe chạy không yếu đi đầu đêm)
+		MinByKey = { SightRange = 1, SightAngle = 1, HearRadiusRun = 1, NoticeSeconds = 1 } :: { [string]: number },
+		-- Khoá có mức cuối riêng (thay Max). Thành 17/12: tốc độ đuổi Guard/Intruder (gốc 18 → 22) xong hết task
+		-- chỉ lên bắt đầu đuổi 19, đuổi tối đa 22,5 (người chạy 20)
+		MaxByKey = { ChaseStartSpeed = 19 / 18, ChaseSpeed = 22.5 / 22 } :: { [string]: number },
+		Keys = { "PatrolSpeed", "ChaseStartSpeed", "ChaseSpeed", "SightRange", "SightAngle", "InstantRange",
+			"HearRadius", "HearRadiusRun", "HearRadiusSlow", "TouchRadius", "LoseTrackSeconds" },
+		InverseKeys = { "NoticeSeconds", "TouchSeconds", "AlertSeconds" },
+	},
+	-- (Thành 17/12) Dí lâu nhất bấy nhiêu giây (theo task như trên: Min lúc chưa xong task → Max lúc xong hết);
+	-- hết giờ thì bỏ dí, đứng yên ChaseGiveUpPause giây rồi về tuyến, bỏ qua người đó GiveUpIgnoreSeconds
+	ChaseMaxSeconds = { Min = 12, Max = 20 },
+	ChaseGiveUpPause = 2,
 	PatrolSpeed = 16,
 	ChaseSpeed = 25,              -- 23 → 25 (Thành 01/12)
 	ChaseRampSeconds = 4,         -- tăng tốc ChaseStartSpeed → 25 trong 4 giây
@@ -292,9 +314,17 @@ Config.Monster = {
 		{ Path = "Khu1.01_NoiThat.01-L8.TuSat_DBD", Note = "tủ sắt L8 tòa 01 sát cửa bắc, dày 1,4 stud" },
 		{ Path = "Khu1.01_NoiThat.01-L7.BanChong_1a", Note = "2 chồng bàn L7 tòa 01, khe giữa 1,6 stud" },
 		{ Path = "Khu1.01_NoiThat.01-L7.BanChong_2a" },
-		{ Name = "BacDa_0712_Nam", Center = Vector3.new(-223.5, 5, -202.4), Size = Vector3.new(5, 6, 3.5),
+		-- (Thành 17/12) Bậc đá lên hiên hội trường 12: chắn hai bên mỗi bậc, dài hết bậc tới mép hiên, để quái không
+		-- kẹt ở góc giữa thành bậc và tường hiên (bậc 5 bước phía tây, 3 bậc 3 bước phía nam và phía đông)
+		{ Name = "BacDa_0712_Nam", Center = Vector3.new(-226, 5.5, -202.15), Size = Vector3.new(10, 7, 3.5),
 			Note = "hai bên bậc đá lên hành lang có mái 07–12: quái cắt góc vào mép sàn hành lang" },
-		{ Name = "BacDa_0712_Bac", Center = Vector3.new(-223.5, 5, -190.4), Size = Vector3.new(5, 6, 3.5) },
+		{ Name = "BacDa_0712_Bac", Center = Vector3.new(-226, 5.5, -190.65), Size = Vector3.new(10, 7, 3.5) },
+		{ Name = "BacDa_12NamTay_T", Center = Vector3.new(-190.75, 6.5, -232.05), Size = Vector3.new(3.5, 7, 5) },
+		{ Name = "BacDa_12NamTay_D", Center = Vector3.new(-181.25, 6.5, -232.05), Size = Vector3.new(3.5, 7, 5) },
+		{ Name = "BacDa_12NamDong_T", Center = Vector3.new(3.25, 6.5, -232.05), Size = Vector3.new(3.5, 7, 5) },
+		{ Name = "BacDa_12NamDong_D", Center = Vector3.new(12.75, 6.5, -232.05), Size = Vector3.new(3.5, 7, 5) },
+		{ Name = "BacDa_12Dong_N", Center = Vector3.new(45.75, 6.5, -202.15), Size = Vector3.new(5.5, 7, 3.5) },
+		{ Name = "BacDa_12Dong_B", Center = Vector3.new(45.75, 6.5, -190.65), Size = Vector3.new(5.5, 7, 3.5) },
 		{ Path = "Khu1.LoaPhatThanh.CotLoa.CotLoa_Khoi",
 			Note = "3 cột loa phát thanh khu 1 (dày 0,6 stud, ngoài trời): Intruder kẹt ở cột gần tòa 01 (-470, -150)" },
 		{ Path = "Khu3.26_SanTapTrung.CotLoa_26.CotLoa_Khoi", Note = "cột loa sân tập trung 26" },
@@ -399,7 +429,7 @@ Config.Guard = {
 	LoseQuietSeconds = 15,      -- mất dấu xong yên 15 giây rồi tuần tiếp
 	CatchQuietSeconds = 15,     -- bắt xong: lùi đi, yên 15 giây
 	SafeZoneWaitSeconds = 5,    -- ✻ đang dí mà người chơi chạy vào khu an toàn: đứng ngoài bấy nhiêu giây rồi bỏ đi
-	StartGraceSeconds = 45,     -- ✻ 45 giây đầu đêm chỉ đi tuần, chưa phát hiện (thời gian đọc bảng)
+	StartGraceSeconds = 30,     -- ✻ (45 → 30, Thành 17/12) 30 giây đầu đêm chỉ đi tuần, chưa phát hiện (thời gian đọc bảng)
 	SpawnMinPlayerDistance = 120, -- xuất hiện cách mọi người chơi ít nhất bấy nhiêu stud…
 	SpawnMinSafeDistance = 60,    -- …và cách khu an toàn ít nhất bấy nhiêu stud
 	ReverseChance = 0.3,        -- tới cuối tuyến 30% đảo chiều
@@ -513,6 +543,7 @@ Config.Scare = {
 	MirrorRange = 10,
 	MirrorLookAngle = 30,
 	MirrorLookSeconds = 0.8,
+	MirrorDoorRange = 15,         -- (Thành 17/12) hù gương: cửa có KhoaKhiHuGuong cùng phòng trong bấy nhiêu stud tự đóng, khoá suốt cảnh hù
 
 	-- Cửa hé (Thành 02/12): cả server mỗi lúc chỉ 1 cửa hé, cạnh 1 người chơi bất kì (cửa bản lề đang đóng, không khoá,
 	-- cách người đó AjarMinRange–AjarRange stud, trước mặt, nhìn thấy; chỉ máy người đó thấy). Mọi cánh hé được quanh
@@ -615,6 +646,19 @@ Config.Night = {
 	--   Part tag TaskBoard: bảng giao task chỉ mở ở đêm có trong Dem (41 cho Đêm 1, 33 cho Đêm 2)
 	--   Part tag ChanKhu: tường chặn khu, chỉ chặn (CanCollide) ở đêm có trong Dem, đêm khác cho đi qua
 	ChanKhuTag = "ChanKhu",
+	-- (Thành 17/12) Kết thúc kiểu "chạy về nhà an toàn" (thay cho mở cổng 6h) ở các đêm này:
+	--   đồng hồ tới RunHomeMinute (chỉ khi không bị khoá thiếu task) thì mọi Guard trên map dí người gần nhất
+	--   (mỗi người tối đa 1 Guard), HUD báo chạy về nhà an toàn. Mọi người còn sống vào khu an toàn bất kỳ
+	--   (41, 42, 33...) thì thắng, cả nhóm mở đêm sau. Tới 6h: ai trong khu an toàn thì sống sót và mở đêm sau,
+	--   ai ở ngoài coi như thua; không ai về tới thì thua.
+	RunHomeByNight = { [1] = true } :: { [number]: boolean },
+	RunHomeMinute = 300,         -- 5h
+	RunHomeAssignSeconds = 1,    -- mỗi bấy nhiêu giây gán lại Guard cho người chưa bị dí
+	-- (Thành 17/12) Guard ra muộn: xong đủ AfterTasks task của đêm thì thả thêm một con trên tuyến của khu Zone
+	-- (khu riêng không có task, chỉ dùng cho con này). Đêm 1: Guard sân cờ (tuyến Khu4_Dem1_SanCo) sau 2 task.
+	LateSpawns = {
+		[1] = { { Zone = 4, AfterTasks = 2 } },
+	} :: { [number]: { { Zone: number, AfterTasks: number } } },
 }
 
 

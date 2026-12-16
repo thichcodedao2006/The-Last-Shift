@@ -290,6 +290,15 @@ local function bindMonster(model: Model, kind: string)
 		local id: string? = nil
 		if root and loops and typeof(state) == "string" then
 			id = loops[state]
+			-- (Thành 17/12) LoopAfterTasks: chưa xong đủ task của đêm thì chưa phát âm lặp này (tiếng gừ lúc dí)
+			local need = spec.LoopAfterTasks and spec.LoopAfterTasks[state]
+			if need then
+				local nightState = ReplicatedStorage:FindFirstChild("NightState")
+				local done = if nightState then nightState:GetAttribute("TasksDone") else nil
+				if typeof(done) ~= "number" or done < need then
+					id = nil
+				end
+			end
 			local alertUntil = model:GetAttribute("AlertUntil")
 			local waitFor = if state == "Chase" and typeof(alertUntil) == "number"
 				then alertUntil - workspace:GetServerTimeNow()
@@ -343,6 +352,12 @@ local function bindMonster(model: Model, kind: string)
 	trove:Connect(model:GetAttributeChangedSignal("AlertUntil"), function()
 		refresh()
 	end)
+	local nightState = ReplicatedStorage:FindFirstChild("NightState")
+	if spec.LoopAfterTasks and nightState then
+		trove:Connect(nightState:GetAttributeChangedSignal("TasksDone"), function()
+			refresh() -- vừa xong đủ task giữa lúc đang dí: bật tiếng ngay
+		end)
+	end
 	trove:Connect(model:GetAttributeChangedSignal("AIState"), function()
 		local state = model:GetAttribute("AIState")
 		local enter: string? = nil

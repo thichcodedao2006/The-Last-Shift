@@ -33,6 +33,8 @@
 -- Lệnh debug: /debug task                      → seed, quãng đường, task được bốc và tiến độ
 --             /debug task step <TaskId|Nhom>    → làm xong ngay bước đang mở của task
 --             /debug task done <TaskId|Nhom>    → làm xong cả task
+--             /debug task next                  → làm xong task tiếp theo trên bảng (Thành 17/12)
+--             /debug task all                   → làm xong mọi task còn lại (Thành 17/12)
 --             /debug task setdone <số>          → đặt số task đã xong (thử HUD, mốc qua đêm)
 -- Muốn chạy lại đúng một ván: đặt Config.Dev.TaskSeed = seed in trong Output.
 local CollectionService = game:GetService("CollectionService")
@@ -812,8 +814,46 @@ local function forceStep(p: Player, run: TaskRun)
 	end
 end
 
+-- Làm xong cả task (mọi bước còn lại)
+local function finishRun(p: Player, run: TaskRun)
+	for _ = 1, #run.steps do
+		if run.done then
+			break
+		end
+		forceStep(p, run)
+	end
+end
+
+-- Task chưa xong, không khoá, theo thứ tự trên bảng
+local function nextOpenRun(): TaskRun?
+	for _, run in runs do
+		if not run.done and run.waitFor == nil then
+			return run
+		end
+	end
+	return nil
+end
+
 local function taskCommand(p: Player, action: string?, value: string?)
-	if (action == "step" or action == "done") and value then
+	if action == "all" or action == "next" then
+		-- (Thành 17/12) all: làm xong mọi task còn lại (task khoá chờ task trước thì làm sau khi mở); next: xong 1 task
+		local count = 0
+		for _ = 1, #runs * 2 do
+			local run = nextOpenRun()
+			if run == nil then
+				break
+			end
+			finishRun(p, run)
+			count += 1
+			if action == "next" then
+				break
+			end
+		end
+		if count == 0 then
+			error("Không còn task nào làm được (đã xong hết hoặc chưa bốc task: /debug night start trước)")
+		end
+		print(`[TaskService] Debug: làm xong {count} task`)
+	elseif (action == "step" or action == "done") and value then
 		local run = findRun(value)
 		if run == nil or run.done then
 			error(`Không có task đang làm: {value}`)
@@ -824,12 +864,7 @@ local function taskCommand(p: Player, action: string?, value: string?)
 		if action == "step" then
 			forceStep(p, run)
 		else
-			for _ = 1, #run.steps do
-				if run.done then
-					break
-				end
-				forceStep(p, run)
-			end
+			finishRun(p, run)
 		end
 	elseif action == "setdone" and value then
 		local count = tonumber(value)
@@ -839,7 +874,7 @@ local function taskCommand(p: Player, action: string?, value: string?)
 		tasksDone = math.clamp(math.floor(count), 0, tasksTotal)
 		writeProgress()
 	elseif action ~= nil then
-		error("Dùng: /debug task [step|done <TaskId|Nhom>] [setdone <số>]")
+		error("Dùng: /debug task [all | next | step|done <TaskId|Nhom> | setdone <số>]")
 	end
 	printStatus()
 end
