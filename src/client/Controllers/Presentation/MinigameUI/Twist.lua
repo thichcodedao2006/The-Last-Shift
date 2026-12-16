@@ -2,7 +2,7 @@
 -- Controllers/Presentation/MinigameUI/Twist (cụm K7 Trình bày, phía client)
 -- Mini game Vặn (MG1) · Khoá vòi ở nhà vệ sinh. Mỗi vòi là một node, mỗi lần tương tác vặn một vòi.
 --   Panel lớn giữa phía dưới màn hình. Bên trái: ống nước, tay van, vòng tiến độ quanh tay van, giọt nước rơi
---   thưa dần. Bên phải: biểu tượng xoay kèm chữ "Xoay vòi" và chấm vòi đã khoá của task; tiến độ chỉ hiện ở vòng.
+--   thưa dần. Bên phải: biểu tượng xoay kèm chữ "Turn the tap" và chấm vòi đã khoá của task; tiến độ chỉ hiện ở vòng.
 --   Luật (bản web đã duyệt): giữ chuột trái và kéo vòng quanh tay van theo chiều kim đồng hồ đủ 1,5 vòng;
 --   tốc độ quay tối đa 270°/giây nên nhanh nhất 2 giây (khớp Config.Task.Minigame.MinSeconds.MG1).
 --   Kéo ngược chiều không cộng, tay van rung và gợi ý nháy, không phạt.
@@ -73,7 +73,7 @@ local LOOK = {
 	Drop = Vector2.new(15, 20),
 	DropFall = 40,
 	DropSeconds = 0.7,
-	Side = { X = 316, Y = 150, W = 120 }, -- biểu tượng xoay + "Xoay vòi", dưới là chấm vòi
+	Side = { X = 316, Y = 150, W = 120 }, -- biểu tượng xoay + "Turn the tap", dưới là chấm vòi
 	RingColor = Color3.fromRGB(255, 170, 40),
 	DoneColor = Color3.fromRGB(63, 207, 90),
 	TrackTransparency = 0.9,
@@ -241,7 +241,7 @@ end
 -- Tìm node đang tương tác và dòng task của nó trong NightState để biết tên toà và số vòi đã khoá
 local function readTask(id: string)
 	valveDone, valveMax = 0, 0
-	local title, where = "Khoá vòi", ""
+	local title, where = "Shut off the taps", ""
 	local node: Instance? = nil
 	for _, inst in CollectionService:GetTagged("Interactable") do
 		if inst:GetAttribute("InteractId") == id then
@@ -268,9 +268,9 @@ local function readTask(id: string)
 		end
 	end
 	if valveMax > 0 then
-		where = string.format("%s — vòi %d/%d", if where ~= "" then where else "Nhà vệ sinh", math.min(valveDone + 1, valveMax), valveMax)
+		where = string.format("%s — tap %d/%d", if where ~= "" then where else "Restrooms", math.min(valveDone + 1, valveMax), valveMax)
 	end
-	setDoing(title, if where ~= "" then where else "vặn để khoá")
+	setDoing(title, if where ~= "" then where else "turn to shut off")
 end
 
 local function report(id: string, result: string)
@@ -309,7 +309,7 @@ local function openGame(id: string, isDemo: boolean)
 	dropTimer = 0
 	if isDemo then
 		valveDone, valveMax = demoValve, 3
-		setDoing("Khoá vòi", string.format("Nhà vệ sinh 37 — vòi %d/3", demoValve + 1))
+		setDoing("Shut off the taps", string.format("Restrooms — tap %d/3", demoValve + 1))
 	else
 		readTask(id)
 	end
@@ -328,7 +328,7 @@ local function quit(now: number)
 	if not demo then
 		report(currentId, "Fail")
 	end
-	close("Đã thoát · giữ tiến độ", nil, now)
+	close("Left · progress kept", nil, now)
 end
 
 local function finish(now: number)
@@ -341,11 +341,11 @@ local function finish(now: number)
 	local total = if valveMax > 0 then valveMax else 0
 	local doneNow = valveDone + 1
 	if total > 0 and doneNow >= total then
-		showToast(string.format("Đã khoá đủ %d vòi", total), LOOK.OkColor, now)
+		showToast(string.format("All %d taps shut off", total), LOOK.OkColor, now)
 	elseif total > 0 then
-		showToast(string.format("Đã khoá vòi %d/%d", doneNow, total), LOOK.OkColor, now)
+		showToast(string.format("Tap %d/%d shut off", doneNow, total), LOOK.OkColor, now)
 	else
-		showToast("Đã khoá vòi", LOOK.OkColor, now)
+		showToast("Tap shut off", LOOK.OkColor, now)
 	end
 	if demo then
 		demoValve = (demoValve + 1) % 3
@@ -378,10 +378,10 @@ local function monsterNear(now: number)
 	cardStroke.Color = LOOK.AlertColor
 	cardStroke.Transparency = 0
 	tween(cardStroke, 0.25, { Transparency = 1 }, 0, Enum.EasingStyle.Sine)
-	showToast("Có gì đó đang tới…", LOOK.AlertColor, now)
+	showToast("Something is coming…", LOOK.AlertColor, now)
 	kept[currentId] = turned
 	task.delay(1, function()
-		close("Bị gián đoạn · giữ tiến độ", LOOK.AlertColor, os.clock())
+		close("Interrupted · progress kept", LOOK.AlertColor, os.clock())
 	end)
 end
 
@@ -450,7 +450,7 @@ local function build(ctx: Util.Context)
 	doing.Size = UDim2.fromOffset(look.Size.X - 110, 22)
 	doing.TextTruncate = Enum.TextTruncate.AtEnd
 	local exitText = label("ExitText", root, 12)
-	exitText.Text = "Thoát"
+	exitText.Text = "Exit"
 	exitText.TextTransparency = look.Muted
 	exitText.TextXAlignment = Enum.TextXAlignment.Right
 	exitText.AnchorPoint = Vector2.new(1, 0)
@@ -518,12 +518,12 @@ local function build(ctx: Util.Context)
 	stage.ZIndex = 5
 	stage.Parent = root
 
-	-- Cột bên phải: biểu tượng xoay + "Xoay vòi", dưới là chấm vòi đã khoá
+	-- Cột bên phải: biểu tượng xoay + "Turn the tap", dưới là chấm vòi đã khoá
 	local sx, sy, sw = look.Side.X, look.Side.Y, look.Side.W
 	hint = image("Hint", look.HintImage, root, Vector2.new(40, 40))
 	hint.Position = UDim2.fromOffset(sx, sy)
 	local hintText = label("HintText", root)
-	hintText.Text = "Xoay vòi"
+	hintText.Text = "Turn the tap"
 	hintText.Position = UDim2.fromOffset(sx + 46, sy)
 	hintText.Size = UDim2.fromOffset(sw - 46, 40)
 
@@ -648,7 +648,7 @@ local function onMinigameChanged()
 			close(nil, nil, now)
 		else
 			kept[currentId] = turned
-			close("Bị gián đoạn · giữ tiến độ", LOOK.AlertColor, now)
+			close("Interrupted · progress kept", LOOK.AlertColor, now)
 		end
 	end
 end

@@ -27,7 +27,8 @@ local LOOK = {
 	DimTransparency = 0.45, -- tên tòa, nhãn (Phụ), dòng tối thiểu
 	DoneColor = "#96FFAA",
 	GateColor = "#FFD25A",
-	MinorTag = "(Phụ)",
+	MinorTag = "(Side)",
+	Title = "SHIFT BOARD", -- tiêu đề bảng; ghi đè chữ Builder đặt trên map (map còn ghi tiếng Việt)
 }
 
 type Board = { list: TextLabel }
@@ -79,13 +80,13 @@ local function buildText(): string
 	local rows = readRows()
 	if #rows == 0 then
 		return if phase == nil or phase == "Waiting"
-			then dim("Đang chờ đủ người vào ca…")
-			else dim("Đêm nay chưa có task")
+			then dim("Waiting for the shift to start…")
+			else dim("No tasks tonight")
 	end
 
 	local lines: { string } = {}
 	if phase == "Gate" then
-		table.insert(lines, `<font color="{LOOK.GateColor}">6h · Cổng đã mở, về nhà bảo vệ!</font>`)
+		table.insert(lines, `<font color="{LOOK.GateColor}">6 AM · The gate is open. Get out!</font>`)
 	end
 	for _, row in rows do
 		local text = escape(row.title)
@@ -103,7 +104,7 @@ local function buildText(): string
 	local done = nightState:GetAttribute("TasksDone")
 	local minimum = nightState:GetAttribute("TasksMin")
 	if typeof(done) == "number" and typeof(minimum) == "number" and minimum > 0 then
-		table.insert(lines, dim(`Tối thiểu: {done}/{minimum}`))
+		table.insert(lines, dim(`Required: {done}/{minimum}`))
 	end
 	return table.concat(lines, "\n")
 end
@@ -140,6 +141,7 @@ local function attach(part: Instance)
 
 	local title = gui:FindFirstChildWhichIsA("TextLabel")
 	if title then
+		title.Text = LOOK.Title
 		title.Position = UDim2.fromScale(0, 0)
 		title.Size = UDim2.fromScale(1, LOOK.TitleHeight)
 	end
@@ -216,4 +218,4 @@ function TaskBoard.Start()
 	end
 end
 
-return TaskBoard
+return TaskBoard

@@ -6,7 +6,8 @@
 --   Đọc ReplicatedStorage.NightState: Clock (phút game 0–360), Alarm (Báo động → chữ đỏ, nhấp nháy).
 --   Dấu hai chấm nhấp nháy mỗi giây; giờ nhảy (task xong +18 phút) thì cả mặt số phóng to một nhịp.
 --   Mình đang gục (State = Downed, Thành 02/12): ngay dưới đồng hồ hiện đếm ngược tới lúc hết gục (DownedUntil,
---   giờ server), chữ đỏ cùng font.
+--   giờ server), chữ đỏ cùng font. Dưới số có 2 dòng giải thích (góp ý 11/12 #33): tự đứng dậy khi hết giờ,
+--   đồng đội giữ E để cứu sớm, nằm càng lâu càng mất sanity (KnockdownService).
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
@@ -40,6 +41,7 @@ local LOOK = {
 	PulseScale = 1.12,
 	PulseSeconds = 0.35,
 	Downed = { Y = 54, Height = 44, TextSize = 38, Color = Color3.fromRGB(214, 40, 30) }, -- đếm ngược khi gục, dưới đồng hồ
+	DownedHint = { Y = 98, Width = 460, LineHeight = 22, TextSize = 18 }, -- chữ giải thích dưới đếm ngược
 }
 
 type Part = { main: TextLabel, shadow: TextLabel }
@@ -52,6 +54,7 @@ local nightState: Instance? = nil
 local lastClock: number? = nil
 local downed: Part
 local downedFrame: Frame
+local downedHint: Frame
 local player = Players.LocalPlayer
 
 -- Một ô chữ: bóng đen lệch xuống dưới phải, chữ chính phía trên
@@ -117,6 +120,28 @@ local function build(ctx: Util.Context)
 		t.Size = UDim2.fromOffset(look.Size.X, d.Height)
 	end
 	downed.main.TextColor3 = d.Color
+
+	-- Giải thích ngay dưới số: rộng hơn đồng hồ, căn giữa
+	local h = look.DownedHint
+	downedHint = plainFrame("DownedHint", Vector2.new(h.Width, h.LineHeight * 2), Vector2.new((look.Size.X - h.Width) / 2, h.Y), clock)
+	downedHint.Visible = false
+	for i, line in {
+		"You're down. You'll get back up when the timer ends.",
+		"A teammate can hold E on you to revive you sooner.",
+	} do
+		local t = Instance.new("TextLabel")
+		t.Name = "Line" .. i
+		t.BackgroundTransparency = 1
+		t.FontFace = look.Font
+		t.TextSize = h.TextSize
+		t.TextColor3 = look.Color
+		t.TextStrokeColor3 = look.Stroke
+		t.TextStrokeTransparency = look.StrokeTransparency
+		t.Text = line
+		t.Size = UDim2.fromOffset(h.Width, h.LineHeight)
+		t.Position = UDim2.fromOffset(0, (i - 1) * h.LineHeight)
+		t.Parent = downedHint
+	end
 end
 
 local function renderDowned()
@@ -124,10 +149,12 @@ local function renderDowned()
 	local untilTime = player:GetAttribute("DownedUntil")
 	if not isDowned or type(untilTime) ~= "number" then
 		downedFrame.Visible = false
+		downedHint.Visible = false
 		return
 	end
 	local left = math.max(0, math.ceil(untilTime - workspace:GetServerTimeNow()))
 	downedFrame.Visible = true
+	downedHint.Visible = true
 	setText(downed, string.format("%02d:%02d", left // 60, left % 60))
 end
 

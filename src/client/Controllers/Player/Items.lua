@@ -5,6 +5,7 @@
 --   Ô đang chọn hết đồ (đã dùng hoặc đã thả) thì tự bỏ chọn.
 -- Ô đang chọn chỉ có ở client (HUD đọc qua Items.Selected, Items.SelectionChanged); server chỉ nhận
 -- UseItem(ô), DropItem(ô) rồi tự kiểm tra (ItemService). Nhặt đồ đi qua bấm E (Interaction).
+-- Đổi ô chọn thì báo SelectItem(ô, 0 = bỏ chọn): server gắn món đó vào tay phải cho mọi người thấy (Nam 16/12).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -31,6 +32,7 @@ local function select(slot: number?)
 		return
 	end
 	selected = slot
+	Net.Fire("SelectItem", slot or 0)
 	Items.SelectionChanged:Fire(slot)
 end
 

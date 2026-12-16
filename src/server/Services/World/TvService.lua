@@ -37,7 +37,7 @@ local function soundOwners(tv: BasePart): { Instance }
 end
 
 local function textOf(on: boolean): string
-	return if on then "Tắt TV" else "Bật TV"
+	return if on then "Turn off TV" else "Turn on TV"
 end
 
 local function setOn(tv: BasePart, on: boolean)

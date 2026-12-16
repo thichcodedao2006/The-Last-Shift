@@ -52,7 +52,7 @@ local LOOK = {
 	TextSize = 14,
 	ResultSeconds = 0.45, -- giữ panel bấy nhiêu giây sau khi bấm cho thấy kết quả
 	IgnoreFirstSeconds = 0.15, -- bỏ cú bấm ngay lúc panel vừa hiện (lỡ tay)
-	LockedText = "Tủ bị khóa",
+	LockedText = "Locker jammed",
 	LockedSeconds = 1.5, -- chữ "Tủ bị khóa" hiện bấy nhiêu giây rồi mờ dần
 	LockedOffset = Vector2.new(0, 60), -- dưới tâm màn hình (px khung thiết kế)
 	LockedTextSize = 22,
@@ -185,7 +185,7 @@ local function openRound(isDemo: boolean, id: number, n: number, deadline: numbe
 	renderMarker()
 	marker.BackgroundColor3 = LOOK.MarkerColor
 	markerStroke.Color = LOOK.MarkerEdge
-	hint.Text = "Bấm khi vạch vào vùng xanh"
+	hint.Text = "Press when the bar is in the green zone"
 	open = true
 	root.Visible = true
 	catcher.Visible = true
@@ -261,7 +261,7 @@ local function render(dt: number)
 	timer.TextColor3 = if left <= 1.5 then LOOK.AlertColor else LOOK.TextColor
 	if left <= 0 then
 		resultUntil = t + LOOK.ResultSeconds
-		hint.Text = '<font color="#FF8A7A">Hết giờ</font>'
+		hint.Text = '<font color="#FF8A7A">Time is up</font>'
 		report("Fail")
 		return
 	end

@@ -21,6 +21,7 @@ local Remotes: { [string]: RemoteSpec } = {
 	Look = { kind = "UnreliableRemoteEvent", args = { "Vector3" }, perSecond = 12 },   -- khoảng 10 lần/giây
 	UseItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },             -- ô 1 hoặc 2
 	DropItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },            -- ô 1 hoặc 2
+	SelectItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 10 },         -- ô đang chọn 1 / 2, 0 = bỏ chọn: đồ hiện ở tay phải
 	ClaimTask = { kind = "RemoteEvent", args = { "string" }, perSecond = 4 },          -- mã task chọn trên bảng giao ca
 	MapOpen = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 8 },           -- đang giữ M xem sơ đồ: server cho đi chậm
 	HideCheck = { kind = "RemoteEvent", args = { "number", "string" }, perSecond = 4 },  -- canh vạch khi núp tủ: mã lượt, "Done" | "Fail"

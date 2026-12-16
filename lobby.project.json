@@ -2,6 +2,10 @@
   "name": "TheLastShift-Lobby",
   "tree": {
     "$className": "DataModel",
+    "ReplicatedFirst": {
+      "$className": "ReplicatedFirst",
+      "LoadingScreen": { "$path": "src/first/LoadingScreen.client.lua" }
+    },
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
       "Shared": { "$path": "src/shared" }

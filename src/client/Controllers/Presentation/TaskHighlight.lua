@@ -8,12 +8,13 @@
 --   Chỉ đổi trên client, không gửi gì lên server.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local TaskHighlight = {}
 
 local TAG = "TaskStep"
-local BOARD_TAG = "TaskBoard" -- bảng giao việc: luôn có viền để người chơi biết chỗ nhận task
+local BOARD_TAG = "TaskBoard" -- bảng giao việc: có viền để người chơi biết chỗ nhận task, trừ lúc đang cầm việc chưa xong (góp ý 11/12 #22)
 
 -- Thông số hình ảnh, không phải số cân bằng game
 local LOOK = {
@@ -75,8 +76,16 @@ local function refresh()
 	-- Nhiều node có thể chung một vật: mỗi vật chỉ một Highlight
 	local adornees: { Instance } = {}
 	local seen: { [Instance]: true } = {}
-	-- Bảng giao việc luôn có viền (trừ lúc bị tắt tương tác), đặt trước để không bị node khác chiếm chỗ
-	for _, board in CollectionService:GetTagged(BOARD_TAG) do
+	-- Bảng giao việc có viền (trừ lúc bị tắt tương tác, hoặc mình đang cầm việc chưa xong: viền vàng lúc đó chỉ
+	-- dành cho chỗ cần làm), đặt trước để không bị node khác chiếm chỗ
+	local busy = false
+	if mine ~= "" then
+		local state = ReplicatedStorage:FindFirstChild("NightState")
+		local tasks = state and state:FindFirstChild("Tasks")
+		local row = tasks and tasks:FindFirstChild(mine)
+		busy = row ~= nil and row:GetAttribute("Done") ~= true
+	end
+	for _, board in (if busy then {} else CollectionService:GetTagged(BOARD_TAG)) do
 		if #adornees >= #pool then
 			break
 		end

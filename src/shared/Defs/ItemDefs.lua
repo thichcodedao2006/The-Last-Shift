@@ -21,24 +21,24 @@ local function def(id: string, name: string, models: { string }, color: Color3, 
 end
 
 local Items: { [string]: ItemDef } = {
-	ChaiThuyTinh = def("ChaiThuyTinh", "Chai thuỷ tinh", { "ChaiThuyTinh_Trang", "ChaiThuyTinh_Xanh" },
+	ChaiThuyTinh = def("ChaiThuyTinh", "Glass bottle", { "ChaiThuyTinh_Trang", "ChaiThuyTinh_Xanh" },
 		Color3.fromRGB(120, 190, 140), Vector3.new(0.7, 2.3, 0.7), Enum.PartType.Cylinder),
-	PinDuPhong = def("PinDuPhong", "Pin dự phòng", { "PinDuPhong" },
+	PinDuPhong = def("PinDuPhong", "Spare battery", { "PinDuPhong" },
 		Color3.fromRGB(30, 40, 55), Vector3.new(0.3, 1.2, 1.7)),
-	NuocTangLuc = def("NuocTangLuc", "Nước tăng lực", { "NuocTangLuc" },
+	NuocTangLuc = def("NuocTangLuc", "Energy drink", { "NuocTangLuc" },
 		Color3.fromRGB(40, 150, 235), Vector3.new(1.2, 0.6, 0.6), Enum.PartType.Cylinder),
-	BangCoChan = def("BangCoChan", "Băng cổ chân", { "BangCoChan" },
+	BangCoChan = def("BangCoChan", "Ankle wrap", { "BangCoChan" },
 		Color3.fromRGB(200, 170, 140), Vector3.new(0.6, 1.2, 0.6), Enum.PartType.Cylinder),
-	ChiaVanNang = def("ChiaVanNang", "Chìa vạn năng", { "ChiaVanNang" },
+	ChiaVanNang = def("ChiaVanNang", "Master key", { "ChiaVanNang" },
 		Color3.fromRGB(190, 160, 90), Vector3.new(1.6, 0.2, 0.6)),
 	-- Chưa có model riêng: tạm dùng chung model với Băng cổ chân (báo Art)
-	BangGac = def("BangGac", "Băng gạc", { "BangGac" },
+	BangGac = def("BangGac", "Bandage", { "BangGac" },
 		Color3.fromRGB(240, 240, 240), Vector3.new(0.6, 1.2, 0.6), Enum.PartType.Cylinder),
 	-- Chưa có model pháo sáng: tạm dùng đèn cắm trại DenBao (báo Art)
-	PhaoSang = def("PhaoSang", "Pháo sáng", { "DenBao" },
+	PhaoSang = def("PhaoSang", "Flare", { "DenBao" },
 		Color3.fromRGB(230, 60, 50), Vector3.new(0.4, 1.6, 0.4), Enum.PartType.Cylinder),
 	-- Model PhaoChuot trong place là cây thánh giá to 4×6 stud, sai món: dùng khối tạm tới khi có model (báo Art)
-	PhaoChuot = def("PhaoChuot", "Pháo chuột", {},
+	PhaoChuot = def("PhaoChuot", "Firecracker", {},
 		Color3.fromRGB(200, 30, 30), Vector3.new(1.2, 0.4, 0.4), Enum.PartType.Cylinder),
 }
 

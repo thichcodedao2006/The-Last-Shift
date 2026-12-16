@@ -3,7 +3,7 @@
 -- Mini game Tìm đúng (MG4) · Treo chìa xe lên đúng móc ở tủ chìa (bước 2 của task phụ Thu chìa xe).
 --   Panel căng giữa màn hình: dải "Đang làm" + [Q] Thoát → cột chìa đang cầm (mỗi chìa đeo thẻ ghi biển số)
 --   → tủ chìa tối với 10 móc, trên mỗi móc dán nhãn biển số; chỉ có vùng sáng tròn đi theo chuột mới đọc được
---   → hàng dưới: biểu tượng kéo + "Treo đúng móc", chấm số chìa đã treo.
+--   → hàng dưới: biểu tượng kéo + "Hang each key on its hook", chấm số chìa đã treo.
 --   Luật: kéo chìa thả vào móc có nhãn trùng biển số (hoặc bấm chìa rồi bấm móc). Đúng thì chìa bám móc;
 --   sai thì chìa về tay, móc rung đỏ, khoá thao tác 0,5 giây, không mất gì. Treo hết chìa là xong.
 --   Nhãn nhiễu được sinh gần giống biển số đúng (đổi chỗ hai số, đổi một số, đổi seri) nên phải đọc kỹ.
@@ -357,7 +357,7 @@ local function renderRound()
 		dot.BackgroundTransparency = if i <= n then 0 else 1
 	end
 	local total = #r.keys
-	setDoing("Thu chìa xe", string.format("Tủ chìa — treo %d/%d", math.min(n + 1, total), total))
+	setDoing("Return the car keys", string.format("Key cabinet — hook %d/%d", math.min(n + 1, total), total))
 end
 
 -- Số chìa của task: lấy số vật bước 1 trong mẫu task của node, không có thì mặc định
@@ -450,14 +450,14 @@ local function quit(now: number)
 	if not demo then
 		report(currentId, "Fail")
 	end
-	close("Đã thoát · chìa đã treo vẫn giữ", nil, now)
+	close("Left · hung keys stay", nil, now)
 end
 
 local function finish(now: number)
 	finishing = true
 	saved[currentId] = nil
 	local r = round
-	showToast(string.format("Đã treo đủ %d chìa", if r then #r.keys else 0), LOOK.OkColor, now)
+	showToast(string.format("All %d keys hung", if r then #r.keys else 0), LOOK.OkColor, now)
 	if demo then
 		task.delay(1, function()
 			close(nil, nil, os.clock())
@@ -522,9 +522,9 @@ local function monsterNear(now: number)
 	cardStroke.Color = LOOK.AlertColor
 	cardStroke.Transparency = 0
 	tween(cardStroke, 0.25, { Transparency = 1 }, 0, Enum.EasingStyle.Sine)
-	showToast("Có gì đó đang tới…", LOOK.AlertColor, now)
+	showToast("Something is coming…", LOOK.AlertColor, now)
 	task.delay(1, function()
-		close("Bị gián đoạn · chìa đã treo vẫn giữ", LOOK.AlertColor, os.clock())
+		close("Interrupted · hung keys stay", LOOK.AlertColor, os.clock())
 	end)
 end
 
@@ -603,7 +603,7 @@ local function build(ctx: Util.Context)
 	doing.Size = UDim2.fromOffset(look.Size.X - 110, 22)
 	doing.TextTruncate = Enum.TextTruncate.AtEnd
 	local exitText = label("ExitText", root, 12)
-	exitText.Text = "Thoát"
+	exitText.Text = "Exit"
 	exitText.TextTransparency = look.Muted
 	exitText.TextXAlignment = Enum.TextXAlignment.Right
 	exitText.AnchorPoint = Vector2.new(1, 0)
@@ -724,12 +724,12 @@ local function build(ctx: Util.Context)
 	ghost.Visible = false
 	ghost.Interactable = false
 
-	-- Hàng dưới: biểu tượng kéo + "Treo đúng móc", chấm số chìa đã treo
+	-- Hàng dưới: biểu tượng kéo + "Hang each key on its hook", chấm số chìa đã treo
 	local fy = c.Y + c.H + 10
 	local hint = image("Hint", look.HintImage, root, Vector2.new(26, 26))
 	hint.Position = UDim2.fromOffset(c.X, fy)
 	local hintText = label("HintText", root)
-	hintText.Text = "Treo đúng móc"
+	hintText.Text = "Hang each key on its hook"
 	hintText.Position = UDim2.fromOffset(c.X + 34, fy)
 	hintText.Size = UDim2.fromOffset(160, 26)
 	for i = 1, 3 do
@@ -824,7 +824,7 @@ local function onMinigameChanged()
 		if finishing then
 			close(nil, nil, now)
 		else
-			close("Bị gián đoạn · chìa đã treo vẫn giữ", LOOK.AlertColor, now)
+			close("Interrupted · hung keys stay", LOOK.AlertColor, now)
 		end
 	end
 end

@@ -1,6 +1,8 @@
 --!strict
 -- Controllers/Presentation/Minimap (cụm K7 Trình bày, phía client)
 -- Sơ đồ doanh trại: bấm M (hoặc nút sơ đồ dưới nút J ở mép phải) để mở, bấm M lần nữa để gập. Không giới hạn
+-- (góp ý 11/12 #9, #35) Mở thì thả chuột (Cursor.Set "Map"); gập bằng M, Q, nút [M] Close góc trên phải,
+-- hoặc bấm chuột ra ngoài sơ đồ.
 -- thời gian mở; đang xem thì đi chậm
 -- (client báo Remote MapOpen, server MovementService nhân tốc độ Config.Minimap.SpeedMult).
 -- Không chữ, không chú giải: mỗi loại khu tự nói bằng màu và nhịp chuyển động.
@@ -53,6 +55,7 @@ local LOOK = {
 	BaseColor = Color3.fromRGB(20, 28, 23),
 	Border = Color3.fromRGB(57, 68, 60),
 	Backdrop = 0.45, -- độ trong suốt lớp đen phủ màn hình lúc mở (thấp = tối hơn)
+	Close = { W = 210, H = 58, Margin = 18, TextSize = 30 }, -- nút [M] Close góc trên phải sơ đồ (px sơ đồ)
 	OpenSeconds = 0.22,
 	OpenFrom = 0.94, -- mở ra từ cỡ này lên 1
 	BlackoutDim = 0.6, -- độ trong suốt lớp đen phủ nền khi mất điện (1 = không tối)
@@ -104,6 +107,8 @@ local F = MapData.Frame
 local input: any = nil
 local gui: ScreenGui
 local backdrop: Frame
+local closeButton: TextButton
+local cursor: any = nil
 local holder: Frame -- cỡ sơ đồ, co giãn theo màn hình
 local sheet: Frame -- khung sơ đồ, phóng nhẹ lúc mở
 local fitScale: UIScale
@@ -417,6 +422,40 @@ local function build()
 	buildStations()
 	buildPlayer()
 	buildButton(gui)
+
+	-- Nút [M] Close góc trên phải, nằm trên sơ đồ (ngoài vùng cắt của sheet)
+	local c = LOOK.Close
+	closeButton = Instance.new("TextButton")
+	closeButton.Name = "CloseButton"
+	closeButton.Text = ""
+	closeButton.AutoButtonColor = false
+	closeButton.BackgroundColor3 = Color3.new(0, 0, 0)
+	closeButton.BackgroundTransparency = 0.35
+	closeButton.AnchorPoint = Vector2.new(1, 0)
+	closeButton.Position = UDim2.fromOffset(size.X - c.Margin, c.Margin)
+	closeButton.Size = UDim2.fromOffset(c.W, c.H)
+	closeButton.ZIndex = 20
+	closeButton.Parent = holder
+	round(closeButton, UDim.new(0, 8))
+	local closeStroke = stroke(closeButton, LOOK.Button.TextColor, 2)
+	closeStroke.Transparency = 0.3
+	local font = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold)
+	local key = Instance.new("TextLabel")
+	key.Name = "Key"
+	key.BackgroundTransparency = 1
+	key.FontFace = font
+	key.TextSize = c.TextSize
+	key.TextColor3 = LOOK.Button.TextColor
+	key.Text = "[M]  Close"
+	key.Size = UDim2.fromScale(1, 1)
+	key.ZIndex = 21
+	key.Parent = closeButton
+	closeButton.MouseEnter:Connect(function()
+		closeButton.BackgroundTransparency = 0.1
+	end)
+	closeButton.MouseLeave:Connect(function()
+		closeButton.BackgroundTransparency = 0.35
+	end)
 end
 
 -- ---------- Intruder ----------
@@ -713,6 +752,9 @@ local function setOpen(open: boolean)
 	end
 	isOpen = open
 	Net.Fire("MapOpen", open) -- server cho đi chậm khi đang xem
+	if cursor then
+		cursor.Set("Map", open) -- thả chuột để bấm nút Close / bấm ra ngoài
+	end
 	button.Visible = not open
 	holder.Visible = open
 	backdrop.Visible = open
@@ -773,6 +815,7 @@ end
 
 function Minimap.Init(controllers: { [string]: any })
 	input = controllers.Input
+	cursor = controllers.Cursor
 	build()
 end
 
@@ -788,11 +831,29 @@ function Minimap.Start()
 		input.Pressed:Connect(function(action: string)
 			if action == "Map" then
 				setOpen(not isOpen)
+			elseif action == "MinigameExit" and isOpen then
+				setOpen(false) -- Q cũng gập sơ đồ, giống bảng giao task
 			end
 		end)
 	end
 	button.Activated:Connect(function()
 		setOpen(true)
+	end)
+	closeButton.Activated:Connect(function()
+		setOpen(false)
+	end)
+	-- Bấm chuột ra ngoài sơ đồ thì gập
+	backdrop.Active = true
+	backdrop.InputBegan:Connect(function(inputObject: InputObject)
+		local t = inputObject.UserInputType
+		if not isOpen or (t ~= Enum.UserInputType.MouseButton1 and t ~= Enum.UserInputType.Touch) then
+			return
+		end
+		local p = Vector2.new(inputObject.Position.X, inputObject.Position.Y)
+		local a, s = sheet.AbsolutePosition, sheet.AbsoluteSize
+		if p.X < a.X or p.Y < a.Y or p.X > a.X + s.X or p.Y > a.Y + s.Y then
+			setOpen(false)
+		end
 	end)
 	-- Chết / hồi sinh giữa lúc xem: gập lại để server thôi đi chậm
 	player.CharacterAdded:Connect(function()

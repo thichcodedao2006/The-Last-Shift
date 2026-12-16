@@ -54,9 +54,15 @@ local function bagOf(p: Player): { string }
 	return bag
 end
 
+-- Đồ cầm tay phải đổi theo ô (gán ở mục "Đồ cầm tay phải" bên dưới)
+local onSlotChanged: ((Player, number) -> ())? = nil
+
 local function setSlot(p: Player, slot: number, id: string)
 	bagOf(p)[slot] = id
 	p:SetAttribute(SLOT_KEYS[slot], id)
+	if onSlotChanged then
+		onSlotChanged(p, slot)
+	end
 end
 
 -- Còn ô trống không
@@ -382,6 +388,102 @@ local function dropSlot(p: Player, slot: number)
 	spawnPickup(id, floor)
 end
 
+-- Đồ cầm tay phải (Nam 16/12) -----------------------------------------------------
+-- Bấm 1 / 2 chọn ô (client báo SelectItem): bản sao model của món đó hàn vào RightHand, Attribute HeldItem (mã món)
+-- trên character để client giơ tay phải (Controllers/Player/HandPose). Dùng hết, thả, bỏ chọn, trốn, nằm bò hay
+-- chết thì gỡ model và xoá HeldItem: tay phải hạ xuống. Chỉ là hình, không va chạm, không chặn tia nhìn.
+local HELD_NAME = "DoCamTay"
+type Held = { slot: number, id: string, model: Model? }
+local held: { [Player]: Held } = {}
+
+local function clearHeld(p: Player)
+	local h = held[p]
+	if h and h.model then
+		h.model:Destroy()
+		h.model = nil
+	end
+	local character = p.Character
+	if character and character:GetAttribute("HeldItem") ~= nil then
+		character:SetAttribute("HeldItem", nil)
+	end
+end
+
+local function refreshHeld(p: Player)
+	local h = held[p]
+	local id = if h then bagOf(p)[h.slot] or "" else ""
+	local character = p.Character
+	if h and h.model and h.model.Parent == character and h.id == id and PlayerState.Get(p) == "Alive" then
+		return -- đang cầm đúng món
+	end
+	clearHeld(p)
+	if h == nil or id == "" or character == nil or PlayerState.Get(p) ~= "Alive" then
+		return
+	end
+	local item = Defs.Items[id]
+	local hand = character:FindFirstChild("RightHand")
+	local grip = hand and hand:FindFirstChild("RightGripAttachment")
+	if item == nil or hand == nil or not hand:IsA("BasePart") or grip == nil or not grip:IsA("Attachment") then
+		return
+	end
+	local cfg = Config.Items.Held
+	local model = makeModel(item)
+	model.Name = HELD_NAME
+	local _, size = model:GetBoundingBox()
+	local longest = math.max(size.X, size.Y, size.Z)
+	if longest > cfg.MaxSize then
+		model:ScaleTo(model:GetScale() * cfg.MaxSize / longest)
+	end
+	-- tâm khung bao đặt ở điểm cầm của bàn tay phải
+	local box = model:GetBoundingBox()
+	model:PivotTo(grip.WorldCFrame * cfg.Offset * box:ToObjectSpace(model:GetPivot()))
+	for _, d in model:GetDescendants() do
+		if d:IsA("LuaSourceContainer") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
+			d:Destroy()
+		elseif d:IsA("BasePart") then
+			d.Anchored = false
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.Massless = true
+			d.CastShadow = false
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = hand
+			weld.Part1 = d
+			weld.Parent = d
+		end
+	end
+	model.Parent = character
+	h.id = id
+	h.model = model
+	character:SetAttribute("HeldItem", id)
+end
+
+local function selectSlot(p: Player, slot: number)
+	if slot == 0 then
+		clearHeld(p)
+		held[p] = nil
+		return
+	end
+	if not validSlot(slot) then
+		return
+	end
+	local h = held[p]
+	if h and h.slot == slot then
+		refreshHeld(p)
+		return
+	end
+	clearHeld(p)
+	held[p] = { slot = slot, id = "", model = nil }
+	refreshHeld(p)
+end
+
+onSlotChanged = function(p: Player, slot: number)
+	local h = held[p]
+	if h and h.slot == slot then
+		refreshHeld(p)
+	end
+end
+
 -- Nhặt ---------------------------------------------------------------------------
 
 local function onPickup(p: Player, target: Instance)
@@ -435,7 +537,7 @@ function ItemService.Start()
 		MaxDistance = Config.Items.PickupRange,
 		Text = function(target: Instance): string
 			local item = Defs.Items[target:GetAttribute("ItemId") :: any]
-			return `Nhặt {if item then item.Name else "đồ"}`
+			return `Pick up {if item then item.Name else "item"}`
 		end,
 		CanUse = function(p: Player, _target: Instance): boolean
 			return hasRoom(p)
@@ -445,6 +547,32 @@ function ItemService.Start()
 
 	Net.OnServer("UseItem", useSlot)
 	Net.OnServer("DropItem", dropSlot)
+	Net.OnServer("SelectItem", selectSlot)
+	-- Đồ cầm tay: hồi sinh thì bỏ chọn (client cũng bỏ), đổi trạng thái thì gỡ hoặc gắn lại
+	local function watchCharacter(p: Player)
+		p.CharacterAdded:Connect(function(character)
+			held[p] = nil
+			-- MacDongPhuc (ApplyDescription) thay mới tay: hàn lại món vào RightHand mới
+			character.ChildAdded:Connect(function(child)
+				if child.Name == "RightHand" then
+					task.defer(function()
+						clearHeld(p)
+						refreshHeld(p)
+					end)
+				end
+			end)
+		end)
+	end
+	for _, p in Players:GetPlayers() do
+		watchCharacter(p)
+	end
+	Players.PlayerAdded:Connect(watchCharacter)
+	Players.PlayerRemoving:Connect(function(p)
+		held[p] = nil
+	end)
+	PlayerState.Changed:Connect(function(p: Player, _old: string, _new: string)
+		refreshHeld(p)
+	end)
 
 	if Config.Items.TestRow and RunService:IsStudio() then
 		local count = 0
@@ -535,25 +663,21 @@ local function throwBottle(p: Player): boolean
 	return true
 end
 
--- Pháo sáng: cắm trước mặt, sáng đỏ PhaoSang.Seconds giây rồi tắt
-local function lightFlare(p: Player): boolean
-	local floor = dropPoint(p)
-	local item = Defs.Items.PhaoSang
-	if floor == nil or item == nil then
-		return false
-	end
-	local cfg = Config.Items.PhaoSang
+-- Pháo sáng (góp ý 11/12 #5, Nam 16/12): quăng theo hướng nhìn, bay vòng cung (cùng kiểu chai thuỷ tinh), đã cháy
+-- sáng từ lúc rời tay. Chạm sàn thì nằm đó; đập tường hay trần thì rơi thẳng xuống sàn bên dưới. Nằm yên rồi mới
+-- tính PhaoSang.Seconds giây sáng (và báo LightingService), hết giờ thì tắt. Bay quá MaxSeconds thì rơi tại chỗ.
+local function flarePart(cfg: any, size: Vector3): (Part, PointLight)
 	local part = Instance.new("Part")
 	part.Name = "PhaoSang"
 	part.Shape = Enum.PartType.Cylinder
-	part.Size = Vector3.new(item.Fallback.Size.Y, item.Fallback.Size.X, item.Fallback.Size.X) -- trụ dựng đứng
-	part.CFrame = CFrame.new(floor + Vector3.new(0, item.Fallback.Size.Y / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+	part.Size = Vector3.new(size.Y, size.X, size.X) -- trục trụ theo X: dài theo X
 	part.Color = cfg.Color
 	part.Material = Enum.Material.Neon
 	part.Anchored = true
 	part.CanCollide = false
 	part.CanTouch = false
 	part.CanQuery = false
+	part.CastShadow = false
 	local light = Instance.new("PointLight")
 	light.Color = cfg.Color
 	light.Range = cfg.Radius
@@ -568,12 +692,74 @@ local function lightFlare(p: Player): boolean
 	sparks.Speed = NumberRange.new(2, 5)
 	sparks.SpreadAngle = Vector2.new(30, 30)
 	sparks.Size = NumberSequence.new(0.15, 0)
-	sparks.EmissionDirection = Enum.NormalId.Right -- trục trụ đã xoay lên trên
+	sparks.Acceleration = Vector3.new(0, 4, 0) -- tia lửa bốc lên dù pháo nằm ngang
+	sparks.EmissionDirection = Enum.NormalId.Right -- đầu cháy ở mặt +X của trụ
 	sparks.Parent = part
+	return part, light
+end
+
+local function lightFlare(p: Player): boolean
+	local head = headOf(p)
+	local item = Defs.Items.PhaoSang
+	if head == nil or item == nil then
+		return false
+	end
+	local cfg = Config.Items.PhaoSang
+	local throw = cfg.Throw
+	local look = services.FlashlightService.Look(p)
+	look = if look.Magnitude > 0 then look.Unit else head.CFrame.LookVector
+	local part = flarePart(cfg, item.Fallback.Size)
+	local position = head.Position + look * 1.5
+	local velocity = look * throw.Speed + Vector3.new(0, throw.Lift, 0)
+	part.CFrame = CFrame.lookAt(position, position + velocity) * CFrame.Angles(0, math.pi / 2, 0)
 	part.Parent = effectFolder
-	services.LightingService.AddLight(part.Position, cfg.Radius, cfg.Seconds)
-	task.delay(cfg.Seconds, function()
-		part:Destroy()
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { p.Character :: Instance, effectFolder, dropFolder }
+
+	task.spawn(function()
+		local elapsed = 0
+		local landed: RaycastResult? = nil
+		while elapsed < throw.MaxSeconds and part.Parent do
+			local dt = RunService.Heartbeat:Wait()
+			elapsed += dt
+			velocity -= Vector3.new(0, throw.Gravity * dt, 0)
+			local step = velocity * dt
+			local hit = workspace:Raycast(position, step, params)
+			if hit then
+				if hit.Normal.Y >= throw.FloorNormalY then
+					landed = hit
+				else
+					-- tường, trần: lùi ra khỏi mặt vừa đập rồi rơi thẳng xuống
+					position = hit.Position + hit.Normal * 0.3
+					landed = workspace:Raycast(position, Vector3.new(0, -throw.FallDepth, 0), params)
+				end
+				break
+			end
+			position += step
+			-- xoay lộn vòng khi bay
+			part.CFrame = CFrame.new(position) * CFrame.Angles(elapsed * throw.Spin, elapsed * throw.Spin * 0.6, 0)
+		end
+		if part.Parent == nil then
+			return
+		end
+		if landed == nil then
+			landed = workspace:Raycast(position, Vector3.new(0, -throw.FallDepth, 0), params)
+		end
+		local at = if landed then landed.Position else position
+		local up = if landed then landed.Normal else Vector3.yAxis
+		-- nằm ngang trên mặt sàn, hướng ngẫu nhiên
+		local yaw = math.random() * math.pi * 2
+		local flat = CFrame.fromAxisAngle(up, yaw) * Vector3.xAxis
+		flat = (flat - up * flat:Dot(up))
+		flat = if flat.Magnitude > 1e-3 then flat.Unit else Vector3.xAxis
+		local radius = part.Size.Y / 2
+		part.CFrame = CFrame.fromMatrix(at + up * radius, flat, up)
+		services.LightingService.AddLight(part.Position, cfg.Radius, cfg.Seconds)
+		task.delay(cfg.Seconds, function()
+			part:Destroy()
+		end)
 	end)
 	return true
 end
@@ -601,7 +787,7 @@ end
 EFFECTS.PinDuPhong = function(p: Player): boolean
 	local battery = p:GetAttribute("Battery")
 	if typeof(battery) == "number" and battery >= 0.99 then
-		notice(p, "Pin đèn còn đầy")
+		notice(p, "Flashlight battery is full")
 		return false
 	end
 	services.FlashlightService.Recharge(p)
@@ -611,7 +797,7 @@ end
 EFFECTS.NuocTangLuc = function(p: Player): boolean
 	local stamina = p:GetAttribute("Stamina")
 	if typeof(stamina) == "number" and stamina >= 0.99 then
-		notice(p, "Thể lực còn đầy")
+		notice(p, "Stamina is full")
 		return false
 	end
 	services.MovementService.AddStamina(p, Config.Items.NuocTangLuc.Stamina)
@@ -631,7 +817,7 @@ EFFECTS.ChiaVanNang = function(p: Player): boolean
 	if root and services.TaskService.SkipKeyStep(p, root.Position, Config.Items.ChiaVanNang.Range) then
 		return true
 	end
-	notice(p, "Đứng gần cửa cần chìa để dùng")
+	notice(p, "Stand next to a locked door to use it")
 	return false
 end
 
@@ -639,7 +825,7 @@ EFFECTS.BangGac = function(p: Player): boolean
 	local cfg = Config.Items.BangGac
 	local target = downedNear(p, cfg.Range)
 	if target == nil then
-		notice(p, "Không có đồng đội nằm bò ở gần")
+		notice(p, "No downed teammate nearby")
 		return false
 	end
 	services.KnockdownService.Revive(target, p, "bandage")
@@ -653,7 +839,7 @@ end
 EFFECTS.PhaoSang = lightFlare
 
 EFFECTS.PhaoChuot = function(p: Player): boolean
-	notice(p, "Tự nổ khi bị quái tóm")
+	notice(p, "No need to use it: it goes off by itself when a monster grabs you")
 	return false
 end
 

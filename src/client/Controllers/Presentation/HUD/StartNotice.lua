@@ -5,7 +5,7 @@
 --                      đủ người: "Đủ người, bắt đầu sau 5 giây"
 --   StartAt (NightDirector chờ StartDelaySeconds trước khi đồng hồ chạy): "Bắt đầu sau 3"
 --   Sự kiện cúp điện (EventDirector): PowerWarnAt → "Loa: sắp cúp điện! (5)"; PowerFixBy → "Mất điện! Sửa ở trạm điện 06 · còn 3:42";
---                      PowerFixedAt / PowerDeadAt → báo vài giây "Đã có điện lại" / "Không kịp sửa: mất điện tới sáng".
+--                      PowerFixedAt / PowerDeadAt → báo vài giây "Đã có điện lại" / "Too late: no power until dawn".
 --   Còn lại thì ẩn.
 -- Đọc ReplicatedStorage.NightState: Phase, WaitPlayers, WaitExpected, WaitEndsAt, StartAt (giờ server, do NightDirector ghi).
 -- Chữ cỡ một nửa đồng hồ, cùng font Special Elite, trắng viền đen.
@@ -69,21 +69,21 @@ local POWER_NOTICE_SECONDS = 5 -- "Đã có điện lại" / "mất điện tớ
 local function powerText(state: Instance): string?
 	local warnLeft = secondsUntil(state:GetAttribute("PowerWarnAt"))
 	if warnLeft then
-		return `Loa: sắp cúp điện! ({warnLeft})`
+		return `Loudspeaker: power cut incoming! ({warnLeft})`
 	end
 	local fixLeft = secondsUntil(state:GetAttribute("PowerFixBy"))
 	if fixLeft and state:GetAttribute("PowerOut") == true then
 		local station = state:GetAttribute("PowerStation")
-		return `Mất điện! Sửa ở trạm điện {station or "?"} · còn {fixLeft // 60}:{string.format("%02d", fixLeft % 60)}`
+		return `Power out! Fix it at power station {station or "?"} ·  {fixLeft // 60}:{string.format("%02d", fixLeft % 60)} left`
 	end
 	local now = workspace:GetServerTimeNow()
 	local deadAt = state:GetAttribute("PowerDeadAt")
 	if type(deadAt) == "number" and now - deadAt < POWER_NOTICE_SECONDS then
-		return "Không kịp sửa: mất điện tới sáng"
+		return "Too late: no power until dawn"
 	end
 	local fixedAt = state:GetAttribute("PowerFixedAt")
 	if type(fixedAt) == "number" and now - fixedAt < POWER_NOTICE_SECONDS then
-		return "Đã có điện lại"
+		return "Power is back"
 	end
 	return nil
 end
@@ -95,20 +95,20 @@ local function textNow(state: Instance): string?
 		local expected = state:GetAttribute("WaitExpected")
 		local left = secondsUntil(state:GetAttribute("WaitEndsAt"))
 		if type(count) == "number" and type(expected) == "number" and count >= expected then
-			return if left then `Đủ người, bắt đầu sau {left} giây` else "Đủ người, chuẩn bị bắt đầu..."
+			return if left then `Everyone's here. Starting in {left}s` else "Everyone's here. Get ready..."
 		end
-		local text = "Đang đợi người chơi khác..."
+		local text = "Waiting for other players..."
 		if type(count) == "number" and type(expected) == "number" then
 			text ..= ` ({count}/{expected})`
 		end
 		if left then
-			text ..= `\nBắt đầu sau {left} giây`
+			text ..= `\nStarting in {left}s`
 		end
 		return text
 	end
 	local left = secondsUntil(state:GetAttribute("StartAt"))
 	if left then
-		return `Bắt đầu sau {left}`
+		return `Starting in {left}`
 	end
 	return powerText(state)
 end

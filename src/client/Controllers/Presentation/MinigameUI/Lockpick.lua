@@ -260,8 +260,8 @@ local function openGame(isDemo: boolean, id: string, title: string?)
 	newLayout()
 	renderCounts()
 	markDot.Visible = false
-	hint.Text = "Bấm / chạm khi kim vào vùng xanh"
-	doing.Text = string.format('<b>Bẻ khoá cửa</b><font transparency="%.2f"> · %s</font>', LOOK.Muted, title or "")
+	hint.Text = "Click / tap when the needle is in the green zone"
+	doing.Text = string.format('<b>Pick the lock</b><font transparency="%.2f"> · %s</font>', LOOK.Muted, title or "")
 	root.Visible = true
 	catcher.Visible = true
 	catcher.Modal = true -- góc nhìn thứ nhất khoá chuột; Modal thả chuột ra
@@ -281,13 +281,13 @@ local function fail(message: string, color: Color3?, now: number)
 end
 
 local function quit(now: number)
-	fail("Đã thoát · khoá vẫn chưa mở", nil, now)
+	fail("Left · still locked", nil, now)
 end
 
 -- Thắng: chờ tới InteractEnd (server không nhận kết quả sớm hơn MinSeconds) rồi báo "Done"
 local function win(now: number)
 	finishing = true
-	showToast("Đã mở khoá cửa", LOOK.OkColor, now)
+	showToast("Door unlocked", LOOK.OkColor, now)
 	if demo then
 		task.delay(0.6, function()
 			close(nil, nil, os.clock())
@@ -323,7 +323,7 @@ local function pick(now: number)
 	if kind == "green" then
 		ok += 1
 		reshuffle = true
-		hint.Text = '<font color="#9DFFB4">Trúng! Chốt được 1 lẫy</font>'
+		hint.Text = '<font color="#9DFFB4">Hit! One pin set</font>'
 		if ok >= RULES.NeedOk then
 			ending = "won"
 		end
@@ -331,7 +331,7 @@ local function pick(now: number)
 		fails += 1
 		reshuffle = true
 		shakeUntil = now + RULES.ShakeSeconds
-		hint.Text = '<font color="#FF8A7A">Trượt · khoá kêu lạch cạch</font>'
+		hint.Text = '<font color="#FF8A7A">Miss · the lock rattles</font>'
 		if fails >= RULES.MaxFail then
 			ending = "kicked"
 		end
@@ -386,7 +386,7 @@ local function render(dt: number, now: number)
 			newLayout()
 		end
 		if not ending then
-			hint.Text = "Bấm / chạm khi kim vào vùng xanh"
+			hint.Text = "Click / tap when the needle is in the green zone"
 		end
 	end
 	if ending == "won" then
@@ -394,10 +394,10 @@ local function render(dt: number, now: number)
 		win(now)
 		return
 	elseif ending == "kicked" then
-		fail("Hỏng khoá", LOOK.AlertColor, now)
+		fail("Lock jammed", LOOK.AlertColor, now)
 		return
 	elseif ending == "timeout" then
-		fail("Hết giờ", LOOK.AlertColor, now)
+		fail("Time's up", LOOK.AlertColor, now)
 		return
 	end
 	angle = (angle + (RULES.Speed + RULES.SpeedStep * ok) * dt) % 360
@@ -455,7 +455,7 @@ local function build(ctx: Util.Context)
 	timer.Position = UDim2.fromOffset(look.Size.X - 100, 7)
 	timer.Size = UDim2.fromOffset(60, 22)
 	local exitText = label("ExitText", body, 12)
-	exitText.Text = "Thoát"
+	exitText.Text = "Exit"
 	exitText.TextTransparency = look.Muted
 	exitText.TextXAlignment = Enum.TextXAlignment.Right
 	exitText.AnchorPoint = Vector2.new(1, 0)
@@ -595,7 +595,7 @@ local function onMinigameChanged()
 		if finishing then
 			close(nil, nil, now)
 		else
-			close("Bị gián đoạn · khoá vẫn chưa mở", LOOK.AlertColor, now)
+			close("Interrupted · still locked", LOOK.AlertColor, now)
 		end
 	end
 end
@@ -641,7 +641,7 @@ function Lockpick.Start(ctx: Util.Context)
 			if open then
 				quit(os.clock())
 			else
-				openGame(true, "demo", "chơi thử")
+				openGame(true, "demo", "demo")
 			end
 		end)
 		command.Parent = TextChatService

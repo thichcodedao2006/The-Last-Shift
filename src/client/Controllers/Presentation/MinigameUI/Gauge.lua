@@ -2,7 +2,7 @@
 -- Controllers/Presentation/MinigameUI/Gauge (cụm K7 Trình bày, phía client)
 -- Mini game Giữ kim (MG6) · Nạp áp bình chữa cháy mới (bước "Thay bình chữa cháy" của task Dọn dẹp dãy nhà).
 --   Panel căng giữa màn hình: dải "Đang làm" + [Q] Thoát → bình chữa cháy có cò bóp (trái) và đồng hồ áp suất
---   lớn (phải) → hàng dưới: biểu tượng giữ + "Giữ kim trong vùng xanh", thanh tiến độ, số giây.
+--   lớn (phải) → hàng dưới: biểu tượng giữ + "Keep the needle in the green zone", thanh tiến độ, số giây.
 --   Luật: giữ chuột trái (hoặc Space) thì van mở, áp tăng, cò bị ấn xuống; thả ra thì áp tụt. Kim còn bị khí giật
 --   ngẫu nhiên nên phải nhấp nhả để giữ trong vùng xanh. Kim trong vùng xanh thì tiến độ chạy; cộng dồn đủ
 --   NeedSeconds giây là xong. Quá áp (đỏ bên phải) thì khí xì ở van và tiến độ lùi nhẹ; thiếu áp thì đứng yên.
@@ -201,7 +201,7 @@ end
 -- Tìm node đang tương tác và dòng task của nó để biết tên toà và số bình đã thay
 local function readTask(id: string)
 	countDone, countMax = 0, 0
-	local title, where = "Dọn dẹp dãy nhà", ""
+	local title, where = "Lock up the block", ""
 	local node: Instance? = nil
 	for _, inst in CollectionService:GetTagged("Interactable") do
 		if inst:GetAttribute("InteractId") == id then
@@ -228,9 +228,9 @@ local function readTask(id: string)
 		end
 	end
 	if countMax > 0 then
-		where = string.format("%s — bình %d/%d", if where ~= "" then where else "Hành lang", math.min(countDone + 1, countMax), countMax)
+		where = string.format("%s — extinguisher %d/%d", if where ~= "" then where else "Corridor", math.min(countDone + 1, countMax), countMax)
 	end
-	setDoing(title, if where ~= "" then where else "nạp bình chữa cháy")
+	setDoing(title, if where ~= "" then where else "refill the extinguisher")
 end
 
 local function report(id: string, result: string)
@@ -283,7 +283,7 @@ local function openGame(id: string, isDemo: boolean)
 	gustAt = 0
 	if isDemo then
 		countDone, countMax = demoCount, 2
-		setDoing("Dọn dẹp dãy nhà", string.format("Dãy nhà 01 — bình %d/2", demoCount + 1))
+		setDoing("Lock up the block", string.format("West Block — extinguisher %d/2", demoCount + 1))
 	else
 		readTask(id)
 	end
@@ -304,7 +304,7 @@ local function quit(now: number)
 	if not demo then
 		report(currentId, "Fail")
 	end
-	close(string.format("Đã thoát · giữ %ss", decimal(progress)), nil, now)
+	close(string.format("Left · kept %ss", decimal(progress)), nil, now)
 end
 
 local function finish(now: number)
@@ -314,9 +314,9 @@ local function finish(now: number)
 	renderBar()
 	local doneNow = countDone + 1
 	if countMax > 0 then
-		showToast(string.format("Đã nạp bình %d/%d", math.min(doneNow, countMax), countMax), LOOK.OkColor, now)
+		showToast(string.format("Extinguisher %d/%d refilled", math.min(doneNow, countMax), countMax), LOOK.OkColor, now)
 	else
-		showToast("Đã nạp xong bình", LOOK.OkColor, now)
+		showToast("Extinguisher refilled", LOOK.OkColor, now)
 	end
 	local id = currentId
 	if demo then
@@ -349,10 +349,10 @@ local function monsterNear(now: number)
 	cardStroke.Color = LOOK.AlertColor
 	cardStroke.Transparency = 0
 	tween(cardStroke, 0.25, { Transparency = 1 }, 0, Enum.EasingStyle.Sine)
-	showToast("Có gì đó đang tới…", LOOK.AlertColor, now)
+	showToast("Something is coming…", LOOK.AlertColor, now)
 	kept[currentId] = progress
 	task.delay(1, function()
-		close("Bị gián đoạn · giữ tiến độ", LOOK.AlertColor, os.clock())
+		close("Interrupted · progress kept", LOOK.AlertColor, os.clock())
 	end)
 end
 
@@ -382,7 +382,7 @@ local function build(ctx: Util.Context)
 	doing.Size = UDim2.fromOffset(look.Size.X - 110, 22)
 	doing.TextTruncate = Enum.TextTruncate.AtEnd
 	local exitText = label("ExitText", root, 12)
-	exitText.Text = "Thoát"
+	exitText.Text = "Exit"
 	exitText.TextTransparency = look.Muted
 	exitText.TextXAlignment = Enum.TextXAlignment.Right
 	exitText.AnchorPoint = Vector2.new(1, 0)
@@ -438,7 +438,7 @@ local function build(ctx: Util.Context)
 	local hint = image("Hint", look.HintImage, root, Vector2.new(26, 26))
 	hint.Position = UDim2.fromOffset(b.X, fy)
 	local hintText = label("HintText", root)
-	hintText.Text = "Giữ kim trong vùng xanh"
+	hintText.Text = "Keep the needle in the green zone"
 	hintText.Position = UDim2.fromOffset(b.X + 34, fy)
 	hintText.Size = UDim2.fromOffset(230, 26)
 	local track = plainFrame("Bar", Vector2.new(look.BarWidth, 8), Vector2.new(look.Size.X - 24 - 50 - look.BarWidth, fy + 9), root)
@@ -548,7 +548,7 @@ local function onMinigameChanged()
 			close(nil, nil, now)
 		else
 			kept[currentId] = progress
-			close("Bị gián đoạn · giữ tiến độ", LOOK.AlertColor, now)
+			close("Interrupted · progress kept", LOOK.AlertColor, now)
 		end
 	end
 end

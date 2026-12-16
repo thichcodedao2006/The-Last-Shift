@@ -186,8 +186,23 @@ Config.Items = {
 		Radius = 30,              -- ✻ tầm sáng (PointLight.Range, tối đa 60)
 		Brightness = 3,           -- ✻
 		Color = Color3.fromRGB(255, 90, 60),
+		-- Quăng (Nam 16/12, góp ý #5): bay vòng cung như chai thuỷ tinh, nằm yên rồi mới tính Seconds
+		Throw = {
+			Speed = 40,           -- ✻ stud/giây lúc quăng (chai: 55)
+			Lift = 10,            -- ✻ cộng thêm hướng lên cho bay vòng cung
+			Gravity = 60,         -- ✻ stud/giây²
+			MaxSeconds = 3,       -- bay quá lâu không chạm gì thì rơi tại chỗ
+			FloorNormalY = 0.6,   -- mặt có pháp tuyến hướng lên từ mức này là sàn: nằm luôn; thấp hơn là tường, rơi xuống
+			FallDepth = 40,       -- dò sàn bên dưới chỗ đập tường bấy nhiêu stud
+			Spin = 10,            -- rad/giây, xoay lộn khi bay
+		},
 	},
-	PhaoChuot = { StunSeconds = 5, Sanity = -10 },   -- bị tóm thì nổ: thoát ra, quái choáng 5 giây, −10 sanity
+	PhaoChuot = { StunSeconds = 5, Sanity = -10 },
+	-- Món ở ô đang chọn hiện ở tay phải (ItemService, Nam 16/12)
+	Held = {
+		MaxSize = 1.6,                -- ✻ cạnh dài nhất của model cầm tay (stud); to hơn thì thu nhỏ lại
+		Offset = CFrame.new(0, 0, 0), -- ✻ dịch / xoay món so với điểm cầm RightGripAttachment
+	},   -- bị tóm thì nổ: thoát ra, quái choáng 5 giây, −10 sanity
 }
 
 Config.World = {
