@@ -27,7 +27,7 @@
 --   Chỉ người bị hù thấy (server gửi Fx "Scare", client Monsters/ScareFx dựng quái cục bộ), trừ SanityLoss.
 --   Không hù khi: chưa vào đêm đủ StartGraceSeconds, không Alive, đang bị dí (ChasedBy) hoặc vừa hết bị dí chưa
 --   quá QuietAfterChaseSeconds, quái thật trong QuietMonsterDistance, chưa hết CooldownSeconds, đã đủ MaxPerNight,
---   chưa cách lần hù bất kì trước đó MinGapSeconds.
+--   chưa cách lần hù bất kì trước đó MinGapSeconds, đang trong một cảnh hù khác hoặc có cửa hé chờ mở (busy, 17/12).
 -- Lệnh debug: /debug scare door | mirror | ajar | arm [all|off] | here [stand] | rustle [snap|pass] |
 --   breath [behind|front|none] | follow | info
 --   door: cửa gần nhất; mirror: gương gần nhất; ajar: hé cửa gần nhất (mở ra là bị hù);
@@ -60,6 +60,7 @@ type PlayerTrack = {
 	lightCount: number, -- số lần tiếng động lừa trong đêm
 	lastChased: number, -- os.clock() lần cuối thấy đang bị dí
 	lastKind: string?, -- kiểu hù thấy ma gần nhất (thở sau gáy không ra hai lần liền)
+	busyUntil: number, -- os.clock(): cảnh hù đang diễn ra với người này tới lúc này (busyFor)
 }
 type Ajar = { door: Instance, leaf: Instance }
 
@@ -91,6 +92,7 @@ local function trackOf(p: Player): PlayerTrack
 			lightCount = 0,
 			lastChased = -math.huge,
 			lastKind = nil,
+			busyUntil = 0,
 		}
 		tracks[p] = t
 	end
@@ -113,6 +115,42 @@ local function headOf(p: Player): Vector3?
 	return if root then root.Position + Vector3.new(0, 1.5, 0) else nil
 end
 
+-- Mỗi lúc mỗi người chỉ 1 cảnh hù (Thành 17/12): đang có cảnh hù diễn ra (busyUntil), hoặc đang có cửa hé chờ
+-- người đó mở, thì không gieo / không kích hoạt cảnh khác (cửa hé, gương gài, thở sau gáy, đi theo, sột soạt).
+-- Thời gian một cảnh kéo dài, theo kiểu (khớp với client Monsters/ScareFx):
+local function busyFor(kind: string, ...: any): number
+	local c = Config.Scare
+	local args = { ... }
+	local variant = if table.find(args, "Front") then "Front" elseif table.find(args, "Stand") then "Stand" else nil
+	if kind == "Breath" then
+		-- tiếng thở to dần, chờ quay lại, (Front) chờ quay lên trước, rồi âm tắt dần / thì thầm
+		return c.BreathRampSeconds + c.BreathWindowSeconds + (if variant == "Front" then c.BreathFrontWaitSeconds else 0)
+			+ c.SoundSeconds
+	elseif kind == "Follow" then
+		return c.FollowMaxSeconds + c.FollowStopLag + 1
+	elseif kind == "Rustle" then
+		return c.RustleSnapPause + c.RustleRunSeconds + 1
+	elseif kind == "Mirror" then
+		return c.MirrorDarkSeconds + c.ShowSeconds + c.SoundSeconds
+	elseif kind == "Door" then
+		return if variant == "Stand" then c.DoorStandSeconds + c.LaughSeconds else c.GrabSeconds + c.SoundSeconds
+	elseif kind == "Ajar" then
+		return 4 -- cánh hé từ từ (ScareFx AJAR_SECONDS 3,5)
+	end
+	return c.ShowSeconds + c.SoundSeconds
+end
+
+local function markBusy(p: Player, kind: string, ...: any)
+	local t = trackOf(p)
+	t.busyUntil = math.max(t.busyUntil, os.clock() + busyFor(kind, ...))
+end
+
+-- Người này đang trong một cảnh hù (hoặc có cửa hé chờ mở)
+local function busy(p: Player, now: number): boolean
+	local t = trackOf(p)
+	return now < t.busyUntil or t.ajar ~= nil
+end
+
 local function isChased(p: Player): boolean
 	local chased = p:GetAttribute("ChasedBy")
 	return type(chased) == "string" and chased ~= ""
@@ -129,6 +167,9 @@ local function quietFor(p: Player, now: number): boolean
 		return false
 	end
 	local t = trackOf(p)
+	if busy(p, now) then
+		return false
+	end
 	if now - t.lastChased < c.QuietAfterChaseSeconds then
 		return false
 	end
@@ -176,6 +217,7 @@ local function fireLoss(p: Player, loss: number, kind: string, ...: any)
 	t.last = os.clock()
 	t.count += 1
 	t.lastKind = kind
+	markBusy(p, kind, ...)
 	Net.FireClient("Fx", p, "Scare", kind, ...)
 	local sanity = services.SanityService
 	if sanity and loss > 0 then
@@ -192,6 +234,7 @@ local function fireLight(p: Player, kind: string, ...: any)
 	local t = trackOf(p)
 	t.lightLast = os.clock()
 	t.lightCount += 1
+	markBusy(p, kind, ...)
 	Net.FireClient("Fx", p, "Scare", kind, ...)
 end
 
@@ -348,6 +391,25 @@ local function isDoubleDoor(door: Instance): boolean
 	return double
 end
 
+-- Cửa sát khu an toàn (part tag SafeZone: nhà 33, 41, 42): không hé (Thành 17/12)
+local function nearSafeZone(door: Instance): boolean
+	local pos = if door:IsA("Model") then door:GetPivot().Position elseif door:IsA("BasePart") then door.Position else nil
+	if pos == nil then
+		return false
+	end
+	local margin = Config.Scare.AjarSafeZoneMargin or 0
+	for _, zone in CollectionService:GetTagged("SafeZone") do
+		if zone:IsA("BasePart") and zone:IsDescendantOf(workspace) then
+			local p = zone.CFrame:PointToObjectSpace(pos)
+			local half = zone.Size / 2 + Vector3.one * margin
+			if math.abs(p.X) <= half.X and math.abs(p.Y) <= half.Y and math.abs(p.Z) <= half.Z then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function ajarable(leaf: Instance): Instance?
 	if leaf:GetAttribute("Open") ~= false or not hasHinge(leaf) then
 		return nil
@@ -358,6 +420,9 @@ local function ajarable(leaf: Instance): Instance?
 	end
 	if isDoubleDoor(door) then
 		return nil -- không hé cửa đôi
+	end
+	if nearSafeZone(door) then
+		return nil -- không hé cửa nhà an toàn
 	end
 	return door
 end
@@ -372,6 +437,7 @@ local function setAjar(p: Player, door: Instance, leaf: Instance)
 	end
 	trackOf(p).ajar = { door = door, leaf = leaf }
 	ajarOwner = p
+	markBusy(p, "Ajar")
 	Net.FireClient("Fx", p, "Scare", "Ajar", leaf, true)
 end
 
@@ -494,7 +560,8 @@ end
 -- Gương ----------------------------------------------------------------------
 
 local function addMirror(inst: Instance)
-	if inst:IsA("BasePart") and not table.find(mirrors, inst) then
+	-- chỉ gương trong Workspace (bỏ bản sao lưu trong ServerStorage/_SaoLuu)
+	if inst:IsA("BasePart") and inst:IsDescendantOf(workspace) and not table.find(mirrors, inst) then
 		table.insert(mirrors, inst)
 	end
 end
@@ -527,8 +594,19 @@ local function looksAt(p: Player, mirror: BasePart, head: Vector3): boolean
 	end
 	local params = rayParams(ignore)
 	params.RespectCanCollide = false
-	local hit = workspace:Raycast(head, offset + offset.Unit * 0.5, params)
-	return hit ~= nil and (hit.Instance == mirror or hit.Instance:IsDescendantOf(mirror))
+	-- nhìn thấy tâm gương, hoặc phần trên gương (Thành 17/12: gương WC khu 3 sát bồn rửa, khối va chạm của bồn cao
+	-- tới 2/3 gương nên tia tới tâm chạm bồn)
+	local cf, size = mirror.CFrame, mirror.Size / 2
+	local halfUp = math.abs(cf.RightVector.Y) * size.X + math.abs(cf.UpVector.Y) * size.Y + math.abs(cf.LookVector.Y) * size.Z
+	for _, k in { 0, 0.5, 0.85 } do
+		local target = mirror.Position + Vector3.new(0, halfUp * k, 0)
+		local ray = target - head
+		local hit = workspace:Raycast(head, ray + ray.Unit * 0.5, params)
+		if hit ~= nil and (hit.Instance == mirror or hit.Instance:IsDescendantOf(mirror)) then
+			return true
+		end
+	end
+	return false
 end
 
 -- Mặt soi của gương quay về phía nào (phía tia chạm được mặt kính): pháp tuyến hướng ra phòng
@@ -564,7 +642,7 @@ local function lampOf(mirror: BasePart): Instance?
 	local seen: { [Instance]: boolean } = {}
 	for _, tag in { "PowerGrid", "FlickerLight" } do
 		for _, lamp in CollectionService:GetTagged(tag) do
-			if seen[lamp] or lamp:FindFirstChildWhichIsA("Light", true) == nil then
+			if seen[lamp] or not lamp:IsDescendantOf(workspace) or lamp:FindFirstChildWhichIsA("Light", true) == nil then
 				continue
 			end
 			seen[lamp] = true
@@ -662,9 +740,13 @@ local function stepMirrors(dt: number, _now: number)
 		if t.lookTime < c.MirrorLookSeconds then
 			continue
 		end
-		-- gương gài: chắc chắn hù (chỉ cần còn Alive, không bị dí)
+		-- gương gài: chắc chắn hù (chỉ cần còn Alive, không bị dí, không đang trong cảnh hù khác: phải nhìn lại từ đầu)
 		local chased = p:GetAttribute("ChasedBy")
 		if p:GetAttribute("State") ~= "Alive" or (type(chased) == "string" and chased ~= "") then
+			continue
+		end
+		if busy(p, _now) then
+			t.lookMirror, t.lookTime = nil, 0
 			continue
 		end
 		local lamp = armed[mirror]
@@ -999,6 +1081,7 @@ local function registerDebug()
 				warn(`[ScareService] Sau lưng{if variant == "Front" then " hoặc trước mặt" else ""} không trống {Config.Scare.BreathClearance} stud`)
 			end
 		elseif what == "follow" then
+			markBusy(p, "Follow")
 			Net.FireClient("Fx", p, "Scare", "Follow")
 		elseif what == "here" then
 			local front = root.Position + root.CFrame.LookVector * 7
@@ -1012,7 +1095,7 @@ local function registerDebug()
 			end
 		else
 			local t = trackOf(p)
-			print(`[ScareService] {#mirrors} gương; {p.Name}: đã hù {t.count}/{Config.Scare.MaxPerNight} (cửa hé {t.ajarCount}, tỉ lệ hé lần tới {math.floor(t.ajarChance * 100 + 0.5)}%), lần trước cách {math.floor(os.clock() - t.last)} giây, được hù ngay: {canScare(p, os.clock())}, vào đêm: {nightStarted ~= nil}`)
+			print(`[ScareService] {#mirrors} gương; {p.Name}: đã hù {t.count}/{Config.Scare.MaxPerNight} (cửa hé {t.ajarCount}, tỉ lệ hé lần tới {math.floor(t.ajarChance * 100 + 0.5)}%), lần trước cách {math.floor(os.clock() - t.last)} giây, đang hù: {if t.ajar then "cửa hé chờ mở" else `{math.max(0, math.ceil(t.busyUntil - os.clock()))} giây`}, được hù ngay: {canScare(p, os.clock())}, vào đêm: {nightStarted ~= nil}`)
 			print(`[ScareService]   tiếng động lừa {t.lightCount}/{Config.Scare.LightMaxPerNight}, được ngay: {canLight(p, os.clock())}; trong toà: {insideBuilding(root.Position)}; {#foliage} bụi cây tag BuiCay`)
 			for mirror, lamp in armed do
 				print(`[ScareService]   gài: {mirror:GetFullName()} → đèn {lamp:GetFullName()}`)

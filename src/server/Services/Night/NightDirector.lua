@@ -240,11 +240,44 @@ local function blockGuardHouseDoors()
 	end
 end
 
+-- Cửa khoá lúc chờ đủ người (Thành 17/12): Model cửa (tag Door) có Attribute KhoaLucCho = đêm ("2", "1,2")
+-- thì lúc chờ đóng lại và khoá (Locked); vào ca mở khoá. Vd cửa chính căng tin 33 (chỗ chờ Đêm 2).
+local lobbyLocked: { Instance } = {}
+
+local function lockLobbyDoors()
+	for _, door in CollectionService:GetTagged("Door") do
+		local value = door:GetAttribute("KhoaLucCho")
+		if value == nil or not door:IsDescendantOf(workspace) or door:GetAttribute("Locked") == true then
+			continue
+		end
+		local tonight = false
+		for token in string.gmatch(tostring(value), "[^,%s]+") do
+			if tonumber(token) == night then
+				tonight = true
+			end
+		end
+		if tonight then
+			services.DoorService.Close(door)
+			door:SetAttribute("Locked", true)
+			table.insert(lobbyLocked, door)
+		end
+	end
+	if #lobbyLocked > 0 then
+		print(`[NightDirector] Khoá {#lobbyLocked} cửa lúc chờ (KhoaLucCho)`)
+	end
+end
+
 local function openGuardHouseDoors()
 	for _, blocker in doorBlockers do
 		blocker:Destroy()
 	end
 	table.clear(doorBlockers)
+	for _, door in lobbyLocked do
+		if door.Parent ~= nil then
+			door:SetAttribute("Locked", false)
+		end
+	end
+	table.clear(lobbyLocked)
 end
 
 -- Ghi lên NightState cho HUD hiện "Đang đợi người chơi khác..." (K7 HUD/StartNotice):
@@ -510,6 +543,7 @@ function NightDirector.Start()
 	spawnForNight()
 
 	blockGuardHouseDoors()
+	lockLobbyDoors()
 	waitForPlayers()
 	beginNight()
 

@@ -10,8 +10,11 @@
 -- Trục quay (Thành 16/12): quạt là một khối Union gộp cả chân gắn trần, cần, thân và cánh, tâm khối không trùng trục
 -- quạt (quạt 3 cánh lệch tâm), nên trước đây quay quanh tâm khối làm chân gắn và cần đảo vòng tròn. Giờ lấy trục:
 --   - Part tên Motor trong quạt (quạt giảng đường MauV2…): trục đi qua Part đó;
---   - Union có trong AXIS_UNIONS (quạt 3 cánh căng tin 33, nhà công vụ 31, TTGDQPAN 32): trục lệch theo bảng;
---   - còn lại (QuatTranDon): tâm quạt như cũ (trục đã trùng tâm).
+--   - Union có trong AXIS_UNIONS (quạt 3 cánh căng tin 33, nhà công vụ 31, TTGDQPAN 32; quạt 4 cánh QuatTranDon):
+--     trục lệch theo bảng;
+--   - còn lại: tâm quạt.
+--   Trục đo bằng cách xoay bản sao quạt 0/90/180/270° và đo vị trí cần quạt trên ảnh chụp ngang, sai số còn
+--   khoảng 0,005 stud (17/12).
 --   Quay quanh đúng trục thì chân gắn, cần và thân (tròn) đứng yên trong mắt, chỉ thấy cánh và đầu quạt quay.
 --   Part chân gắn riêng (STATIC_PARTS, vd JHookPart) không quay.
 -- Streaming (map bật StreamingEnabled): Model quạt và từng Part của nó stream vào lúc khác nhau, nên Part nào
@@ -23,9 +26,14 @@ local FAN_NAMES: { [string]: boolean } = {
 	QuatTranDon = true,
 	QuatTran = true,
 }
--- Union quạt → trục quay, tính theo khung của chính Union (đo trên quạt căng tin 33 bằng ảnh chụp từ dưới lên)
+-- Union quạt → trục quay, tính theo khung của chính Union
 local AXIS_UNIONS: { { name: string, size: Vector3, offset: Vector3 } } = {
-	{ name = "QuatTran_Khoi", size = Vector3.new(3.736, 1.687, 4.301), offset = Vector3.new(0.5, 0, 0) },
+	{ name = "QuatTran_Khoi", size = Vector3.new(3.736, 1.687, 4.301), offset = Vector3.new(0.482, 0, 0) },
+	{
+		name = '52" FanWinds Old Timer Ceiling Fan_Khoi',
+		size = Vector3.new(1.303, 4.311, 4.302),
+		offset = Vector3.new(0, -0.01, 0.003),
+	},
 }
 local AXIS_PARTS: { [string]: boolean } = { Motor = true }
 local STATIC_PARTS: { [string]: boolean } = { JHookPart = true, JHookAttachment = true }
