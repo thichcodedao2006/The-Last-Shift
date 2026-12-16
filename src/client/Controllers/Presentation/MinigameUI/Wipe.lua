@@ -1,7 +1,7 @@
 --!strict
 -- Controllers/Presentation/MinigameUI/Wipe (cụm K7 Trình bày, phía client)
 -- Mini game Lau (MG3) · Xoá bảng trong task Dọn lớp. Mỗi bảng là một node, mỗi lần tương tác lau một bảng.
---   Panel giữa phía dưới màn hình: dải "Đang làm" + [Q] Thoát → mặt bảng → biểu tượng "Lau bảng", thanh tiến độ, %.
+--   Panel giữa phía dưới màn hình: dải "Đang làm" + [Q] Thoát → mặt bảng → biểu tượng "Wipe the board", thanh tiến độ, %.
 --   Nội dung bảng ghép ngẫu nhiên từ các mảnh phấn (Figma "Chalk Pieces") theo một trong vài bố cục, nên mỗi
 --   lần chơi một khác. Cách xoá: mảnh phấn nằm dưới, phía trên phủ lưới ô cắt từ chính ảnh mặt bảng; lau tới
 --   đâu ô ở đó đặc dần lên che phấn đi. Chỉ ô nằm đè lên mảnh phấn mới tạo và mới tính %.
@@ -336,7 +336,7 @@ end
 -- Tìm node đang tương tác và dòng task của nó để biết tên toà và số bảng đã xoá
 local function readTask(id: string)
 	boardDone, boardMax = 0, 0
-	local title, where = "Dọn lớp", ""
+	local title, where = "Tidy the classroom", ""
 	local node: Instance? = nil
 	for _, inst in CollectionService:GetTagged("Interactable") do
 		if inst:GetAttribute("InteractId") == id then
@@ -363,9 +363,9 @@ local function readTask(id: string)
 		end
 	end
 	if boardMax > 0 then
-		where = string.format("%s — bảng %d/%d", if where ~= "" then where else "Lớp học", math.min(boardDone + 1, boardMax), boardMax)
+		where = string.format("%s — board %d/%d", if where ~= "" then where else "Classroom", math.min(boardDone + 1, boardMax), boardMax)
 	end
-	setDoing(title, if where ~= "" then where else "xoá bảng")
+	setDoing(title, if where ~= "" then where else "wipe the board")
 end
 
 local function nightNumber(): number
@@ -413,7 +413,7 @@ local function openGame(id: string, isDemo: boolean)
 	showBoard(s)
 	if isDemo then
 		boardDone, boardMax = demoBoard, 2
-		setDoing("Dọn lớp", string.format("Nhà học nhỏ 02 — bảng %d/2", demoBoard + 1))
+		setDoing("Tidy the classroom", string.format("Classroom — board %d/2", demoBoard + 1))
 	else
 		readTask(id)
 	end
@@ -431,7 +431,7 @@ local function quit(now: number)
 	if not demo then
 		report(currentId, "Fail")
 	end
-	close("Đã thoát · giữ tiến độ", nil, now)
+	close("Left · progress kept", nil, now)
 end
 
 local function finish(now: number)
@@ -454,9 +454,9 @@ local function finish(now: number)
 	tween(sweep, 0.6, { Position = UDim2.new(1, 0, 0, 0) }, 0.35, Enum.EasingStyle.Sine)
 	local doneNow = boardDone + 1
 	if boardMax > 0 then
-		showToast(string.format("Đã xoá bảng %d/%d", math.min(doneNow, boardMax), boardMax), LOOK.OkColor, now)
+		showToast(string.format("Board %d/%d wiped", math.min(doneNow, boardMax), boardMax), LOOK.OkColor, now)
 	else
-		showToast("Đã xoá bảng", LOOK.OkColor, now)
+		showToast("Board wiped", LOOK.OkColor, now)
 	end
 	if demo then
 		demoBoard = (demoBoard + 1) % 2
@@ -487,9 +487,9 @@ local function monsterNear(now: number)
 	cardStroke.Color = LOOK.AlertColor
 	cardStroke.Transparency = 0
 	tween(cardStroke, 0.25, { Transparency = 1 }, 0, Enum.EasingStyle.Sine)
-	showToast("Có gì đó đang tới…", LOOK.AlertColor, now)
+	showToast("Something is coming…", LOOK.AlertColor, now)
 	task.delay(1, function()
-		close("Bị gián đoạn · giữ tiến độ", LOOK.AlertColor, os.clock())
+		close("Interrupted · progress kept", LOOK.AlertColor, os.clock())
 	end)
 end
 
@@ -609,7 +609,7 @@ local function build(ctx: Util.Context)
 	doing.Size = UDim2.fromOffset(look.Size.X - 110, 22)
 	doing.TextTruncate = Enum.TextTruncate.AtEnd
 	local exitText = label("ExitText", root, 12)
-	exitText.Text = "Thoát"
+	exitText.Text = "Exit"
 	exitText.TextTransparency = look.Muted
 	exitText.TextXAlignment = Enum.TextXAlignment.Right
 	exitText.AnchorPoint = Vector2.new(1, 0)
@@ -666,12 +666,12 @@ local function build(ctx: Util.Context)
 	eraserScale = Instance.new("UIScale")
 	eraserScale.Parent = eraser
 
-	-- Hàng dưới: biểu tượng lau + "Lau bảng", thanh tiến độ có vạch mốc, %
+	-- Hàng dưới: biểu tượng lau + "Wipe the board", thanh tiến độ có vạch mốc, %
 	local fy = b.Y + b.H + 12
 	local hint = image("Hint", look.HintImage, root, Vector2.new(28, 28))
 	hint.Position = UDim2.fromOffset(b.X, fy)
 	local hintText = label("HintText", root)
-	hintText.Text = "Lau bảng"
+	hintText.Text = "Wipe the board"
 	hintText.Position = UDim2.fromOffset(b.X + 36, fy)
 	hintText.Size = UDim2.fromOffset(120, 28)
 	local bar = plainFrame("Bar", Vector2.new(look.BarWidth, 8), Vector2.new(b.X + b.W - look.BarWidth - 52, fy + 10), root)
@@ -767,7 +767,7 @@ local function onMinigameChanged()
 		if finishing then
 			close(nil, nil, now)
 		else
-			close("Bị gián đoạn · giữ tiến độ", LOOK.AlertColor, now)
+			close("Interrupted · progress kept", LOOK.AlertColor, now)
 		end
 	end
 end

@@ -378,7 +378,28 @@ local function applyZoneBlocks()
 	end
 end
 
--- Đưa mọi người về SpawnLocation của đêm (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33)
+-- Hướng quay mặt lúc đứng ở chỗ spawn (góp ý 11/12 #17): nhìn về bảng giao task của đêm gần nhất (tag TaskBoard,
+-- Dem chứa đêm này); không có bảng thì theo hướng của SpawnLocation. Chỉ xoay ngang, không ngước lên cúi xuống.
+local function spawnFacing(spawn: SpawnLocation): CFrame
+	local best: BasePart? = nil
+	local bestDistance = math.huge
+	for _, board in CollectionService:GetTagged("TaskBoard") do
+		if board:IsA("BasePart") and board:IsDescendantOf(workspace) and usedTonight(board) then
+			local d = (board.Position - spawn.Position).Magnitude
+			if d < bestDistance then
+				best, bestDistance = board, d
+			end
+		end
+	end
+	local look = if best then best.Position - spawn.Position else spawn.CFrame.LookVector
+	look = Vector3.new(look.X, 0, look.Z)
+	if look.Magnitude < 0.01 then
+		return CFrame.identity
+	end
+	return CFrame.lookAt(Vector3.zero, look.Unit)
+end
+
+-- Đưa mọi người về SpawnLocation của đêm (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33), quay mặt về bảng giao task
 local function gatherAtGuardHouse()
 	local spawn = spawnForNight()
 	if spawn == nil then
@@ -386,11 +407,14 @@ local function gatherAtGuardHouse()
 		return
 	end
 	local spread = Config.Night.SpawnSpread
+	local facing = spawnFacing(spawn)
+	-- xếp hàng ngang theo hướng nhìn (vai kề vai), không chắn tầm nhìn của nhau
+	local side = facing.RightVector
 	for i, p in roster do
 		local character = p.Character
 		if character then
-			local offset = Vector3.new(((i - 1) % 4 - 1.5) * spread, 3, 0)
-			character:PivotTo(CFrame.new(spawn.Position + offset))
+			local offset = side * (((i - 1) % 4 - 1.5) * spread) + Vector3.new(0, 3, 0)
+			character:PivotTo(CFrame.new(spawn.Position + offset) * facing)
 		end
 	end
 end
@@ -555,4 +579,4 @@ function NightDirector.Start()
 	end
 end
 
-return NightDirector
+return NightDirector

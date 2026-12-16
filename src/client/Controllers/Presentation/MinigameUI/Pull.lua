@@ -2,7 +2,7 @@
 -- Controllers/Presentation/MinigameUI/Pull (cụm K7 Trình bày, phía client)
 -- Mini game Kéo cần (MG5) · Kéo cầu dao tắt đèn pha (bước 2 của task phụ Tắt đèn pha).
 --   Panel căng giữa màn hình: dải "Đang làm" + [Q] Thoát → hộp điện có cầu dao sứ, tay gạt trượt trong rãnh dọc,
---   đèn báo đỏ góc trên → hàng dưới: biểu tượng kéo + "Kéo cần".
+--   đèn báo đỏ góc trên → hàng dưới: biểu tượng kéo + "Pull the lever".
 --   Luật (bản web đã duyệt): giữ chuột trái vào tay gạt và kéo thẳng xuống. Tay gạt nặng, trượt tối đa
 --   RULES.Speed px/giây; giữa rãnh có khấc kẹt: phải kéo chuột vượt khấc và giữ một lúc mới qua (toé lửa).
 --   Thả tay thì lò xo kéo ngược lên (đã qua khấc thì khấc giữ lại). Tới đáy: tia lửa bung, đèn báo tắt, xong.
@@ -218,7 +218,7 @@ end
 
 -- Tìm node đang tương tác và dòng task của nó để biết tên toà
 local function readTask(id: string)
-	local title, where = "Tắt đèn pha", "cầu dao"
+	local title, where = "Turn off the floodlights", "breaker"
 	local node: Instance? = nil
 	for _, inst in CollectionService:GetTagged("Interactable") do
 		if inst:GetAttribute("InteractId") == id then
@@ -237,7 +237,7 @@ local function readTask(id: string)
 		end
 		local code = row:GetAttribute("Building")
 		if typeof(code) == "string" then
-			where = BuildingNames.Get(code) .. " — cầu dao"
+			where = BuildingNames.Get(code) .. " — breaker"
 		end
 	end
 	setDoing(title, where)
@@ -284,7 +284,7 @@ local function openGame(id: string, isDemo: boolean)
 	resetLever()
 	setLamp(true)
 	if isDemo then
-		setDoing("Tắt đèn pha", "Sân 43 — cầu dao")
+		setDoing("Turn off the floodlights", "Grenade Range — breaker")
 	else
 		readTask(id)
 	end
@@ -300,7 +300,7 @@ local function quit(now: number)
 	if not demo then
 		report(currentId, "Fail")
 	end
-	close("Đã thoát", nil, now)
+	close("Left", nil, now)
 end
 
 local function finish()
@@ -311,7 +311,7 @@ local function finish()
 	spawnSparks(24, true)
 	setLamp(false)
 	task.delay(0.25, function()
-		showToast("Đã tắt đèn pha", LOOK.OkColor, os.clock())
+		showToast("Floodlights off", LOOK.OkColor, os.clock())
 	end)
 	local id = currentId
 	if demo then
@@ -343,9 +343,9 @@ local function monsterNear(now: number)
 	cardStroke.Color = LOOK.AlertColor
 	cardStroke.Transparency = 0
 	tween(cardStroke, 0.25, { Transparency = 1 }, 0, Enum.EasingStyle.Sine)
-	showToast("Có gì đó đang tới…", LOOK.AlertColor, now)
+	showToast("Something is coming…", LOOK.AlertColor, now)
 	task.delay(1, function()
-		close("Bị gián đoạn", LOOK.AlertColor, os.clock())
+		close("Interrupted", LOOK.AlertColor, os.clock())
 	end)
 end
 
@@ -384,7 +384,7 @@ local function build(ctx: Util.Context)
 	doing.Size = UDim2.fromOffset(look.Size.X - 110, 22)
 	doing.TextTruncate = Enum.TextTruncate.AtEnd
 	local exitText = label("ExitText", root, 12)
-	exitText.Text = "Thoát"
+	exitText.Text = "Exit"
 	exitText.TextTransparency = look.Muted
 	exitText.TextXAlignment = Enum.TextXAlignment.Right
 	exitText.AnchorPoint = Vector2.new(1, 0)
@@ -431,12 +431,12 @@ local function build(ctx: Util.Context)
 		sparkPool[i] = s
 	end
 
-	-- Hàng dưới: biểu tượng kéo + "Kéo cần"
+	-- Hàng dưới: biểu tượng kéo + "Pull the lever"
 	local fy = b.Y + b.H + 10
 	local hint = image("Hint", look.HintImage, root, Vector2.new(26, 26))
 	hint.Position = UDim2.fromOffset(b.X, fy)
 	local hintText = label("HintText", root)
-	hintText.Text = "Kéo cần"
+	hintText.Text = "Pull the lever"
 	hintText.Position = UDim2.fromOffset(b.X + 34, fy)
 	hintText.Size = UDim2.fromOffset(160, 26)
 
@@ -568,7 +568,7 @@ local function onMinigameChanged()
 		if finishing then
 			close(nil, nil, now)
 		else
-			close("Bị gián đoạn", LOOK.AlertColor, now)
+			close("Interrupted", LOOK.AlertColor, now)
 		end
 	end
 end

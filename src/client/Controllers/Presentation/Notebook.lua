@@ -94,7 +94,7 @@ local LOOK = {
 	BadgeColor = Color3.fromRGB(255, 170, 40),
 	TextColor = Color3.fromRGB(241, 241, 238),
 	PeekSeconds = 2.2,
-	MinorTag = "PHỤ",
+	MinorTag = "SIDE",
 	FallbackFirstOpen = true, -- server chưa ghi ActiveTask (chưa có TaskClaim) thì tạm hiện việc chưa xong đầu tiên
 	Demo = true,
 }
@@ -116,6 +116,7 @@ local player = Players.LocalPlayer
 local gui: ScreenGui
 local holder: Frame
 local book: Frame
+local closeButton: TextButton -- [R] Close cạnh trên phải sổ: bấm chuột cũng đóng (góp ý 11/12 #35)
 local content: Frame
 local button: TextButton
 local buttonHolder: Frame
@@ -184,13 +185,13 @@ end
 -- BẢN THỬ: dựng việc giả từ mẫu task Đêm 1 (Defs.Tasks + Defs.TaskTemplates) để thử sổ mà không cần map hay server.
 -- Phòng và toà của từng bước là dữ liệu mẫu cho dễ nhìn; trong game lấy từ node trên map (S<i>Rooms, S<i>Building).
 local DEMO_ROOMS: { [string]: { { rooms: string, building: string? } } } = {
-	ThuChiaXe = { { rooms = "dãy xe máy, cạnh cột đèn" }, { rooms = "tủ chìa", building = "41" } },
-	KhoaVoi = { { rooms = "WC nam, WC nữ, phòng rửa" } },
-	DonLop = { { rooms = "Phòng 101, Phòng 102" }, { rooms = "Phòng 101, Phòng 102" }, { rooms = "Phòng 101, Phòng 102" } },
-	TatDenPha = { { rooms = "chân cột đèn phía bắc" }, { rooms = "chân cột đèn phía bắc" } },
-	DongKhoi = { { rooms = "tầng 1, tầng 2" }, { rooms = "hành lang tầng 1" } },
-	CatHoSo = { { rooms = "cửa phòng trực" }, { rooms = "Phòng GV 1, Phòng GV 2" }, { rooms = "kệ lưu trữ" } },
-	TatLoa = { { rooms = "cửa chính" }, { rooms = "sảnh chờ" }, { rooms = "sau sân khấu" }, { rooms = "phòng máy" }, { rooms = "sân khấu" } },
+	ThuChiaXe = { { rooms = "bike row, by the lamp post" }, { rooms = "key cabinet", building = "41" } },
+	KhoaVoi = { { rooms = "Men's WC, Women's WC, washroom" } },
+	DonLop = { { rooms = "Room 101, Room 102" }, { rooms = "Room 101, Room 102" }, { rooms = "Room 101, Room 102" } },
+	TatDenPha = { { rooms = "north lamp post base" }, { rooms = "north lamp post base" } },
+	DongKhoi = { { rooms = "floor 1, floor 2" }, { rooms = "floor 1 corridor" } },
+	CatHoSo = { { rooms = "duty room door" }, { rooms = "Staff Room 1, Staff Room 2" }, { rooms = "archive shelf" } },
+	TatLoa = { { rooms = "main door" }, { rooms = "lobby" }, { rooms = "backstage" }, { rooms = "control room" }, { rooms = "stage" } },
 }
 local demoMode = false
 local demoTask: TaskInfo? = nil -- nil khi demoMode = chưa nhận việc
@@ -385,14 +386,13 @@ local function renderPage()
 	if demoMode and minCount == 0 then
 		doneCount, minCount = 2, 5 -- bản thử: số giả để xem chân trang
 	end
-	footerTeam.Text = if minCount > 0 then string.format("Đội: <b>%d/%d</b> việc", doneCount, minCount) else ""
+	footerTeam.Text = if minCount > 0 then string.format("Team: <b>%d/%d</b> tasks", doneCount, minCount) else ""
 
 	local t = activeTask()
 	if t == nil then
 		newLabel(content, {
 			Name = "Empty",
-			Text = "Chưa nhận việc.\n\nRa <b>bảng giao ca</b> ở " .. buildingName("41")
-				.. " để nhận một việc.\n\nMỗi người chỉ cầm một việc, làm xong mới nhận việc tiếp.",
+			Text = "No task yet.\n\nGo to the <b>shift board</b> to take one.\n\nOne task each: finish it before taking another.",
 			RichText = true,
 			TextWrapped = true,
 			TextTruncate = Enum.TextTruncate.None,
@@ -488,7 +488,7 @@ local function renderPage()
 		if where ~= "" then
 			local room = newLabel(content, {
 				Name = "Room" .. i,
-				Text = "ở " .. where,
+				Text = "at " .. where,
 				TextSize = look.RoomSize,
 				TextTransparency = math.max(fade, look.RoomTransparency),
 				Position = UDim2.fromOffset(stepX + look.RoomIndent, lineY + gap - 25 + look.TextDrop),
@@ -502,7 +502,7 @@ local function renderPage()
 		local afterY = look.FirstLine + (look.StepStartLine - 1 + #t.steps * 2) * gap
 		newLabel(content, {
 			Name = "After",
-			Text = "→ Về bảng giao ca nhận việc mới.",
+			Text = "→ Back to the shift board for a new task.",
 			TextSize = 29,
 			TextColor3 = look.RedInk,
 			Position = UDim2.fromOffset(x, afterY - 34 + look.TextDrop),
@@ -569,17 +569,17 @@ local function checkChanges()
 	end
 	if before == nil or before.id ~= snap.id then
 		if before ~= nil or demoMode or player:GetAttribute("ActiveTask") ~= nil then
-			notify("Đã nhận: " .. t.title)
+			notify("Taken: " .. t.title)
 		end
 		return
 	end
 	if snap.done and not before.done then
-		notify("Xong việc · về bảng giao ca")
+		notify("Task done · back to the shift board")
 		return
 	end
 	for i, s in t.steps do
 		if s.done and not before.doneSteps[i] then
-			notify(string.format("Xong bước %d/%d", i, #t.steps))
+			notify(string.format("Step %d/%d done", i, #t.steps))
 			return
 		end
 		if snap.counts[i] ~= before.counts[i] and s.max > 1 then
@@ -664,6 +664,35 @@ local function build()
 	content.ZIndex = 2
 	local foot = plainFrame("Footer", look.Size, Vector2.zero, book)
 	foot.ZIndex = 2
+	-- Nút [R] Close ngay trên góc phải sổ (ngoài trang, không xoay theo sổ)
+	closeButton = Instance.new("TextButton")
+	closeButton.Name = "CloseButton"
+	closeButton.Text = "[R]  Close"
+	closeButton.FontFace = look.PrintFont
+	closeButton.TextSize = 22
+	closeButton.TextColor3 = look.TextColor
+	closeButton.AutoButtonColor = false
+	closeButton.BackgroundColor3 = Color3.new(0, 0, 0)
+	closeButton.BackgroundTransparency = 0.35
+	closeButton.AnchorPoint = Vector2.new(1, 1)
+	closeButton.Position = UDim2.fromOffset(look.Size.X, -8)
+	closeButton.Size = UDim2.fromOffset(150, 40)
+	closeButton.ZIndex = 5
+	closeButton.Parent = holder
+	corner(closeButton, 8)
+	local closeStroke = Instance.new("UIStroke")
+	closeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	closeStroke.Color = look.TextColor
+	closeStroke.Transparency = 0.3
+	closeStroke.Thickness = 2
+	closeStroke.Parent = closeButton
+	closeButton.MouseEnter:Connect(function()
+		closeButton.BackgroundTransparency = 0.1
+	end)
+	closeButton.MouseLeave:Connect(function()
+		closeButton.BackgroundTransparency = 0.35
+	end)
+
 	footerTeam = newLabel(foot, {
 		Name = "Team",
 		FontFace = look.PrintFont,
@@ -778,6 +807,9 @@ function Notebook.Start()
 	end
 	button.Activated:Connect(function()
 		setOpen(true)
+	end)
+	closeButton.Activated:Connect(function()
+		setOpen(false)
 	end)
 
 	player:GetAttributeChangedSignal("ActiveTask"):Connect(markDirty)

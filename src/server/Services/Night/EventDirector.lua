@@ -217,7 +217,7 @@ local function registerStations()
 			return POWER.BreakerHoldSeconds
 		end,
 		Text = function(target: Instance): string
-			return if target:GetAttribute("Role") == "Fuse" then "Thay cầu chì" else "Kéo cầu dao"
+			return if target:GetAttribute("Role") == "Fuse" then "Replace the fuse" else "Pull the breaker"
 		end,
 		CanUse = function(_p: Player, target: Instance): boolean
 			local current = outage

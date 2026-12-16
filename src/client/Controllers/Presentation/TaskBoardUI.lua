@@ -44,7 +44,7 @@ local LOOK = {
 	-- Chân tờ: nếu frame tb_sheet_bottom rộng hơn tờ giấy (vd băng keo thò ra ngoài) thì chỉnh 2 số này cho mép giấy khớp
 	BottomX = 0, -- lệch trái (px hiển thị, âm = sang trái)
 	BottomW = 390, -- bề rộng hiển thị của ảnh chân tờ
-	Note = { Y = 660, H = 40, W = 580, Slice = Rect.new(100, 0, 500, 80) },
+	Note = { Y = 650, H = 58, W = 640, Slice = Rect.new(100, 0, 500, 80) }, -- cao hơn để chữ dòng nhắc to (30)
 	TitleFont = Font.new("rbxasset://fonts/families/SpecialElite.json"),
 	HandFont = Font.new("rbxasset://fonts/families/PatrickHand.json"),
 	Ink = Color3.fromRGB(43, 34, 25),
@@ -55,6 +55,7 @@ local LOOK = {
 	Hover = Color3.fromRGB(255, 245, 210),
 	Flash = Color3.fromRGB(255, 74, 58),
 	Demo = false,
+	Close = { W = 150, H = 40, TextSize = 24, ShowSeconds = 2.5, FadedTransparency = 0.45 }, -- nút [Q] Close góc dưới phải
 }
 
 type Row = { id: string, title: string, place: string, order: number, done: boolean, owner: string, ownerId: number, locked: boolean, lockedBy: string }
@@ -66,6 +67,10 @@ local sheets: { Frame } = {}
 local note: ImageLabel
 local noteText: TextLabel
 local modal: TextButton
+local closeButton: TextButton -- [Q] Close góc dưới phải: bấm chuột cũng đóng
+local closeTexts: { TextLabel } = {}
+local closeStroke: UIStroke
+local closeFade = 0 -- lần mở bảng hiện tại, để lệnh làm mờ của lần mở cũ thôi chạy
 local input: any = nil
 local cursor: any = nil
 local nightState: Instance? = nil
@@ -103,7 +108,7 @@ local function demoList(): { Row }
 			place = buildingName(if template and template.Buildings then template.Buildings[1] else ""),
 			order = i,
 			done = false,
-			owner = if i == 2 then "Hùng" else "",
+			owner = if i == 2 then "Hung" else "",
 			ownerId = if i == 2 then -1 else 0,
 			locked = false,
 			lockedBy = "",
@@ -232,7 +237,7 @@ local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: 
 	newImage(sheet, LOOK.BottomImage, Vector2.new(LOOK.BottomX, s.Top + rowCount * s.Row), Vector2.new(LOOK.BottomW, s.Bottom))
 
 	newLabel(sheet, {
-		Text = if isFirst then "BẢNG GIAO CA" else "(TIẾP)",
+		Text = if isFirst then "SHIFT BOARD" else "(CONTINUED)",
 		FontFace = LOOK.TitleFont,
 		TextSize = 30,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -242,7 +247,7 @@ local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: 
 	})
 	if isFirst then
 		newLabel(sheet, {
-			Text = "Mỗi người một việc · xong mới nhận tiếp",
+			Text = "One task each · finish it before taking another",
 			FontFace = LOOK.TitleFont,
 			TextSize = 15,
 			TextTransparency = 0.3,
@@ -353,7 +358,7 @@ local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: 
 			})
 		elseif free then
 			newLabel(sheet, {
-				Text = "CÒN TRỐNG",
+				Text = "OPEN",
 				FontFace = LOOK.TitleFont,
 				TextSize = 15,
 				TextTransparency = if busy then 0.65 else 0.35,
@@ -375,7 +380,7 @@ local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: 
 				ZIndex = 3,
 			})
 			newLabel(sheet, {
-				Text = if r.done then "đã xong" elseif mine then "việc của bạn" else "đã nhận",
+				Text = if r.done then "done" elseif mine then "your task" else "taken",
 				TextSize = 15,
 				TextTransparency = 0.35,
 				TextXAlignment = Enum.TextXAlignment.Right,
@@ -403,21 +408,21 @@ local function render()
 
 	local message
 	if os.clock() < warnUntil and mine then
-		message = `Làm xong <b>{mine.title}</b> đã rồi mới nhận việc mới.`
+		message = `Finish <b>{mine.title}</b> before taking a new task.`
 	elseif busy and mine then
-		message = `Bạn đang cầm: <b>{mine.title}</b> — làm xong mới nhận việc mới.`
+		message = `Your task: <b>{mine.title}</b>. Finish it to take a new one.`
 	elseif mine and mine.done then
-		message = `Đã xong <b>{mine.title}</b>. Chọn việc tiếp theo.`
+		message = `<b>{mine.title}</b> done. Pick your next task.`
 	elseif #rows == 0 then
-		message = "Chưa có việc nào được giao."
+		message = "No tasks assigned yet."
 	elseif demoRows and rows == demoRows and not (busy or (mine and mine.done)) then
-		message = "Bản thử: đêm chưa có việc thật, đây là 7 việc mẫu."
+		message = "Demo: no real tasks tonight, showing sample tasks."
 	else
 		local anyFree = false
 		for _, r in rows do
 			anyFree = anyFree or (r.owner == "" and not r.done and not r.locked)
 		end
-		message = if anyFree then "Chọn một việc còn trống." else "Đã hết việc trống."
+		message = if anyFree then "Pick an open task." else "No open tasks left."
 	end
 	noteText.Text = message
 	noteText.TextColor3 = if busy or os.clock() < warnUntil then LOOK.RedInk else LOOK.Ink
@@ -438,6 +443,22 @@ local function setOpen(open: boolean)
 		local content = holder:FindFirstChild("Content") :: Frame
 		content.Position = UDim2.fromOffset(0, 24)
 		tween(content, 0.2, { Position = UDim2.fromOffset(0, 0) }, 0, Enum.EasingStyle.Back)
+		-- Nút đóng hiện rõ lúc mở rồi mờ dần (không chiếm mắt suốt lúc đọc bảng)
+		closeFade += 1
+		local fade = closeFade
+		for _, t in closeTexts do
+			t.TextTransparency = 0
+		end
+		closeStroke.Transparency = 0.2
+		task.delay(LOOK.Close.ShowSeconds, function()
+			if fade ~= closeFade or not isOpen then
+				return
+			end
+			for _, t in closeTexts do
+				tween(t, 0.6, { TextTransparency = LOOK.Close.FadedTransparency })
+			end
+			tween(closeStroke, 0.6, { Transparency = 0.7 })
+		end)
 	else
 		holder.Visible = false
 	end
@@ -500,24 +521,71 @@ local function build()
 	note.ZIndex = 3
 	noteText = newLabel(note, {
 		Text = "",
-		TextSize = 22,
+		TextSize = 30,
 		RichText = true,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(40, 4),
 		Size = UDim2.fromOffset(n.W - 60, n.H - 4),
 		ZIndex = 4,
 	})
-	newLabel(content, {
-		Text = "[Q] Đóng",
-		FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold),
-		TextSize = 14,
+	-- Nút đóng: phím Q trong khung + chữ Close; bấm chuột vào cũng đóng (góp ý 11/12 #31, #35)
+	local c = look.Close
+	closeButton = Instance.new("TextButton")
+	closeButton.Name = "CloseButton"
+	closeButton.Text = ""
+	closeButton.AutoButtonColor = false
+	closeButton.BackgroundTransparency = 1
+	closeButton.AnchorPoint = Vector2.new(1, 1)
+	closeButton.Position = UDim2.fromOffset(look.Size.X - 24, look.Size.Y - 14)
+	closeButton.Size = UDim2.fromOffset(c.W, c.H)
+	closeButton.ZIndex = 5
+	closeButton.Parent = content
+	local chip = Instance.new("Frame")
+	chip.Name = "Key"
+	chip.BackgroundColor3 = Color3.new(0, 0, 0)
+	chip.BackgroundTransparency = 0.45
+	chip.Size = UDim2.fromOffset(c.H, c.H)
+	chip.ZIndex = 5
+	chip.Parent = closeButton
+	local chipCorner = Instance.new("UICorner")
+	chipCorner.CornerRadius = UDim.new(0, 6)
+	chipCorner.Parent = chip
+	closeStroke = Instance.new("UIStroke")
+	closeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	closeStroke.Color = Color3.fromRGB(241, 241, 238)
+	closeStroke.Thickness = 2
+	closeStroke.Transparency = 0.2
+	closeStroke.Parent = chip
+	local font = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold)
+	table.insert(closeTexts, newLabel(chip, {
+		Text = "Q",
+		FontFace = font,
+		TextSize = c.TextSize,
 		TextColor3 = Color3.fromRGB(241, 241, 238),
-		TextTransparency = 0.4,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Position = UDim2.fromOffset(look.Size.X - 140, look.Size.Y - 34),
-		Size = UDim2.fromOffset(110, 18),
-		ZIndex = 3,
-	})
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 6,
+	}))
+	table.insert(closeTexts, newLabel(closeButton, {
+		Text = "Close",
+		FontFace = font,
+		TextSize = c.TextSize,
+		TextColor3 = Color3.fromRGB(241, 241, 238),
+		TextStrokeTransparency = 0.6,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(c.H + 10, 0),
+		Size = UDim2.fromOffset(c.W - c.H - 10, c.H),
+		ZIndex = 6,
+	}))
+	closeButton.MouseEnter:Connect(function()
+		for _, t in closeTexts do
+			t.TextTransparency = 0
+		end
+		closeStroke.Transparency = 0.2
+	end)
+	closeButton.Activated:Connect(function()
+		setOpen(false)
+	end)
 end
 
 

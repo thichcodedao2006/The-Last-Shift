@@ -358,7 +358,7 @@ local function readTask(id: string)
 		end
 		local code = row:GetAttribute("Building")
 		if typeof(code) == "string" then
-			where = BuildingNames.Get(code) .. " — kệ lưu trữ"
+			where = BuildingNames.Get(code) .. " — archive shelf"
 		end
 
 	end

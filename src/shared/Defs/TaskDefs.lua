@@ -44,98 +44,98 @@ export type TaskTemplate = {
 local Tasks: { [string]: TaskTemplate } = {
 	-- O01 · rút chìa 3 trong 6 xe ở bãi xe 44, mang về treo đúng móc ở tủ chìa 41 (bước chung)
 	ThuChiaXe = {
-		Name = "Thu chìa xe",
+		Name = "Return the car keys",
 		Kind = "Chain",
 		Side = true,
 		Steps = {
-			{ Type = "Pickup", Text = "Rút chìa xe", Item = "ChiaXe", Hold = 0.5 },
-			{ Type = "Deliver", Text = "Treo chìa lên móc", Item = "ChiaXe", Minigame = "MG4" },
+			{ Type = "Pickup", Text = "Take the car key", Item = "ChiaXe", Hold = 0.5 },
+			{ Type = "Deliver", Text = "Hang the key on its hook", Item = "ChiaXe", Minigame = "MG4" },
 		},
 	},
 	-- T01 · vặn khoá 3 trong 4 vòi đang rỉ
 	KhoaVoi = {
-		Name = "Khoá vòi nước rỉ",
+		Name = "Shut off the taps",
 		Kind = "Loose",
 		Steps = {
-			{ Type = "Repeat", Text = "Khoá vòi", Minigame = "MG1" },
+			{ Type = "Repeat", Text = "Shut off the tap", Minigame = "MG1" },
 		},
 	},
 	-- T02 · đóng 4 cửa sổ, xoá 2 bảng, tắt đèn 2 phòng
 	DonLop = {
-		Name = "Dọn lớp học",
+		Name = "Tidy the classroom",
 		Kind = "Loose",
 		Steps = {
-			{ Type = "Repeat", Text = "Đóng cửa sổ", Hold = 0.5 },
-			{ Type = "Repeat", Text = "Xoá bảng", Minigame = "MG3" },
-			{ Type = "Repeat", Text = "Tắt đèn", Hold = 0.5 },
+			{ Type = "Repeat", Text = "Close the window", Hold = 0.5 },
+			{ Type = "Repeat", Text = "Wipe the board", Minigame = "MG3" },
+			{ Type = "Repeat", Text = "Turn off the lights", Hold = 0.5 },
 		},
 	},
 	-- O02 · mở hộp điện rồi kéo cầu dao tắt đèn pha
 	TatDenPha = {
-		Name = "Tắt đèn pha",
+		Name = "Turn off the floodlights",
 		Kind = "Chain",
 		Side = true,
 		Steps = {
-			{ Type = "Hold", Text = "Mở hộp điện", Hold = 1 },
-			{ Type = "Hold", Text = "Kéo cầu dao", Minigame = "MG5" },
+			{ Type = "Hold", Text = "Open the fuse box", Hold = 1 },
+			{ Type = "Hold", Text = "Pull the breaker", Minigame = "MG5" },
 		},
 	},
 	-- T03 · bẻ khoá 4 cửa lớp đang bị khoá (trước 02/12: đóng và khoá 4 cửa đang mở), thay 2 bình chữa cháy
 	DongKhoi = {
-		Name = "Dọn dẹp dãy nhà", -- trước 02/12: "Đóng khối nhà"
+		Name = "Lock up the block", -- trước 02/12: "Đóng khối nhà"
 		Kind = "Loose",
 		Steps = {
-			{ Type = "Repeat", Text = "Bẻ khoá cửa lớp", Minigame = "MG8", Lockpick = true },
-			{ Type = "Repeat", Text = "Thay bình chữa cháy", Minigame = "MG6" },
+			{ Type = "Repeat", Text = "Pick the classroom lock", Minigame = "MG8", Lockpick = true },
+			{ Type = "Repeat", Text = "Replace the extinguisher", Minigame = "MG6" },
 		},
 	},
 	-- T04 · bẻ khoá cửa phòng (cửa đóng và khoá sẵn), vào gom 2 chỗ hồ sơ, xếp lên kệ
 	-- (trước 02/12: lấy chìa ở 41 → gom hồ sơ → xếp → khoá cửa; Thành đổi khoá cửa ở cuối thành bẻ khoá ở đầu)
 	CatHoSo = {
-		Name = "Cất hồ sơ",
+		Name = "File the records",
 		Kind = "Chain",
 		Steps = {
-			{ Type = "Hold", Text = "Bẻ khoá cửa", Minigame = "MG8", Lockpick = true },
-			{ Type = "Pickup", Text = "Gom hồ sơ", Item = "HoSo", Hold = 0.5 },
-			{ Type = "Deliver", Text = "Xếp hồ sơ", Item = "HoSo", NoSprint = true, Minigame = "MG7" },
+			{ Type = "Hold", Text = "Pick the door lock", Minigame = "MG8", Lockpick = true },
+			{ Type = "Pickup", Text = "Collect the records", Item = "HoSo", Hold = 0.5 },
+			{ Type = "Deliver", Text = "Shelve the records", Item = "HoSo", NoSprint = true, Minigame = "MG7" },
 		},
 	},
 	-- T05 · task tầm trung: bẻ khoá cửa chính, lấy chìa, mở phòng máy, tủ loa canh nhịp 18 giây (gây ồn 40 stud), thu micro
 	-- (trước 02/12: khoá cửa chính ở bước cuối; Thành đổi thành bẻ khoá cửa chính ở bước đầu)
 	TatLoa = {
-		Name = "Tắt loa hội trường",
+		Name = "Shut down the speakers",
 		Kind = "Chain",
 		Steps = {
-			{ Type = "Hold", Text = "Bẻ khoá cửa chính", Minigame = "MG8", Lockpick = true },
-			{ Type = "Pickup", Text = "Lấy chìa phòng máy", TakesKey = true, Hold = 0.5 },
-			{ Type = "Hold", Text = "Mở phòng máy", NeedsKey = true, Hold = 1 },
-			{ Type = "Hold", Text = "Tắt tủ loa", Rhythm = 18, Noise = 40 },
-			{ Type = "Hold", Text = "Thu micro", Hold = 0.5 },
+			{ Type = "Hold", Text = "Pick the main door lock", Minigame = "MG8", Lockpick = true },
+			{ Type = "Pickup", Text = "Take the control room key", TakesKey = true, Hold = 0.5 },
+			{ Type = "Hold", Text = "Open the control room", NeedsKey = true, Hold = 1 },
+			{ Type = "Hold", Text = "Shut down the speaker rack", Rhythm = 18, Noise = 40 },
+			{ Type = "Hold", Text = "Collect the microphones", Hold = 0.5 },
 		},
 	},
 	-- Đêm 2 · A ★ Dò radio trực ban, nhà ăn 21 (Task Workflow Đêm 2). Bước 3 gây ồn và gọi Lính gác khỏi kho 27.
 	-- Bước 2 dò sóng: mini game MG9 (MinigameUI/Tune)
 	DoRadio = {
-		Name = "Dò radio trực ban",
+		Name = "Radio check",
 		Kind = "Chain",
 		Steps = {
-			{ Type = "Hold", Text = "Bật máy phát", Rhythm = 20 },
-			{ Type = "Hold", Text = "Dò sóng", Minigame = "MG9" },
-			{ Type = "Hold", Text = "Phát lệnh gọi lính gác", Hold = 3, Noise = 40 },
-			{ Type = "Hold", Text = "Ghi tin vào sổ trực", Hold = 1 },
+			{ Type = "Hold", Text = "Start the generator", Rhythm = 20 },
+			{ Type = "Hold", Text = "Tune the radio", Minigame = "MG9" },
+			{ Type = "Hold", Text = "Call the guards", Hold = 3, Noise = 40 },
+			{ Type = "Hold", Text = "Log it in the duty book", Hold = 1 },
 		},
 	},
 	-- Đêm 2 · B ★ Kiểm kê kho 27, mở khi A xong (khoá luồng làm ở bước sau).
 	-- Bước 2 và 3 đếm thùng: mini game MG12 (MinigameUI/Count), mỗi gian một lần; node bốc 1 chỗ (ChonNgauNhien = 1)
 	KiemKe = {
-		Name = "Kiểm kê kho",
+		Name = "Storehouse count",
 		Kind = "Chain",
 		After = "DoRadio",
 		Steps = {
-			{ Type = "Hold", Text = "Mở cửa kho", Rhythm = 20, OpensDoor = true },
-			{ Type = "Hold", Text = "Đếm thùng gian A", Minigame = "MG12" },
-			{ Type = "Hold", Text = "Đếm thùng gian B", Minigame = "MG12" },
-			{ Type = "Hold", Text = "Xếp thùng TĐ9 lên kệ", Minigame = "MG7" },
+			{ Type = "Hold", Text = "Pry open the storehouse door", Rhythm = 20, OpensDoor = true },
+			{ Type = "Hold", Text = "Count crates in hall A", Minigame = "MG12" },
+			{ Type = "Hold", Text = "Count crates in hall B", Minigame = "MG12" },
+			{ Type = "Hold", Text = "Shelve the Platoon 9 crates", Minigame = "MG7" },
 		},
 	},
 	-- Đêm 2 · C ★ Soát hồ sơ quân trang, kho 30 (Task Workflow Đêm 2). Chuỗi có chìa: chìa treo ở tủ chìa trạm gác 42
@@ -173,15 +173,15 @@ local Tasks: { [string]: TaskTemplate } = {
 export type Template = { Title: string, Main: boolean, Steps: { number }, Buildings: { string } }
 
 local Templates: { [string]: Template } = {
-	ThuChiaXe = { Title = "Thu chìa xe", Main = false, Steps = { 3, 1 }, Buildings = { "44" } },
-	KhoaVoi = { Title = "Khoá vòi", Main = true, Steps = { 3 }, Buildings = { "37", "01", "16" } }, -- Đêm 2–3: 17, 33
-	DonLop = { Title = "Dọn lớp", Main = true, Steps = { 4, 2, 2 }, Buildings = { "02", "10", "11" } }, -- Đêm 2–3: 32
-	TatDenPha = { Title = "Tắt đèn pha", Main = false, Steps = { 1, 1 }, Buildings = { "43", "KTX" } }, -- Đêm 2–3: 26
-	DongKhoi = { Title = "Dọn dẹp dãy nhà", Main = true, Steps = { 4, 2 }, Buildings = { "01", "07" } }, -- Đêm 2–3: 10; Đêm 3: 01 Tây
-	CatHoSo = { Title = "Cất hồ sơ", Main = true, Steps = { 1, 2, 1 }, Buildings = { "07", "10", "01" } }, -- Đêm 2–3: 12, 30
-	TatLoa = { Title = "Tắt loa", Main = true, Steps = { 1, 1, 1, 1, 1 }, Buildings = { "12" } },
-	DoRadio = { Title = "Dò radio", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "21" } }, -- Đêm 2 · A
-	KiemKe = { Title = "Kiểm kê kho", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "27" } }, -- Đêm 2 · B
+	ThuChiaXe = { Title = "Return the car keys", Main = false, Steps = { 3, 1 }, Buildings = { "44" } },
+	KhoaVoi = { Title = "Shut off the taps", Main = true, Steps = { 3 }, Buildings = { "37", "01", "16" } }, -- Đêm 2–3: 17, 33
+	DonLop = { Title = "Tidy the classroom", Main = true, Steps = { 4, 2, 2 }, Buildings = { "02", "10", "11" } }, -- Đêm 2–3: 32
+	TatDenPha = { Title = "Turn off the floodlights", Main = false, Steps = { 1, 1 }, Buildings = { "43", "KTX" } }, -- Đêm 2–3: 26
+	DongKhoi = { Title = "Lock up the block", Main = true, Steps = { 4, 2 }, Buildings = { "01", "07" } }, -- Đêm 2–3: 10; Đêm 3: 01 Tây
+	CatHoSo = { Title = "File the records", Main = true, Steps = { 1, 2, 1 }, Buildings = { "07", "10", "01" } }, -- Đêm 2–3: 12, 30
+	TatLoa = { Title = "Shut down the speakers", Main = true, Steps = { 1, 1, 1, 1, 1 }, Buildings = { "12" } },
+	DoRadio = { Title = "Radio check", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "21" } }, -- Đêm 2 · A
+	KiemKe = { Title = "Storehouse count", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "27" } }, -- Đêm 2 · B
 	SoatHoSo = { Title = "Records check", Main = true, Steps = { 1, 2, 1, 1, 1 }, Buildings = { "30" } }, -- Đêm 2 · C
 	DonPhong = { Title = "Platoon 9 room", Main = true, Steps = { 4, 3, 1, 1 }, Buildings = { "25" } }, -- Đêm 2 · D
 }
@@ -198,27 +198,27 @@ local NightTemplates: { [number]: { string } } = {
 
 -- Tên toà hiện trên HUD, tra theo mã toà (Attribute Building). Toà chưa có tên thì HUD ghi "Toà <mã>"
 local Buildings: { [string]: string } = {
-	["01"] = "Dãy nhà 01",
-	["02"] = "Nhà học nhỏ 02",
-	["07"] = "Văn phòng GV 07",
-	["10"] = "Giảng đường mẫu 10",
-	["11"] = "Giảng đường lớn 11",
-	["12"] = "Hội trường 12",
-	["16"] = "KTX B1 16",
-	["17"] = "KTX B2 17",
-	["21"] = "Nhà ăn 21",
-	["24"] = "Trạm điện 24",
-	["26"] = "Sân tập trung 26",
-	["27"] = "Nhà kho 27",
-	["30"] = "Kho quân trang 30",
-	["31"] = "Nhà công vụ 31",
-	["33"] = "Căng tin 33",
-	["37"] = "Nhà vệ sinh 37",
-	["41"] = "Nhà bảo vệ 41",
-	["42"] = "Trạm gác 42",
-	["43"] = "Sân ném 43",
-	["44"] = "Bãi xe 44",
-	["KTX"] = "Sân thể thao KTX",
+	["01"] = "West Block",
+	["02"] = "Classroom",
+	["07"] = "Staff Office",
+	["10"] = "Lecture Hall",
+	["11"] = "Main Hall",
+	["12"] = "Assembly Hall",
+	["16"] = "Dorm B1",
+	["17"] = "Dorm B2",
+	["21"] = "Mess Hall",
+	["24"] = "Power Station",
+	["26"] = "Assembly Yard",
+	["27"] = "Warehouse",
+	["30"] = "Uniform Store",
+	["31"] = "Staff Quarters",
+	["33"] = "Lakeside Canteen",
+	["37"] = "Restrooms",
+	["41"] = "Guard House",
+	["42"] = "Sentry Post",
+	["43"] = "Grenade Range",
+	["44"] = "Garage",
+	["KTX"] = "Dorm Sports Ground",
 }
 
 return deepFreeze({

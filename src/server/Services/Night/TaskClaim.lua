@@ -136,20 +136,20 @@ end
 local function claim(p: Player, id: string): string?
 	local row = rowOf(id)
 	if row == nil then
-		return "không có việc này"
+		return "no such task"
 	end
 	if row:GetAttribute("Done") == true then
-		return "việc đã xong"
+		return "task already done"
 	end
 	if row:GetAttribute("Locked") == true then
-		return "việc đang khoá, chờ việc trước xong"
+		return "task locked, finish the one before it first"
 	end
 	if isBusy(p) then
-		return `đang cầm việc {activeOf(p)} chưa xong`
+		return `still on task {activeOf(p)}`
 	end
 	local owner = claims[id]
 	if owner ~= nil and owner ~= p then
-		return "việc đã có người nhận"
+		return "task already taken"
 	end
 	claims[id] = p
 	setOwner(row, p)
@@ -257,7 +257,7 @@ function TaskClaim.Start()
 	Services.InteractionService.Register(BOARD_TAG, {
 		HoldSeconds = HOLD_SECONDS,
 		MaxDistance = BOARD_RANGE,
-		Text = "Xem bảng giao ca",
+		Text = "Read the shift board",
 		OnComplete = function(p: Player, _board: Instance)
 			Net.FireClient("OpenTaskBoard", p)
 		end,
