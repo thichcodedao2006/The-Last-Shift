@@ -281,13 +281,29 @@ local function bindMonster(model: Model, kind: string)
 	local root: BasePart? = nil
 	local loop: Handle? = nil
 	local loopId: string? = nil
+	local alertToken = 0
 
-	-- Âm lặp theo AIState hiện tại; chưa có HumanoidRootPart (streaming) thì tắt
+	-- Âm lặp theo AIState hiện tại; chưa có HumanoidRootPart (streaming) thì tắt.
+	-- Chase mà quái đang sững (Attribute AlertUntil, giờ server): chưa phát âm đuổi, hết sững mới phát.
 	local function refresh(fade: number?)
 		local state = model:GetAttribute("AIState")
 		local id: string? = nil
 		if root and loops and typeof(state) == "string" then
 			id = loops[state]
+			local alertUntil = model:GetAttribute("AlertUntil")
+			local waitFor = if state == "Chase" and typeof(alertUntil) == "number"
+				then alertUntil - workspace:GetServerTimeNow()
+				else 0
+			if waitFor > 0 then
+				id = nil
+				alertToken += 1
+				local token = alertToken
+				task.delay(waitFor, function()
+					if token == alertToken and monsterTroves[model] == trove then
+						refresh()
+					end
+				end)
+			end
 		end
 		if id == loopId then
 			return
@@ -323,6 +339,9 @@ local function bindMonster(model: Model, kind: string)
 		if child == root then
 			setRoot(nil)
 		end
+	end)
+	trove:Connect(model:GetAttributeChangedSignal("AlertUntil"), function()
+		refresh()
 	end)
 	trove:Connect(model:GetAttributeChangedSignal("AIState"), function()
 		local state = model:GetAttribute("AIState")

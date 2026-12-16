@@ -19,6 +19,7 @@
 --             /debug start                → như trên, gõ cho nhanh
 --             /debug night dawn           → mở cổng ngay (bỏ qua đồng hồ)
 --             /debug night end win|lose   → kết thúc đêm ngay
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -239,11 +240,44 @@ local function blockGuardHouseDoors()
 	end
 end
 
+-- Cửa khoá lúc chờ đủ người (Thành 17/12): Model cửa (tag Door) có Attribute KhoaLucCho = đêm ("2", "1,2")
+-- thì lúc chờ đóng lại và khoá (Locked); vào ca mở khoá. Vd cửa chính căng tin 33 (chỗ chờ Đêm 2).
+local lobbyLocked: { Instance } = {}
+
+local function lockLobbyDoors()
+	for _, door in CollectionService:GetTagged("Door") do
+		local value = door:GetAttribute("KhoaLucCho")
+		if value == nil or not door:IsDescendantOf(workspace) or door:GetAttribute("Locked") == true then
+			continue
+		end
+		local tonight = false
+		for token in string.gmatch(tostring(value), "[^,%s]+") do
+			if tonumber(token) == night then
+				tonight = true
+			end
+		end
+		if tonight then
+			services.DoorService.Close(door)
+			door:SetAttribute("Locked", true)
+			table.insert(lobbyLocked, door)
+		end
+	end
+	if #lobbyLocked > 0 then
+		print(`[NightDirector] Khoá {#lobbyLocked} cửa lúc chờ (KhoaLucCho)`)
+	end
+end
+
 local function openGuardHouseDoors()
 	for _, blocker in doorBlockers do
 		blocker:Destroy()
 	end
 	table.clear(doorBlockers)
+	for _, door in lobbyLocked do
+		if door.Parent ~= nil then
+			door:SetAttribute("Locked", false)
+		end
+	end
+	table.clear(lobbyLocked)
 end
 
 -- Ghi lên NightState cho HUD hiện "Đang đợi người chơi khác..." (K7 HUD/StartNotice):
@@ -286,19 +320,101 @@ local function waitForPlayers()
 	end
 end
 
--- Đưa mọi người về SpawnLocation (nhà bảo vệ 41). Ai chưa có nhân vật thì tự spawn ở đó
+-- Vật dùng ở đêm này không: Attribute Dem ("1", "1,2"); không có Dem thì dùng mọi đêm, chuỗi rỗng thì không đêm nào
+local function usedTonight(instance: Instance): boolean
+	local dem = instance:GetAttribute("Dem")
+	if dem == nil then
+		return true
+	end
+	for x in tostring(dem):gmatch("%d+") do
+		if tonumber(x) == night then
+			return true
+		end
+	end
+	return false
+end
+
+-- Bật đúng chỗ spawn của đêm (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33): người hồi sinh hay vào muộn cũng ra đó.
+-- Trả về SpawnLocation của đêm; không có cái nào khớp Dem thì giữ nguyên và lấy cái đầu tiên
+local function spawnForNight(): SpawnLocation?
+	local all: { SpawnLocation } = {}
+	local tonight: { SpawnLocation } = {}
+	for _, d in workspace:GetDescendants() do
+		if d:IsA("SpawnLocation") then
+			table.insert(all, d)
+			if usedTonight(d) then
+				table.insert(tonight, d)
+			end
+		end
+	end
+	if #tonight == 0 then
+		if #all > 0 then
+			warn(`[NightDirector] Không có SpawnLocation nào ghi Dem chứa {night}, dùng {all[1]:GetFullName()}`)
+		end
+		return all[1]
+	end
+	for _, s in all do
+		s.Enabled = table.find(tonight, s) ~= nil
+	end
+	return tonight[1]
+end
+
+-- Tường chặn khu (Part tag Config.Night.ChanKhuTag): chặn ở đêm có trong Dem, đêm khác cho đi qua.
+-- Tường luôn trong suốt; chỉ đổi CanCollide để Studio vẫn thấy được khi chỉnh
+local function applyZoneBlocks()
+	local on, off = 0, 0
+	for _, part in CollectionService:GetTagged(Config.Night.ChanKhuTag) do
+		if part:IsA("BasePart") and part:IsDescendantOf(workspace) then
+			local block = usedTonight(part)
+			part.CanCollide = block
+			part.CanQuery = block
+			part.CanTouch = false
+			part.Transparency = 1
+			if block then on += 1 else off += 1 end
+		end
+	end
+	if on + off > 0 then
+		print(`[NightDirector] Đêm {night}: {on} tường chặn khu bật, {off} tắt`)
+	end
+end
+
+-- Hướng quay mặt lúc đứng ở chỗ spawn (góp ý 11/12 #17): nhìn về bảng giao task của đêm gần nhất (tag TaskBoard,
+-- Dem chứa đêm này); không có bảng thì theo hướng của SpawnLocation. Chỉ xoay ngang, không ngước lên cúi xuống.
+local function spawnFacing(spawn: SpawnLocation): CFrame
+	local best: BasePart? = nil
+	local bestDistance = math.huge
+	for _, board in CollectionService:GetTagged("TaskBoard") do
+		if board:IsA("BasePart") and board:IsDescendantOf(workspace) and usedTonight(board) then
+			local d = (board.Position - spawn.Position).Magnitude
+			if d < bestDistance then
+				best, bestDistance = board, d
+			end
+		end
+	end
+	local look = if best then best.Position - spawn.Position else spawn.CFrame.LookVector
+	look = Vector3.new(look.X, 0, look.Z)
+	if look.Magnitude < 0.01 then
+		return CFrame.identity
+	end
+	return CFrame.lookAt(Vector3.zero, look.Unit)
+end
+
+-- Đưa mọi người về SpawnLocation của đêm (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33), quay mặt về bảng giao task
 local function gatherAtGuardHouse()
-	local spawn = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+	local spawn = spawnForNight()
 	if spawn == nil then
 		warn("[NightDirector] Không có SpawnLocation để đưa người chơi về nhà bảo vệ")
 		return
 	end
 	local spread = Config.Night.SpawnSpread
+	local facing = spawnFacing(spawn)
+	-- xếp hàng ngang theo hướng nhìn (vai kề vai), không chắn tầm nhìn của nhau
+	local side = facing.RightVector
 	for i, p in roster do
 		local character = p.Character
 		if character then
-			local offset = Vector3.new(((i - 1) % 4 - 1.5) * spread, 3, 0)
-			character:PivotTo(CFrame.new(spawn.Position + offset))
+			local offset = side * (((i - 1) % 4 - 1.5) * spread) + Vector3.new(0, 3, 0)
+			character:PivotTo(CFrame.new(spawn.Position + offset) * facing)
 		end
 	end
 end
@@ -336,6 +452,7 @@ local function beginNight()
 	services.ItemService.SpawnNight(night) -- sau BuildNight: đồ ưu tiên toà có task
 	-- Gán role (C2) phải làm ở đây, trước ResetAll, để MaxSanity tính theo role. RoleService còn là stub
 	services.SanityService.ResetAll()
+	applyZoneBlocks()
 	gatherAtGuardHouse()
 
 	local delay = Config.Night.StartDelaySeconds
@@ -434,12 +551,23 @@ function NightDirector.Start()
 	Players.PlayerRemoving:Connect(function()
 		task.defer(checkLose) -- lúc này người rời vẫn còn Parent
 	end)
-	Players.PlayerAdded:Connect(readJoinData)
+	-- Place khoá một đêm (Workspace.DemCoDinh): biết đêm ngay từ đầu để bật đúng chỗ spawn trước khi ai vào
+	local fixed = workspace:GetAttribute("DemCoDinh")
+	if typeof(fixed) == "number" and Config.Task.MinByNight[fixed] then
+		night = fixed
+	end
+	spawnForNight()
+	Players.PlayerAdded:Connect(function(p: Player)
+		readJoinData(p)
+		spawnForNight() -- teleport data có thể đổi đêm: người vào sau chờ ở đúng chỗ spawn của đêm
+	end)
 	for _, p in Players:GetPlayers() do
 		readJoinData(p)
 	end
+	spawnForNight()
 
 	blockGuardHouseDoors()
+	lockLobbyDoors()
 	waitForPlayers()
 	beginNight()
 
@@ -451,4 +579,4 @@ function NightDirector.Start()
 	end
 end
 
-return NightDirector
+return NightDirector

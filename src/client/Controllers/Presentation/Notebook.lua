@@ -77,7 +77,8 @@ local LOOK = {
 	Tag = { X = 358, Y = 88, W = 56, H = 22 }, -- nhãn PHỤ cố định ở mép phải hàng tên việc; tên việc chừa chỗ, dài thì co chữ
 	Stamp = { X = 300, Y = 520, W = 190, H = 65, Rotation = -12 },
 	FooterY = 572,
-	TeamY = 48, -- "Đội 2/5" nằm cùng hàng chữ SỔ GIAO CA, bên phải
+	TeamY = 48, -- (cũ) "Team 2/5" từng nằm cùng hàng chữ SỔ GIAO CA; nay hàng đó là nút [R] Close, Team xuống FooterY
+	Close = { W = 128, H = 32, TextSize = 18, Y = 30 }, -- nút [R] Close trong trang, góc trên phải (Nam 16/12)
 	FooterSize = 16,
 	Ink = Color3.fromRGB(43, 34, 25),
 	RedInk = Color3.fromRGB(142, 42, 34),
@@ -94,7 +95,7 @@ local LOOK = {
 	BadgeColor = Color3.fromRGB(255, 170, 40),
 	TextColor = Color3.fromRGB(241, 241, 238),
 	PeekSeconds = 2.2,
-	MinorTag = "PHỤ",
+	MinorTag = "SIDE",
 	FallbackFirstOpen = true, -- server chưa ghi ActiveTask (chưa có TaskClaim) thì tạm hiện việc chưa xong đầu tiên
 	Demo = true,
 }
@@ -116,6 +117,7 @@ local player = Players.LocalPlayer
 local gui: ScreenGui
 local holder: Frame
 local book: Frame
+local closeButton: TextButton -- [R] Close cạnh trên phải sổ: bấm chuột cũng đóng (góp ý 11/12 #35)
 local content: Frame
 local button: TextButton
 local buttonHolder: Frame
@@ -184,13 +186,13 @@ end
 -- BẢN THỬ: dựng việc giả từ mẫu task Đêm 1 (Defs.Tasks + Defs.TaskTemplates) để thử sổ mà không cần map hay server.
 -- Phòng và toà của từng bước là dữ liệu mẫu cho dễ nhìn; trong game lấy từ node trên map (S<i>Rooms, S<i>Building).
 local DEMO_ROOMS: { [string]: { { rooms: string, building: string? } } } = {
-	ThuChiaXe = { { rooms = "dãy xe máy, cạnh cột đèn" }, { rooms = "tủ chìa", building = "41" } },
-	KhoaVoi = { { rooms = "WC nam, WC nữ, phòng rửa" } },
-	DonLop = { { rooms = "Phòng 101, Phòng 102" }, { rooms = "Phòng 101, Phòng 102" }, { rooms = "Phòng 101, Phòng 102" } },
-	TatDenPha = { { rooms = "chân cột đèn phía bắc" }, { rooms = "chân cột đèn phía bắc" } },
-	DongKhoi = { { rooms = "tầng 1, tầng 2" }, { rooms = "hành lang tầng 1" } },
-	CatHoSo = { { rooms = "cửa phòng trực" }, { rooms = "Phòng GV 1, Phòng GV 2" }, { rooms = "kệ lưu trữ" } },
-	TatLoa = { { rooms = "cửa chính" }, { rooms = "sảnh chờ" }, { rooms = "sau sân khấu" }, { rooms = "phòng máy" }, { rooms = "sân khấu" } },
+	ThuChiaXe = { { rooms = "bike row, by the lamp post" }, { rooms = "key cabinet", building = "41" } },
+	KhoaVoi = { { rooms = "Men's WC, Women's WC, washroom" } },
+	DonLop = { { rooms = "Room 101, Room 102" }, { rooms = "Room 101, Room 102" }, { rooms = "Room 101, Room 102" } },
+	TatDenPha = { { rooms = "north lamp post base" }, { rooms = "north lamp post base" } },
+	DongKhoi = { { rooms = "floor 1, floor 2" }, { rooms = "floor 1 corridor" } },
+	CatHoSo = { { rooms = "duty room door" }, { rooms = "Staff Room 1, Staff Room 2" }, { rooms = "archive shelf" } },
+	TatLoa = { { rooms = "main door" }, { rooms = "lobby" }, { rooms = "backstage" }, { rooms = "control room" }, { rooms = "stage" } },
 }
 local demoMode = false
 local demoTask: TaskInfo? = nil -- nil khi demoMode = chưa nhận việc
@@ -385,14 +387,13 @@ local function renderPage()
 	if demoMode and minCount == 0 then
 		doneCount, minCount = 2, 5 -- bản thử: số giả để xem chân trang
 	end
-	footerTeam.Text = if minCount > 0 then string.format("Đội: <b>%d/%d</b> việc", doneCount, minCount) else ""
+	footerTeam.Text = if minCount > 0 then string.format("Team: <b>%d/%d</b> tasks", doneCount, minCount) else ""
 
 	local t = activeTask()
 	if t == nil then
 		newLabel(content, {
 			Name = "Empty",
-			Text = "Chưa nhận việc.\n\nRa <b>bảng giao ca</b> ở " .. buildingName("41")
-				.. " để nhận một việc.\n\nMỗi người chỉ cầm một việc, làm xong mới nhận việc tiếp.",
+			Text = "No task yet.\n\nGo to the <b>shift board</b> to take one.\n\nOne task each: finish it before taking another.",
 			RichText = true,
 			TextWrapped = true,
 			TextTruncate = Enum.TextTruncate.None,
@@ -488,7 +489,7 @@ local function renderPage()
 		if where ~= "" then
 			local room = newLabel(content, {
 				Name = "Room" .. i,
-				Text = "ở " .. where,
+				Text = "at " .. where,
 				TextSize = look.RoomSize,
 				TextTransparency = math.max(fade, look.RoomTransparency),
 				Position = UDim2.fromOffset(stepX + look.RoomIndent, lineY + gap - 25 + look.TextDrop),
@@ -502,7 +503,7 @@ local function renderPage()
 		local afterY = look.FirstLine + (look.StepStartLine - 1 + #t.steps * 2) * gap
 		newLabel(content, {
 			Name = "After",
-			Text = "→ Về bảng giao ca nhận việc mới.",
+			Text = "→ Back to the shift board for a new task.",
 			TextSize = 29,
 			TextColor3 = look.RedInk,
 			Position = UDim2.fromOffset(x, afterY - 34 + look.TextDrop),
@@ -569,17 +570,17 @@ local function checkChanges()
 	end
 	if before == nil or before.id ~= snap.id then
 		if before ~= nil or demoMode or player:GetAttribute("ActiveTask") ~= nil then
-			notify("Đã nhận: " .. t.title)
+			notify("Taken: " .. t.title)
 		end
 		return
 	end
 	if snap.done and not before.done then
-		notify("Xong việc · về bảng giao ca")
+		notify("Task done · back to the shift board")
 		return
 	end
 	for i, s in t.steps do
 		if s.done and not before.doneSteps[i] then
-			notify(string.format("Xong bước %d/%d", i, #t.steps))
+			notify(string.format("Step %d/%d done", i, #t.steps))
 			return
 		end
 		if snap.counts[i] ~= before.counts[i] and s.max > 1 then
@@ -664,14 +665,43 @@ local function build()
 	content.ZIndex = 2
 	local foot = plainFrame("Footer", look.Size, Vector2.zero, book)
 	foot.ZIndex = 2
+	-- Nút [R] Close nằm TRONG trang, góc trên phải, cùng hàng chữ SỔ GIAO CA (mực in trên giấy)
+	closeButton = Instance.new("TextButton")
+	closeButton.Name = "CloseButton"
+	closeButton.Text = "[R]  Close"
+	closeButton.FontFace = look.PrintFont
+	closeButton.TextSize = look.Close.TextSize
+	closeButton.TextColor3 = look.Ink
+	closeButton.AutoButtonColor = false
+	closeButton.BackgroundColor3 = look.Ink
+	closeButton.BackgroundTransparency = 1
+	closeButton.AnchorPoint = Vector2.new(1, 0)
+	closeButton.Position = UDim2.fromOffset(look.ContentRight, look.Close.Y)
+	closeButton.Size = UDim2.fromOffset(look.Close.W, look.Close.H)
+	closeButton.ZIndex = 5
+	closeButton.Parent = book
+	corner(closeButton, 6)
+	local closeStroke = Instance.new("UIStroke")
+	closeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	closeStroke.Color = look.Ink
+	closeStroke.Transparency = 0.2
+	closeStroke.Thickness = 2
+	closeStroke.Parent = closeButton
+	closeButton.MouseEnter:Connect(function()
+		closeButton.BackgroundTransparency = 0.85
+	end)
+	closeButton.MouseLeave:Connect(function()
+		closeButton.BackgroundTransparency = 1
+	end)
+
 	footerTeam = newLabel(foot, {
 		Name = "Team",
 		FontFace = look.PrintFont,
 		TextSize = look.FooterSize,
 		TextTransparency = 0.25,
 		RichText = true,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Position = UDim2.fromOffset(look.ContentRight - 200, look.TeamY),
+		TextXAlignment = Enum.TextXAlignment.Left, -- góc dưới trái, tránh dấu ĐÃ XONG ở góc dưới phải
+		Position = UDim2.fromOffset(look.ContentX, look.FooterY),
 		Size = UDim2.fromOffset(200, 20),
 	})
 
@@ -778,6 +808,9 @@ function Notebook.Start()
 	end
 	button.Activated:Connect(function()
 		setOpen(true)
+	end)
+	closeButton.Activated:Connect(function()
+		setOpen(false)
 	end)
 
 	player:GetAttributeChangedSignal("ActiveTask"):Connect(markDirty)

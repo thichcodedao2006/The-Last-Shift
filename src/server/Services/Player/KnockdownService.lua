@@ -19,7 +19,7 @@ local RunService = game:GetService("RunService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 
--- Gắn lên character của người đang nằm; InteractionService biến nó thành vật "Cứu"
+-- Gắn lên character của người đang nằm; InteractionService biến nó thành vật "Revive"
 local REVIVE_TAG = "Revivable"
 
 local KnockdownService = {}
@@ -233,7 +233,7 @@ function KnockdownService.Start()
 			return Config.Knockdown.ReviveHoldSeconds / scale
 		end,
 		States = { "Alive" },
-		Text = "Cứu",
+		Text = "Revive",
 		CanUse = function(p: Player, target: Instance): boolean
 			local owner = ownerOf(target)
 			return owner ~= nil and owner ~= p and downs[owner] ~= nil

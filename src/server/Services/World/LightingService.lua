@@ -8,7 +8,8 @@
 --   - Flicker(pos, radius, sec): đèn có tag trong bán kính chập chờn `sec` giây.
 --   - Đèn tag FlickerLight tự chập chờn suốt đêm. Đèn không tag thì không bao giờ bị đụng tới
 --     (đèn ấm khu an toàn luôn sáng).
--- PowerOut = cả 3 khu mất điện; DarkZone = khu duy nhất còn mất điện khi các khu khác đã có điện (0 nếu không).
+-- PowerOut = có ít nhất một khu mất điện (sự kiện cúp điện chỉ cúp các khu đêm đó đi được);
+-- DarkZone = khu duy nhất còn mất điện khi các khu khác đã có điện (0 nếu không).
 -- Chưa làm: AddLight (pháo sáng, B8), SetRedLights (Intruder, D4).
 -- Lệnh debug: /debug power <1|2|3|all> on|off · /debug flicker [bán kính] [giây] · /debug lit
 local CollectionService = game:GetService("CollectionService")
@@ -158,7 +159,7 @@ local function writeNightState()
 			table.insert(off, zone)
 		end
 	end
-	nightState:SetAttribute("PowerOut", #off == #ZONES)
+	nightState:SetAttribute("PowerOut", #off > 0)
 	nightState:SetAttribute("DarkZone", if #off == 1 then off[1] else 0)
 end
 
@@ -175,6 +176,11 @@ function LightingService.IsLit(pos: Vector3): boolean
 		end
 	end
 	return false
+end
+
+-- Khu `zone` (1–3) đang có điện không
+function LightingService.IsPowered(zone: number): boolean
+	return powered[zone] == true
 end
 
 -- Bật/tắt điện khu `zone` (1–3); zone 0 là cả map

@@ -372,7 +372,7 @@ end
 
 local function textOf(instance: Instance): string
 	local text = instance:GetAttribute("InteractText")
-	return if typeof(text) == "string" and text ~= "" then text else "Tương tác"
+	return if typeof(text) == "string" and text ~= "" then text else "Interact"
 end
 
 local function showPrompt(target: Instance?, visible: boolean, holding: boolean)

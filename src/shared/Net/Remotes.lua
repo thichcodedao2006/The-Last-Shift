@@ -21,8 +21,10 @@ local Remotes: { [string]: RemoteSpec } = {
 	Look = { kind = "UnreliableRemoteEvent", args = { "Vector3" }, perSecond = 12 },   -- khoảng 10 lần/giây
 	UseItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },             -- ô 1 hoặc 2
 	DropItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 4 },            -- ô 1 hoặc 2
+	SelectItem = { kind = "RemoteEvent", args = { "number" }, perSecond = 10 },         -- ô đang chọn 1 / 2, 0 = bỏ chọn: đồ hiện ở tay phải
 	ClaimTask = { kind = "RemoteEvent", args = { "string" }, perSecond = 4 },          -- mã task chọn trên bảng giao ca
 	MapOpen = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 8 },           -- đang giữ M xem sơ đồ: server cho đi chậm
+	HideCheck = { kind = "RemoteEvent", args = { "number", "string" }, perSecond = 4 },  -- canh vạch khi núp tủ: mã lượt, "Done" | "Fail"
 	-- src/shared/Net/Remotes.lua — thêm 1 dòng vào nhóm "client → server" (ví dụ ngay dưới dòng MapOpen).
 	-- Đã dán bản cũ (args = {}) thì sửa thành dòng này:
 	QuickJoin = { kind = "RemoteEvent", args = { "number", "number" }, perSecond = 1 }, -- lobby: đêm, số người (0 = nhanh nhất)

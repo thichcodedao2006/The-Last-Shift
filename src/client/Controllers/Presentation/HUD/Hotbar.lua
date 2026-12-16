@@ -62,14 +62,14 @@ local LOOK = {
 	} :: { [string]: string },
 	-- Tên hiện phía trên ô lúc vừa nhặt; mã chưa có tên thì hiện chính mã
 	ItemNames = {
-		PhaoChuot = "Pháo chuột",
-		ChiaVanNang = "Chìa vạn năng",
-		PhaoSang = "Pháo sáng",
-		PinDuPhong = "Pin dự phòng",
-		BangCoChan = "Băng cổ chân",
-		NuocTangLuc = "Nước tăng lực",
-		ChaiThuyTinh = "Chai thuỷ tinh",
-		BangGac = "Băng gạc",
+		PhaoChuot = "Firecracker",
+		ChiaVanNang = "Master key",
+		PhaoSang = "Flare",
+		PinDuPhong = "Spare battery",
+		BangCoChan = "Ankle wrap",
+		NuocTangLuc = "Energy drink",
+		ChaiThuyTinh = "Glass bottle",
+		BangGac = "Bandage",
 	} :: { [string]: string },
 	-- Nền ô vẽ tạm
 	SlotColor = Color3.fromRGB(0, 0, 0),
@@ -110,9 +110,9 @@ local LOOK = {
 	PickupNameSeconds = 2.5,
 	PickupNameSize = 22, -- tên đồ lúc nhặt và dòng báo dùng không được (14 → 22, Nam 09/12)
 	UseSeconds = 0.25, -- icon thu nhỏ khi dùng/bỏ đồ
-	DropHint = "bỏ", -- "[G] bỏ"
-	UseKey = "Chuột trái", -- "[Chuột trái] dùng"
-	UseHint = "dùng",
+	DropHint = "drop", -- "[G] bỏ"
+	UseKey = "LMB", -- "[Chuột trái] dùng"
+	UseHint = "use",
 	HintRowGap = 6, -- giữa hai dòng gợi ý
 	SelectColor = Color3.fromRGB(255, 220, 140), -- viền ô đang chọn (cùng màu viền đèn sáng)
 	SelectThickness = 2.5,

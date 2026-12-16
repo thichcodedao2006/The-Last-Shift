@@ -1,0 +1,41 @@
+--!strict
+-- Controllers/UI/TeleportScreen (Lobby, cụm K7 Trình bày) · màn lúc teleport Lobby → Night (góp ý #30, Nam 16/12)
+-- Lấy màn "LoadingScreen" do ReplicatedFirst/LoadingScreen dựng (khung đen + thanh loading), bật lại, đặt làm
+-- TeleportGui: lúc xe chạy sang place đêm người chơi thấy khung đen thay vì màn teleport mặc định, sang tới nơi
+-- ReplicatedFirst/LoadingScreen bên Night nhận tiếp màn này rồi chạy thanh tới khi tải xong.
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+
+local TeleportScreen = {}
+
+function TeleportScreen.Start()
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local source = playerGui:WaitForChild("LoadingScreen", 30)
+	if source == nil or not source:IsA("ScreenGui") then
+		warn("[TeleportScreen] Không thấy PlayerGui.LoadingScreen (ReplicatedFirst/LoadingScreen): teleport dùng màn mặc định")
+		return
+	end
+	local gui = source:Clone()
+	gui.Enabled = true
+	local frame = gui:FindFirstChild("Frame")
+	if frame and frame:IsA("ImageLabel") then
+		frame.BackgroundTransparency = 0
+		frame.ImageTransparency = 0
+		local bar = frame:FindFirstChild("Bar")
+		local status = frame:FindFirstChild("Status")
+		if bar and bar:IsA("Frame") then
+			bar.Visible = true
+			local fill = bar:FindFirstChild("Fill")
+			if fill and fill:IsA("Frame") then
+				fill.Size = UDim2.fromScale(0, 1)
+			end
+		end
+		if status and status:IsA("TextLabel") then
+			status.Visible = true
+			status.Text = "Heading to the night shift..."
+		end
+	end
+	TeleportService:SetTeleportGui(gui)
+end
+
+return TeleportScreen

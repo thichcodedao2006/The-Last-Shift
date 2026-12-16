@@ -39,7 +39,7 @@ MapData.Buildings = {
 	["33"] = { x = 294, z = 80, w = 65, h = 95 }, -- Căng tin 33 · khối Building
 	["37"] = { x = -520.2, z = -4.5, w = 25.4, h = 27.9 }, -- Nhà vệ sinh 37 · hộp bao TaskNode (ngoài trời)
 	["41"] = { x = -530, z = 84.9, w = 71.6, h = 47 }, -- Nhà bảo vệ 41 · khối Building
-	["42"] = { x = 21, z = -314, w = 27, h = 24 }, -- Trạm gác 42 · khối Building
+	["42"] = { x = 22.5, z = -308.5, w = 26.5, h = 22 }, -- Trạm gác 42 · đo lại theo ảnh sơ đồ (Claude 15/12: khối Building cũ lệch ~5 stud so với hình toà trên ảnh)
 	["43"] = { x = -625.2, z = -131.5, w = 21, h = 21 }, -- Sân ném 43 · hộp bao TaskNode (ngoài trời)
 	["44"] = { x = -463, z = 120, w = 248.9, h = 280.8 }, -- Bãi xe 44 · hộp bao TaskNode (ngoài trời)
 } :: { [string]: Rect }
@@ -53,10 +53,8 @@ MapData.SafeZones = {
 
 -- Trạm điện (EventStation PowerFix): chỉ hiện trên sơ đồ khi mất điện
 MapData.PowerStations = {
-	{ id = "24", x = 674.6, z = -31.3 },
-	{ id = "24", x = 665, z = -31 },
-	{ id = "24", x = 674.6, z = -31.3 },
-	{ id = "24", x = 665, z = -31 },
+	{ id = "06", x = -683, z = 33.5 }, -- Đêm 1: cầu dao + hộp cầu chì trong nhà hoang 06
+	{ id = "24", x = 669, z = -31 }, -- Đêm 2: phòng điều khiển trạm điện 24
 } :: { { id: string, x: number, z: number } }
 
 return table.freeze(MapData)

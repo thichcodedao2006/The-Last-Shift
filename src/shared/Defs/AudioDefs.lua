@@ -6,8 +6,7 @@
 -- Thêm âm mới: thêm một dòng vào Sounds rồi gọi Audio.Play2D / PlayAt / Attach với id đó.
 -- Thêm âm cho quái: điền vào Monsters theo mã quái (Attribute Kind) và AIState
 -- (Patrol | Suspicious | Chase | Catch | Leave).
--- Lưu ý: Catch chỉ kéo dài trong một frame trên server (Catch → Leave ngay), client có thể không
--- thấy giá trị này nên đừng gắn âm vào Enter.Catch. Âm lúc bắt sẽ làm cùng KnockdownService.
+-- Catch kéo dài CatchScareSeconds (cảnh bị bắt) rồi mới sang Leave, nên Enter.Catch phát được âm lúc bắt.
 local DeepFreeze = require(script.Parent.Parent.Util.DeepFreeze)
 
 export type Sound = {
@@ -31,8 +30,9 @@ local Sounds: { [string]: Sound } = {
 	-- Guard
 	Guard_Patrol = { Asset = "", Volume = 0.8, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 60 },
 	Guard_Suspicious = { Asset = "", Volume = 0.8, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 60 },
-	Guard_Chase = { Asset = "", Volume = 1, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 80 },
-	Guard_Alert = { Asset = "", Volume = 1, Group = "Monster", MinDistance = 5, MaxDistance = 80 }, -- vừa thấy người
+	Guard_Chase = { Asset = "rbxassetid://98400389878280", Volume = 1, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 80 }, -- lặp suốt lúc dí
+	Guard_Alert = { Asset = "", Volume = 1, Group = "Monster", MinDistance = 5, MaxDistance = 80 }, -- vừa phát hiện (bắt đầu dí), chưa có file
+	Guard_Catch = { Asset = "", Volume = 1, Group = "Monster", MinDistance = 5, MaxDistance = 80 }, -- bắt được người, chưa có file
 
 		-- Người chơi
 	-- 2D: mình vừa bị dí. File = Mot_GiatMinh trong kho âm thanh (stinger.mp3)
@@ -93,11 +93,30 @@ local Sounds: { [string]: Sound } = {
 	Mot_GachPhan = { Asset = "rbxassetid://9117189686", Volume = 0.8 }, -- 2D, MG12 đếm đúng một thùng ("Paint Canvas 7", ProSoundEffects)
 	Mot_DatThung = { Asset = "rbxassetid://9113579530", Volume = 0.9 }, -- 2D, MG7 xếp đúng ngăn ("Box Slide Cardboard Rub 11", ProSoundEffects)
 	Mot_BamSai = { Asset = "rbxassetid://742272572", Volume = 0.5, Group = "UI" }, -- 2D, MG12 và MG7 bấm sai ("Wheel Of Fortune Wrong Answer Buzzer", SimasTube19)
-	-- Đêm 2 · Tắt quạt (KTX 16, 18, 28) và Tắt bếp (nhà ăn 21), Tiến 14/12. File của group SE370_4 (15/12)
-	Mot_CongTac = { Asset = "rbxassetid://79459469768548", Volume = 0.8, MinDistance = 2, MaxDistance = 15 }, -- bắt đầu tắt quạt: bấm công tắc ("light switch click")
+
+	-- Đêm 2 · task C Soát hồ sơ (kho 30), task D Dọn phòng TĐ9 (KTX 25). Nguồn: Creator Store, Pro Sound Effects (Claude 15/12, Nam nghe lại).
+	-- 3D gắn qua Attribute AmBatDau / AmKhiXong trên node (PlayerAudio); 2D phát trong mini game Papers (MG10), Fold (MG11).
+	Mot_ChiaLengKeng = { Asset = "rbxassetid://9113849492", Volume = 2.5, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 18 }, -- C1 lấy xong chìa kho 30 ở tủ 42 (AmKhiXong) ("Coins Or Keys Jingle 6")
+	Mot_ChiaLengKeng_Buoc = { Asset = "rbxassetid://9113849492", Volume = 1.2, PitchMin = 1.05, PitchMax = 1.2, MinDistance = 2, MaxDistance = 15 }, -- mang chìa đi: leng keng theo nhịp bước (PlayerAudio, AudioDefs.Carry.Key)
+	Mot_GomHoSo = { Asset = "rbxassetid://9116472221", Volume = 0.9, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 18 }, -- C2 gom hồ sơ trên bàn ("Map Movement 1", giấy sột soạt)
+	Mot_DongDau = { Asset = "rbxassetid://9114026047", Volume = 0.9, PitchMin = 0.96, PitchMax = 1.04 }, -- 2D, MG10 đóng dấu tờ đủ chữ ký ("Date Stamp Big Office Impact 2")
+	Mot_LatGiay = { Asset = "rbxassetid://9118094671", Volume = 0.8, PitchMin = 1.05, PitchMax = 1.15 }, -- 2D, MG10 gạt tờ thiếu chữ ký sang bên ("Record Sleeve Pulled Out 8")
+	Mot_ChuongBao = { Asset = "rbxassetid://133396060859544", Volume = 1.5, MinDistance = 10, MaxDistance = 90 }, -- C5 kéo chuông báo kho 30 xong (AmKhiXong), nghe xa (gây ồn dụ Intruder). File Nam chọn 15/12
+	Mot_CongTac = { Asset = "rbxassetid://129708861232883", Volume = 1, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 15 }, -- D1 tắt quạt xong (AmKhiXong), file Nam chọn 15/12; quạt im nhờ ImKhiXongNode. Trùng tên với âm công tắc của Tiến (TatQuat): khi gộp giữ một dòng
+	-- Đêm 2 · Tắt bếp (nhà ăn 21), Tiến 14/12. Tắt quạt dùng chung Mot_CongTac ở trên (Nam). File của group SE370_4 (15/12)
 	Mot_DayNoi = { Asset = "rbxassetid://138406038254912", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu đậy nồi ("pot lid place")
 	Mot_KhoaGas = { Asset = "rbxassetid://107302927302624", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu khoá van gas ("gas valve turn")
-	Vat_HoiNoi = { Asset = "rbxassetid://102771042522149", Volume = 0.5, Looping = true, MinDistance = 3, MaxDistance = 20 }, -- nồi sôi bếp 21 (AmThanh trên HoiNoi), im khi đậy nồi ("boiling water loop")
+	Vat_HoiNoi = { Asset = "rbxassetid://102771042522149", Volume = 0.5, Looping = true, MinDistance = 3, MaxDistance = 20 }, -- nồi sôi bếp 21 (AmThanh trên HoiNoi), im khi đậy nồi
+	Mot_GapChan = { Asset = "rbxassetid://9113534108", Volume = 2.5, PitchMin = 0.9, PitchMax = 1.1 }, -- 2D, MG11 mỗi lần gấp đúng ("Body Pats Cloth Hits 24", tiếng vải phất)
+	Mot_CauDao_Giu = { Asset = "rbxassetid://109031963015631", Volume = 0.2, Looping = true, MinDistance = 2, MaxDistance = 12 }, -- D3 đang giữ E cài cầu dao tầng 2 (AmBatDau, lặp): cùng file Vat_DienRe nhưng nhỏ hơn; xong thì Mot_CauDao
+	-- Canh nhịp thật (MinigameUI/Rhythm, Kieu = MGCN): mỗi task một cặp âm 2D, gắn qua Attribute AmTrung / AmTrat trên node.
+	-- File Nam chọn 15/12. B1 trật (9125426183) tạm, có thể thay file hợp hơn.
+	Mot_MayPhat_Trung = { Asset = "rbxassetid://103512494263069", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- A1 bật máy phát: giật dây đề trúng nhịp
+	Mot_MayPhat_Trat = { Asset = "rbxassetid://121015065903312", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- A1: giật hụt, máy khục khặc tắt
+	Mot_CayCua_Trung = { Asset = "rbxassetid://125931088047252", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- B1 cạy cửa kho 27: xà beng bẩy được
+	Mot_CayCua_Trat = { Asset = "rbxassetid://9125426183", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- B1: xà beng trượt, kim loại va
+	Mot_CauDao_Trung = { Asset = "rbxassetid://9125626478", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- D3 cài cầu dao: cần gạt ăn khớp
+	Mot_CauDao_Trat = { Asset = "rbxassetid://112416614144985", Volume = 1, PitchMin = 0.95, PitchMax = 1.05 }, -- D3: tia lửa điện xẹt
 
 
 	-- Ưu tiên 3: bước chân (3D, một lần mỗi bước)
@@ -110,6 +129,27 @@ local Sounds: { [string]: Sound } = {
 	Than_ThoGap = { Asset = "rbxassetid://137794937623196", Volume = 0.6, Looping = true },
 	Than_NhipTim = { Asset = "rbxassetid://83037903718293", Volume = 1.4, Looping = true }, -- chưa cấp quyền cho universe; (0,7 → 1,4, Thành 02/12) to gấp đôi
 	Nhac_RuotDuoi = { Asset = "", Volume = 0.6, Looping = true, Group = "Music" }, -- chưa có file
+
+	-- Hù (Monsters/ScareFx, Config.Scare). Asset = "": chưa có file, cảnh hù vẫn chạy, chỉ thiếu tiếng.
+	-- Nên có vài bản cho mỗi âm: Asset = { "rbxassetid://…", "rbxassetid://…" } để mỗi lần bốc ngẫu nhiên.
+	-- Tiếng động lừa ngoài trời (3D, tại bụi cây sau lưng người chơi)
+	Hu_SotSoat = { Asset = "rbxassetid://72655636552868", Volume = 0.8, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 4, MaxDistance = 35 }, -- bụi cây bị gạt qua, 1–2 giây, 3–4 bản
+	Hu_GayCanh = { Asset = "rbxassetid://124383381247831", Volume = 1, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 4, MaxDistance = 40 }, -- một tiếng cành khô gãy, dưới 0,5 giây, 3 bản
+	Hu_ChayLaKho = { Asset = "rbxassetid://108825927593203", Volume = 0.8, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 4, MaxDistance = 40 }, -- bước chạy xa dần trên lá khô, 2–3 giây, 2 bản
+	-- Trong toà (3D, chỉ máy người bị hù)
+	Hu_ThoSauGay = { Asset = "", Volume = 0.9, Looping = true, MinDistance = 1, MaxDistance = 8 }, -- thở chậm sát tai, 3–4 giây, lặp được; khác tiếng khò khè của Intruder
+	Hu_ThiThamGan = { Asset = "", Volume = 0.8, MinDistance = 1, MaxDistance = 10 }, -- thì thầm "quay lại đi" khi người chơi không quay lại, 1–2 giây
+	Hu_BuocTheo = { Asset = "rbxassetid://74248045236792", Volume = 0.55, PitchMin = 0.82, PitchMax = 0.9, MinDistance = 3, MaxDistance = 25 }, -- bước chân đi theo sau lưng; tạm dùng file Buoc_Gach hạ pitch, có file riêng thì thay
+	-- Ma hiện
+	Hu_Stinger = { Asset = "", Volume = 1, Group = "Music" }, -- 2D: tiếng đập khi ma hiện, 1–1,5 giây, cắt sạch khoảng lặng đầu file; trống thì dùng tạm Stinger_Chase
+	Hu_MaGao = { Asset = "", Volume = 0.9, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 30 }, -- 3D tại ma: gào ngắn, méo, khoảng 1 giây
+	Hu_MaBienMat = { Asset = "", Volume = 0.8, MinDistance = 2, MaxDistance = 20 }, -- 3D tại ma: âm hút ngược khi ma tan, khoảng 1 giây
+	-- Chưa dùng (để sẵn cho ma đuổi, giường KTX, mốc 2 giờ)
+	Hu_GiuongSat = { Asset = "", Volume = 0.8, MinDistance = 3, MaxDistance = 25 }, -- giường sắt kẽo kẹt, 1–2 giây
+	Hu_MaChay = { Asset = "", Volume = 0.9, Looping = true, MinDistance = 4, MaxDistance = 50 }, -- bước chân trần chạy nhanh, lặp
+	Hu_MaRu = { Asset = "", Volume = 0.8, Looping = true, MinDistance = 4, MaxDistance = 60 }, -- tiếng rú lặp khi ma đuổi
+	Hu_KenTapHop = { Asset = "", Volume = 0.7, Group = "Ambience" }, -- 2D: kèn tập hợp vang xa, 4–6 giây (dùng kèn, không dùng còi để khỏi lẫn với Guard)
+	Hu_BuocDeuXa = { Asset = "", Volume = 0.6, Group = "Ambience" }, -- 2D: cả trung đội bước đều ở xa, 6–10 giây
 }
 
 local Monsters: { [string]: MonsterAudio } = {
@@ -121,7 +161,8 @@ local Monsters: { [string]: MonsterAudio } = {
 			Leave = "Guard_Patrol",
 		},
 		Enter = {
-			Chase = "Guard_Alert",
+			Chase = "Guard_Alert", -- phát hiện: âm bắt đầu (Loop.Chase lặp tiếp suốt lúc dí)
+			Catch = "Guard_Catch", -- bắt được: âm cuối (Loop.Chase tự tắt vì Catch không có âm lặp)
 		},
 		ChaseStinger = "Stinger_Chase",
 	},
@@ -160,6 +201,12 @@ local InteractStart: { MoKhoa: string, LayChia: string, MinigameOpen: string, By
 	ByNhom = {
 		ThuChiaXe_44 = "Mot_RutChia",
 	},
+}
+
+-- Âm khi mang vật của task (Controllers/Presentation/PlayerAudio), 3D tại người mang.
+-- Key: Player.TaskCarry có "Chia:" (đang mang chìa của task) thì kêu theo nhịp bước chân.
+local Carry: { Key: string } = {
+	Key = "Mot_ChiaLengKeng_Buoc",
 }
 
 -- Đèn pin: theo Attribute FlashlightOn của từng người chơi; 3D tại đầu nhân vật.
@@ -225,8 +272,9 @@ return DeepFreeze({
 	Doors = Doors,
 	InteractStart = InteractStart,
 	Flashlight = Flashlight,
+	Carry = Carry,
 	Hiding = Hiding,
 	Ambience = Ambience,
 	Footsteps = Footsteps,
 
-})
+})

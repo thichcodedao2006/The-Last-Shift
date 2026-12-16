@@ -25,6 +25,14 @@ Config.Task = {
 		[2] = { 4, 5, 5, 5 },
 		[3] = { 4, 5, 5, 5 },
 	},
+	-- Tổng số task bốc theo đêm rồi theo số người 1–4 (GDD v1.0 mục 3.2), chốt lúc bắt đầu đêm.
+	-- Bốc đủ QuotaByNight trước rồi bỏ ngẫu nhiên task không cố định (RulesByNight.Fixed) cho tới con số này.
+	-- Đêm không có ở đây thì giữ đủ quota
+	CountByNight = {
+		[1] = { 4, 5, 6, 7 },
+		[2] = { 4, 6, 7, 8 },
+		[3] = { 4, 6, 7, 8 },
+	} :: { [number]: { number } },
 	-- Số task bốc mỗi đêm theo khu 1–3: { chính, phụ }. Đêm 1 bỏ Khu 3, thêm 1 chính ở Khu 2 (Nhóm task Đêm 1, 09/11); Đêm 2–3 là đề xuất (8 task)
 	QuotaByNight = {
 		[1] = { { 3, 1 }, { 2, 1 }, { 0, 0 } },
@@ -51,15 +59,15 @@ Config.Task = {
 			},
 		},
 		[2] = {
-			Fixed = { "DoRadio_21", "KiemKe_27" },
+			Fixed = { "DoRadio_21", "KiemKe_27", "KhoaVoi_17", "SoatHoSo_30", "DonPhong_25" },
 			Zones = { 2, 3 },
 			AllowRepeat = false,
 			-- Chỉ bốc trong danh sách này: node Đêm 1 đang ghi Dem = "1,2,3" nên thiếu dòng này sẽ lẫn task Đêm 1.
-			-- Thêm SoatHoSo_30, DonPhong_25 và task thường khi có node
+			-- Gộp: nhóm của Nam/Trường (main) + Tiến 14/12 + Sang 15/12
 			Groups = {
-				"DoRadio_21", "KiemKe_27",
+				"DoRadio_21", "KiemKe_27", "KhoaVoi_17", "SoatHoSo_30", "DonPhong_25",
 				"DonLop_32", "TatBep_21", "TatQuat_16", "TatQuat_18", "TatQuat_28", -- Tiến 14/12
-				"LauBia_36", -- task phụ ngoài trời Khu 3 (15/12): lấy bù suất phụ khu 2
+				"LauBia_36", -- Sang 15/12: task phụ ngoài trời Khu 3
 			},
 		},
 	} :: { [number]: { Fixed: { string }?, Zones: { number }?, AllowRepeat: boolean?, Groups: { string }? } },
@@ -81,8 +89,10 @@ Config.Task = {
 	-- MinSeconds lấy cận dưới thời gian chơi của từng loại. Loại không có ở đây thì giữ E như thường
 	Minigame = {
 		Enabled = true,
-		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5, MG9 = 2, MG12 = 3 } :: { [string]: number },
+		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5, MG9 = 2, MG10 = 4, MG11 = 3, MG12 = 3, MGCN = 6 } :: { [string]: number },
 		MaxSeconds = 45,     -- chơi quá bấy nhiêu giây mà chưa báo kết quả thì huỷ, để không ai giữ node mãi
+		-- MGCN: Canh nhịp chơi thật (MinigameUI/Rhythm), node đặt Kieu = "MGCN". Nhanh nhất NenGiay / hệ số cao nhất
+		-- (20 / 2,5 = 8 giây), lấy cận dưới 6. Node Kieu = "CanhNhip" vẫn là giữ E như cũ.
 		MonsterRadius = 25,  -- quái vào trong bấy nhiêu stud thì mini game tự đóng; bước đã xong vẫn giữ
 	},
 		-- Màu thẻ chìa xe (MG4) theo thứ tự chìa; tủ chìa 41 tô chìa đã treo cùng màu (KeyRackService)
@@ -181,8 +191,23 @@ Config.Items = {
 		Radius = 30,              -- ✻ tầm sáng (PointLight.Range, tối đa 60)
 		Brightness = 3,           -- ✻
 		Color = Color3.fromRGB(255, 90, 60),
+		-- Quăng (Nam 16/12, góp ý #5): bay vòng cung như chai thuỷ tinh, nằm yên rồi mới tính Seconds
+		Throw = {
+			Speed = 40,           -- ✻ stud/giây lúc quăng (chai: 55)
+			Lift = 10,            -- ✻ cộng thêm hướng lên cho bay vòng cung
+			Gravity = 60,         -- ✻ stud/giây²
+			MaxSeconds = 3,       -- bay quá lâu không chạm gì thì rơi tại chỗ
+			FloorNormalY = 0.6,   -- mặt có pháp tuyến hướng lên từ mức này là sàn: nằm luôn; thấp hơn là tường, rơi xuống
+			FallDepth = 40,       -- dò sàn bên dưới chỗ đập tường bấy nhiêu stud
+			Spin = 10,            -- rad/giây, xoay lộn khi bay
+		},
 	},
-	PhaoChuot = { StunSeconds = 5, Sanity = -10 },   -- bị tóm thì nổ: thoát ra, quái choáng 5 giây, −10 sanity
+	PhaoChuot = { StunSeconds = 5, Sanity = -10 },
+	-- Món ở ô đang chọn hiện ở tay phải (ItemService, Nam 16/12)
+	Held = {
+		MaxSize = 1.6,                -- ✻ cạnh dài nhất của model cầm tay (stud); to hơn thì thu nhỏ lại
+		Offset = CFrame.new(0, 0, 0), -- ✻ dịch / xoay món so với điểm cầm RightGripAttachment
+	},   -- bị tóm thì nổ: thoát ra, quái choáng 5 giây, −10 sanity
 }
 
 Config.World = {
@@ -192,9 +217,25 @@ Config.World = {
 Config.Hiding = {
 	LockerMaxSeconds = 60,        -- ở tủ quá 60 giây thì bị đẩy ra
 	HoldSeconds = 0,              -- (0,5 → 0, Thành 02/12) bấm E là vào / ra chỗ trốn, không cần giữ
-	LockerCloseDelay = 0.8,       -- vào tủ xong bao lâu thì cửa bắt đầu tự đóng (lúc này quái vẫn thấy)
-	LockerDoorSeconds = 0.35,     -- thời gian một lần mở/đóng cửa tủ
+	LockerCloseDelay = 0.15,      -- (0,8 → 0,15, Thành 15/12) vào tủ xong bao lâu thì cửa bắt đầu tự đóng (đã tính là trốn từ lúc vào)
+	LockerDoorSeconds = 0.2,      -- (0,35 → 0,2, Thành 15/12) thời gian một lần mở/đóng cửa tủ
 	LockerDoorAngle = 100,        -- góc mở cửa tủ (độ)
+	-- Canh vạch khi núp tủ (Services/Monsters/HideCheckService + Controllers/Monsters/HideCheck, Thành 15/12):
+	-- khuất trong tủ FirstSeconds giây thì hiện lần 1; bấm trúng xanh 1 lần là qua, rồi cứ IntervalSeconds giây hiện
+	-- lại, lần sau khó hơn. Bấm trượt hoặc hết RoundSeconds là bị đẩy ra khỏi tủ.
+	Check = {
+		Enabled = true,
+		Kinds = { Locker = true } :: { [string]: boolean }, -- loại chỗ trốn có canh vạch (giường, buồng vệ sinh thì không)
+		FirstSeconds = 3,
+		IntervalSeconds = 5,     -- qua một lần thì bấy nhiêu giây sau hiện lần kế
+		RoundSeconds = 4,        -- mỗi lần có bấy nhiêu giây để bấm
+		GraceSeconds = 1,        -- server chờ thêm (trễ mạng) rồi mới tính là hết giờ
+		LockSeconds = 10,        -- trượt bị đẩy ra thì tủ đó khoá bấy nhiêu giây, bấm vào hiện "Tủ bị khóa"
+		-- Theo lần (lần 4 trở đi giữ như lần 3). Thời gian vạch nằm trong xanh = GreenPct / 100 / Speed giây:
+		-- 0,21 → 0,12 → 0,053 giây, bằng Bẻ khoá MG8 lúc đầu (xanh 15% vòng, 260°/giây) → mốc cuối (5%, 340°/giây)
+		GreenPct = { 22, 14, 8 } :: { number },
+		Speed = { 1.05, 1.2, 1.5 } :: { number }, -- chiều dài thanh / giây
+	},
 }
 
 Config.Knockdown = {
@@ -208,6 +249,7 @@ Config.Monster = {
 	PatrolSpeed = 16,
 	ChaseSpeed = 25,              -- 23 → 25 (Thành 01/12)
 	ChaseRampSeconds = 4,         -- tăng tốc ChaseStartSpeed → 25 trong 4 giây
+	AlertSeconds = 0.8,           -- vừa phát hiện người chơi: đứng im bấy nhiêu giây (phát âm Alert) rồi mới tăng tốc từ 0 đuổi; 0 = dí ngay
 	StartAcceleration = 16, 	  -- đứng yên thì tăng từ 0 -> 16 trong 1s
 	LoseTrackSeconds = 8,
 	CooldownSeconds = 30,         -- yên 30 giây sau mỗi lần bắt hoặc mất dấu
@@ -239,6 +281,8 @@ Config.Monster = {
 	ChaseHopMinPlayerDistance = 8, -- đang dí mà dịch chuyển khi kẹt: không đặt quái gần người bị dí hơn bấy nhiêu stud
 	ChaseStuckGiveUp = 10,        -- đang dí mà bấy nhiêu giây không nhích 5 stud, không lại gần người được thì bỏ dí, về tuyến
 	GiveUpIgnoreSeconds = 15,     -- bỏ dí vì kẹt xong: quái đó bỏ qua người vừa dí bấy nhiêu giây (không dí lại ngay)
+	SafeZoneGiveUpDistance = 15,  -- (Thành 14/12) đang dí mà quái tới cách khu an toàn (khối SafeZone 41, 42, 33) bấy nhiêu stud
+	                              -- thì bỏ dí, về tuyến, bỏ qua người đó GiveUpIgnoreSeconds; nil thì tắt
 	RejoinFailLimit = 3,          -- ngoài lúc dí: bấy nhiêu lần liền không tìm được đường thì dịch chuyển về tuyến
 	RejoinStuckSeconds = 10,      -- ngoài lúc dí: có đường mà bấy nhiêu giây không nhích được 4 stud thì dịch chuyển về tuyến
 	TeleportMinPlayerDistance = 30, -- dịch chuyển về tuyến: điểm đặt khuất mắt mọi người chơi và cách họ ít nhất bấy nhiêu stud
@@ -261,6 +305,43 @@ Config.Monster = {
 		{ Path = "Khu3.26_SanTapTrung.CotLoa_26.CotLoa_Khoi", Note = "cột loa sân tập trung 26" },
 		{ Path = "Khu2.12_HoiTruong.Cot.ThanCot",
 			Note = "8 cột hành lang hội trường 12 (rộng 1,7 stud): Guard Khu2 đi sát hàng cột, cạ cột kẹt rồi dịch chuyển qua từng cột" },
+		-- (Thành 16/12) Kho 27: Pathfinding vẽ đường sát kệ pallet / thùng đạn (cách mặt kệ < 0,9 stud) nên quái cạ kệ,
+		-- kẹt rồi dịch chuyển (Intruder kẹt ở (592, 107), (650, 112), (600, 103)). Chạy thử chắn các vật này: hết cạ kệ,
+		-- mọi lối trong kho vẫn đi được, tuyến Intruder_Toa27 không đổi.
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Tay_1" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Tay_2" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Tay_3" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Tay_4" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua1_1" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua1_2" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua1_3" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua1_4" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua2_1" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua2_2" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua2_3" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_Giua2_4" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_1" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_2" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_3" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_4" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_5" }, { Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_6" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.KePallet_MeCung_7" },
+		{ Path = "Khu3.27_NhaKho.NhaA_KePallet.PalletGo" }, { Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_2" },
+		{ Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_4" }, { Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_5" },
+		{ Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_6" }, { Path = "Khu3.27_NhaKho.ChanLoi.ThungChan_7" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_1" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_2" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_3" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_4" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_5" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungDan_KiemKe_6" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungGo" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungGoLon" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.ThungPhuy" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSat" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSat_TD9" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.BanSuaChua" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSungGo_1" },
+		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSungGo_2" },
+		-- (Thành 17/12) cửa sổ chớp tầng 1 hội trường 12 mở chéo ra hiên (Khung_Gop xoay −45°, va chạm Precise):
+		-- Intruder tuyến Intruder_Toa12 trèo lên khung ở (−203, −157) rồi kẹt lặp lại. Chắn sát tường (z −158 → −155),
+		-- cao từ sàn hiên 9,5 tới đỉnh khung; không chắn hết phần nhô (tới −154) để Guard tuyến Khu2_Dem1_Moi vẫn đi
+		-- dọc hiên (chắn hết thì Guard phải xuống đất vòng ra ngoài).
+		{ Name = "CuaSoChop12_-199", Center = Vector3.new(-199.15, 15.05, -156.50), Size = Vector3.new(12.9, 11.1, 3.0) },
+		{ Name = "CuaSoChop12_-188", Center = Vector3.new(-188.40, 13.95, -157.25), Size = Vector3.new(6.6, 8.9, 1.5) },
+		{ Name = "CuaSoChop12_-165", Center = Vector3.new(-164.65, 14.85, -156.50), Size = Vector3.new(12.9, 10.7, 3.0) },
+		{ Name = "CuaSoChop12_-147", Center = Vector3.new(-147.15, 12.60, -156.50), Size = Vector3.new(7.1, 6.2, 3.0) },
+		{ Name = "CuaSoChop12_-39", Center = Vector3.new(-39.25, 14.45, -156.50), Size = Vector3.new(12.9, 9.9, 3.0) },
+		{ Name = "CuaSoChop12_-22", Center = Vector3.new(-21.75, 16.50, -156.50), Size = Vector3.new(12.9, 14.0, 3.0) },
+		{ Name = "CuaSoChop12_-13", Center = Vector3.new(-13.25, 15.05, -156.50), Size = Vector3.new(12.9, 11.1, 3.0) },
+		{ Name = "CuaSoChop12_4", Center = Vector3.new(4.15, 13.95, -156.50), Size = Vector3.new(7.1, 8.9, 3.0) },
+		{ Name = "CuaSoChop12_17", Center = Vector3.new(17.25, 15.90, -156.50), Size = Vector3.new(12.9, 12.8, 3.0) },
 	},
 
 	-- Mắt và tai (tạm, GDD chưa ghi số)
@@ -307,6 +388,12 @@ Config.Guard = {
 	SlowNoticeFactor = 2,       -- người đang đi chậm (C): ×2
 	SoloNoticeMultiplier = 1.2, -- chơi một mình: ×1,2
 	HearRadiusRun = 50,         -- ✻ (Thành 01/12) vòng nghe 360°: người đang chạy trong bấy nhiêu stud thì quay về phía họ
+	-- (Thành 15/12) Guard tới gần khu an toàn mà có người ở trong: đứng yên nhìn người đó rồi mới đi tiếp.
+	-- Đi tuần: cách khu an toàn ≤ SafeZoneStareRange stud thì đứng nhìn; đang dí: tới SafeZoneGiveUpDistance thì đứng nhìn
+	-- rồi bỏ dí. Intruder không có các khóa này nên vẫn bỏ dí ngay như cũ.
+	SafeZoneStareSeconds = 3,
+	SafeZoneStareRange = 20,
+	SafeZoneStareCooldown = 30, -- đứng nhìn xong bấy nhiêu giây mới đứng nhìn lần nữa (đi tuần)
 	HearRadius = 30,            -- ✻ (10 → 30, Thành 01/12) vòng nghe 360°: người đi bộ
 	HearRadiusSlow = 10,        -- ✻ (5 → 10) người đi chậm: vòng nghe nhỏ lại
 	TouchRadius = 4,            -- ✻ vòng chạm 360°: ở trong vòng…
@@ -336,17 +423,18 @@ Config.Guard = {
 -- Intruder (IntruderAI). Số theo GDD v1.0 mục 5.2, 6.1, 6.3; ✻ là số đề xuất, chỉnh sau playtest.
 -- Các khóa trùng tên Config.Monster (SightRange, HearRadius…) đè lên Config.Monster cho riêng Intruder.
 Config.Intruder = {
-	CountByNight = { [1] = 1, [2] = 2, [3] = 2 } :: { [number]: number },
+	CountByNight = { [1] = 1, [2] = 2, [3] = 2 } :: { [number]: number }, -- Đêm 2: khu 2 và khu 3 mỗi khu 1 con (OnePerZone)
+	OnePerZone = true, -- (Thành 15/12) mỗi khu tối đa 1 Intruder: con mới vào khu chưa có con nào, đổi tòa chỉ trong khu mình
 	-- Tòa Intruder vào được theo đêm (BuildingId). Đêm không ghi thì mọi tòa có IntruderPoint
-	BuildingsByNight = { [1] = { "12", "01", "07", "16" } } :: { [number]: { string } },
-	RoamSeconds = { [1] = 45, [2] = 60, [3] = 60 } :: { [number]: number }, -- ở mỗi tòa bấy nhiêu giây
-	FirstSpawnSeconds = 90,    -- ✻ xuất hiện sau bấy nhiêu giây kể từ lúc vào ca
+	BuildingsByNight = { [1] = { "12", "01", "07", "16", "02", "10", "37" } } :: { [number]: { string } }, -- (GDD ch.6 P0, Thành 15/12: thêm toà có task Đêm 1; toà chưa có tuyến / IntruderPoint thì code tự bỏ qua)
+	RoamSeconds = { [1] = 35, [2] = 60, [3] = 60 } :: { [number]: number }, -- ở mỗi tòa bấy nhiêu giây (Đêm 1: 45 → 35, GDD ch.6 P0)
+	FirstSpawnSeconds = 45,    -- ✻ xuất hiện sau bấy nhiêu giây kể từ lúc vào ca (90 → 45, GDD ch.6 P0)
 	SpawnRetrySeconds = 15,    -- không có tòa / điểm nào thoả thì chờ bấy nhiêu giây rồi thử lại
 	SpawnMinPlayerDistance = 60, -- điểm xuất hiện cách mọi người chơi ít nhất bấy nhiêu stud (và không ai nhìn thấy)…
 	SpawnMinSafeDistance = 60,   -- …và cách khu an toàn ít nhất bấy nhiêu stud
 	RevisitSeconds = 150,      -- ✻ tòa vừa ở (hoặc vừa bắt người) trong bấy nhiêu giây xuống cuối danh sách chọn
-	QuietFillSeconds = 30,     -- ✻ người làm task trong tòa mà yên bấy nhiêu giây (không bị dí, không gần quái) là "lặng"
-	QuietFillCooldown = 90,    -- ✻ hai lần bù khoảng lặng cách nhau ít nhất bấy nhiêu giây
+	QuietFillSeconds = 20,     -- ✻ người làm task trong tòa mà yên bấy nhiêu giây (không bị dí, không gần quái) là "lặng" (30 → 20, GDD ch.6 P0)
+	QuietFillCooldown = 60,    -- ✻ hai lần bù khoảng lặng cách nhau ít nhất bấy nhiêu giây (90 → 60, GDD ch.6 P0)
 	QuietNearMonster = 20,     -- stud: quái ở gần hơn bấy nhiêu thì người đó không còn "lặng"
 	InRoomBias = 0.6,          -- trong tòa: 60% đi về phía phòng có người, 40% lảng vảng giữa các IntruderPoint
 	ChaseLeash = 10,           -- không dí ra ngoài tòa quá bấy nhiêu stud (trừ Alarm/Siren)
@@ -395,17 +483,17 @@ Config.Scare = {
 	Enabled = true,
 	Model = "Ghost",              -- tên model trong ReplicatedStorage/ScareModels
 	SanityLoss = 5,               -- mỗi lần bị hù
-	StartGraceSeconds = 0,        -- vào đêm bấy nhiêu giây mới bắt đầu hù (60 → 30 → 0: hù ngay từ đầu, Thành 02/12)
-	CooldownSeconds = 90,         -- mỗi người: hai lần hù cách nhau ít nhất bấy nhiêu giây
-	MaxPerNight = 4,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần
+	StartGraceSeconds = 60,       -- vào đêm bấy nhiêu giây mới bắt đầu hù (0 → 60 theo GDD ch.6 P0, Thành 15/12: phút đầu là pha Nghỉ)
+	CooldownSeconds = 240,        -- mỗi người: hai lần hù thấy ma cách nhau ít nhất bấy nhiêu giây (90 → 240, 13/12: mỗi đêm 2–3 lần)
+	MaxPerNight = 5,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần hù thấy ma (4 → 3, 13/12; 3 → 5, Thành 17/12); gương gài vẫn bỏ qua giới hạn
+	QuietAfterChaseSeconds = 45,  -- (13/12, GDD mục 8) hết bị dí bấy nhiêu giây mới được hù (mọi kiểu)
+	MinGapSeconds = 30,           -- (13/12) hai lần hù bất kì (tiếng động lừa hay thấy ma) cách nhau ít nhất bấy nhiêu giây
 	QuietMonsterDistance = 40,    -- stud: quái thật gần hơn thì không hù (đang căng sẵn); đang bị dí cũng không
 	ShowSeconds = 1.3,            -- quái hiện bấy nhiêu giây rồi biến mất
 
-	-- Mở cửa: người vừa mở (gần cửa nhất, trong DoorOpenerRange) có DoorChanceFirst bị hù nếu đêm nay chưa bị
-	-- hù kiểu này lần nào, đã bị rồi thì DoorChance (Thành 02/12)
-	DoorChanceFirst = 0.6,
-	DoorChance = 0.1,
-	DoorStandSeconds = 1.5,       -- (Thành 02/12, cần test lại) mở cửa thường: quái chỉ đứng yên bấy nhiêu giây rồi biến mất
+	-- Mở cửa thường: không còn hù (Thành 16/12, cả Đêm 1 và 2; chỉ còn cửa hé và gương). Các số Door* dưới đây
+	-- dùng cho hù cửa hé (quái lao ra) và lệnh /debug scare door (xem kiểu quái đứng sau khung cửa).
+	DoorStandSeconds = 1.5,       -- /debug scare door: quái chỉ đứng yên bấy nhiêu giây rồi biến mất
 	DoorSanityLoss = 0,           -- mở cửa thường không trừ sanity (cửa hé, gương vẫn trừ SanityLoss)
 	DoorOpenerRange = 9,
 	DoorBehind = 4,               -- stud: quái đứng phía bên kia khung cửa, cách tâm cửa bấy nhiêu
@@ -432,23 +520,91 @@ Config.Scare = {
 	MirrorLookSeconds = 0.8,
 
 	-- Cửa hé (Thành 02/12): cả server mỗi lúc chỉ 1 cửa hé, cạnh 1 người chơi bất kì (cửa bản lề đang đóng, không khoá,
-	-- cách người đó AjarMinRange–AjarRange stud, trước mặt, nhìn thấy; chỉ máy người đó thấy). Mỗi (người, cánh) gieo
-	-- AjarChanceFirst / AjarChance, gieo lại sau AjarRetrySeconds. Người đó đi xa quá AjarLeaveRange thì cửa khép lại,
+	-- cách người đó AjarMinRange–AjarRange stud, trước mặt, nhìn thấy; chỉ máy người đó thấy). Mọi cánh hé được quanh
+	-- người đó tính chung 1 lần gieo (Thành 16/12): gieo xong thì mọi cánh trong AjarRange quanh họ AjarRetrySeconds
+	-- sau mới gieo lại; trúng thì hé 1 cánh ngẫu nhiên trong cụm. Người đó đi xa quá AjarLeaveRange thì cửa khép lại,
 	-- cửa hé chuyển sang chỗ khác. Người đó mở cửa ấy ra là bị hù (quái lao vào mặt); hù xong AjarCooldownSeconds
-	-- mới có cửa hé tiếp.
-	AjarChanceFirst = 0.6,        -- người đó đêm nay chưa bị hù cửa hé lần nào
-	AjarChance = 0.15,            -- đã bị hù cửa hé rồi
-	AjarRange = 28,               -- (16 → 28) cách cửa bấy nhiêu stud là cửa có thể hé: người chơi thấy cửa hé từ xa hơn
-	AjarMinRange = 6,
-	AjarLeaveRange = 40,          -- người giữ cửa hé đi xa hơn bấy nhiêu stud thì cửa khép lại, hé chỗ khác
+	-- mới có cửa hé tiếp. Không hé trong StartGraceSeconds đầu đêm.
+	AjarChanceBase = 0.05,        -- (Thành 16/12) tỉ lệ mỗi lần gieo lúc đầu đêm và ngay sau mỗi lần có cửa hé
+	AjarChanceStep = 0.05,        -- mỗi lần gieo trượt cộng thêm bấy nhiêu…
+	AjarChanceMax = 0.3,          -- …tối đa bấy nhiêu (5% → 10% → … → 30% sau 5 lần trượt)
+	AjarRange = 60,               -- (16 → 28 → 60, Thành 15/12) cách cửa bấy nhiêu stud là cửa có thể hé: đi bộ 12 stud/giây
+	AjarMinRange = 45,            -- (6 → 45) … và ít nhất bấy nhiêu: cửa hé khi người chơi còn đi bộ ~4–5 giây mới tới
+	                              -- (giữ ≤ StreamingMinRadius 64 để cánh cửa chắc chắn đã tải về máy người chơi)
+	AjarLeaveRange = 80,          -- (40 → 80) người giữ cửa hé đi xa hơn bấy nhiêu stud thì cửa khép lại, hé chỗ khác
 	AjarDegrees = 15,             -- (10 → 15) độ hé
 	AjarCooldownSeconds = 300,    -- giây thật: hù cửa hé xong bao lâu mới có cửa hé tiếp (5 phút)
-	AjarRetrySeconds = 60,        -- mỗi người, mỗi cánh: gieo xong bấy nhiêu giây mới gieo lại
+	AjarRetrySeconds = 60,        -- mỗi người: cụm cửa vừa gieo bấy nhiêu giây sau mới gieo lại
+	AjarSafeZoneMargin = 6,       -- (Thành 17/12) cửa trong hoặc cách khu an toàn (part tag SafeZone) ≤ bấy nhiêu stud: không hé
+
+	-- (13/12) Hù tự gieo: mỗi CheckSeconds, người nào đủ điều kiện thì gieo tỉ lệ của từng kiểu.
+	CheckSeconds = 5,
+	AloneRange = 20,              -- stud: thở sau gáy chỉ khi không có đồng đội nào trong bấy nhiêu stud
+	-- Tiếng động lừa (không có ma, không trừ sanity): sột soạt bụi cây, bước chân đi theo, thở sau gáy kiểu "None".
+	-- Giới hạn riêng, không tính vào MaxPerNight.
+	LightMaxPerNight = 3,
+	LightCooldownSeconds = 120,
+	-- Sột soạt ngoài trời: người chơi đang đi trên RustleMaterials hoặc có bụi cây (tag BuiCay) trong RustleMaxRange.
+	-- Âm phát ở bụi cây sau lưng hoặc bên cạnh (không có bụi tag thì ở một điểm trên cỏ phía sau).
+	RustleChance = 0.12,
+	RustleMaterials = { "Grass", "LeafyGrass" },
+	RustleMinRange = 8,
+	RustleMaxRange = 15,
+	RustleSnapChance = 0.5,       -- còn lại là kiểu sột soạt lướt qua
+	RustleSnapPause = 1.2,        -- kiểu gãy cành: gãy cành, im bấy nhiêu giây rồi nghe chạy xa dần
+	RustleRunAway = 14,           -- stud: tiếng chạy đi xa bấy nhiêu
+	RustleRunSeconds = 2.5,
+	-- Bước chân đi theo (trong toà): lặp lại bước của người chơi, trễ FollowLag; người chơi dừng thì bước thêm một bước
+	-- sau FollowStopLag rồi im. Người chơi quay nhìn về phía tiếng bước thì tắt ngay.
+	FollowChance = 0.08,
+	FollowMinSpeed = 4,           -- stud/giây: chỉ gieo khi người chơi đang đi
+	FollowSeconds = 8,            -- đi theo ít nhất bấy nhiêu giây, hết thì chờ người chơi dừng lại
+	FollowMaxSeconds = 15,
+	FollowDistance = 6,           -- stud sau lưng
+	FollowStride = 5,             -- stud: người chơi đi được bấy nhiêu thì có một bước giả
+	FollowLag = 0.22,
+	FollowStopLag = 0.6,
+	-- Thở sau gáy (trong toà, một mình, không đang giữ E / mini game): tiếng thở sau đầu to dần. Quay lại trong
+	-- BreathWindowSeconds (lệch quá BreathTurnAngle độ so với lúc đầu) thì theo kiểu đã gieo:
+	--   Behind: ma ngay sau lưng. Front: sau lưng trống, mọi âm nền tắt; quay lên trước (lệch dưới BreathBackAngle)
+	--   thì ma hiện trước mặt. None: không có gì (tính là tiếng động lừa, không trừ sanity).
+	-- Không quay lại: tiếng thở tắt dần kèm tiếng thì thầm.
+	BreathChance = 0.1,
+	BreathBehindChance = 0.4,
+	BreathFrontChance = 0.4,      -- còn lại là None
+	BreathSanityLoss = 3,
+	BreathWindowSeconds = 5,
+	BreathRampSeconds = 2.5,      -- tiếng thở to dần trong bấy nhiêu giây
+	BreathTurnAngle = 110,
+	BreathBackAngle = 60,
+	BreathFrontWaitSeconds = 6,   -- kiểu Front: chờ người chơi quay lên trước tối đa bấy nhiêu giây
+	BreathSilenceSeconds = 1,     -- kiểu None: âm nền tắt bấy nhiêu giây
+	BreathClearance = 4,          -- stud: sau lưng (và trước mặt với kiểu Front) phải trống bấy nhiêu, không thì không gieo
+	BreathBehindDistance = 2.5,
+	BreathFrontDistance = 3,
+	BreathShowSeconds = 0.7,      -- ma hiện bấy nhiêu giây rồi tan
 }
 
 Config.Lighting = {
 	FlickerStepSeconds = 0.08,    -- nhịp đổi sáng/tắt khi đèn chập chờn
 	FlickerOnChance = 0.6,        -- xác suất đèn sáng ở mỗi nhịp chập chờn
+}
+
+-- Sự kiện cúp điện (Services/Night/EventDirector). Mỗi đêm cúp đúng một lần, chỉ ở các khu đêm đó đi được.
+-- Sửa ở trạm của đêm (Model tag EventStation, Event = PowerFix, Attribute Building): 1 người giữ cầu dao
+-- (Role Breaker), 1 người thay cầu chì (Role Fuse). Chơi một mình thì tự kéo cầu dao rồi thay cầu chì.
+Config.PowerOut = {
+	-- Khung giờ có thể cúp (phút game, 60 = 1h): bốc ngẫu nhiên một khung rồi một phút trong khung
+	Windows = { { 60, 135 }, { 225, 240 } } :: { { number } },
+	WarnSeconds = 5,              -- loa báo trước bấy nhiêu giây thật rồi mới cúp
+	FixDeadlineSeconds = 240,     -- quá 4 phút thật chưa sửa xong thì các khu đó tối tới sáng
+	BreakerHoldSeconds = 2,       -- giữ E bấy nhiêu giây để kéo cầu dao xuống
+	BreakerLatchSeconds = 15,     -- cầu dao tự bật lại sau bấy nhiêu giây (chơi một mình thì giữ tới khi sửa xong)
+	FuseSeconds = 40,             -- tổng thời gian giữ E thay cầu chì; thả tay vẫn giữ tiến độ
+	ByNight = {
+		[1] = { Zones = { 1, 2 }, Station = "06" },
+		[2] = { Zones = { 2, 3 }, Station = "24" },
+	} :: { [number]: { Zones: { number }, Station: string } },
 }
 
 -- Luồng một đêm (NightDirector, C1)
@@ -459,6 +615,11 @@ Config.Night = {
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua
 	MonsterByNight = { [1] = "Guard", [2] = "Guard", [3] = "Guard" } :: { [number]: string },
+	-- Theo đêm (Attribute Dem trên vật, dạng "1" hoặc "1,2"; không có Attribute thì dùng mọi đêm, chuỗi rỗng thì tắt):
+	--   SpawnLocation: đêm nào chỉ bật chỗ spawn có Dem chứa đêm đó (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33)
+	--   Part tag TaskBoard: bảng giao task chỉ mở ở đêm có trong Dem (41 cho Đêm 1, 33 cho Đêm 2)
+	--   Part tag ChanKhu: tường chặn khu, chỉ chặn (CanCollide) ở đêm có trong Dem, đêm khác cho đi qua
+	ChanKhuTag = "ChanKhu",
 }
 
 

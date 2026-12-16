@@ -608,7 +608,7 @@ function DoorService.Start()
 
 	services.InteractionService.Register(LEAF_TAG, {
 		HoldSeconds = Config.Door.HoldSeconds,
-		Text = "Đóng / mở cửa",
+		Text = "Open / close door",
 		DoneSound = false,
 		Compact = true, -- chỉ "E" ở tâm màn hình + thanh tiến độ ngang
 		CanUse = function(_p: Player, target: Instance): boolean

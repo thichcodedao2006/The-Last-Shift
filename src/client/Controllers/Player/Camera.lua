@@ -3,6 +3,7 @@
 -- Góc nhìn thứ nhất "thân thật": nhìn xuống thấy thân, tay, chân của mình như mắt ngoài đời.
 -- Đầu và mọi thứ trên đầu (tóc, mũ, kính) luôn ẩn; phụ kiện nào sát camera cũng ẩn,
 -- để tầm nhìn không bị che dù tóc kiểu gì.
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -21,6 +22,10 @@ local OFFSET_SECONDS = 0.35 -- thời gian camera hạ xuống / nâng lên
 local DOWNED_PITCH_MIN = math.rad(-40)
 local DOWNED_PITCH_MAX = math.rad(20)
 local PITCH_RETURN_SPEED = math.rad(240) -- độ/giây: vừa ngã mà đang nhìn ngoài khoảng thì kéo dần về
+-- Vào tủ (Kind Locker): quay camera ra phía cửa tủ (Thành 15/12). HidingService đặt HumanoidRootPart vào giữa tủ,
+-- nhìn ra cửa; chờ tối đa bấy nhiêu giây cho vị trí đó về tới máy rồi xoay camera theo hướng thân.
+local FACE_DOOR_WAIT = 1
+local LOCKER_NEAR = 3 -- HumanoidRootPart cách PrimaryPart của tủ dưới bấy nhiêu stud là đã vào tủ
 
 local Camera = {}
 
@@ -152,9 +157,48 @@ local function clampPitch(dt: number)
 	camera.CFrame = CFrame.new(cf.Position) * CFrame.fromEulerAnglesYXZ(newPitch, yaw, 0)
 end
 
+-- Tủ (HidingSpot, Kind Locker) mà nhân vật đang đứng giữa
+local function lockerAt(pos: Vector3): Model?
+	for _, spot in CollectionService:GetTagged("HidingSpot") do
+		if spot:IsA("Model") and spot:GetAttribute("Kind") == "Locker" then
+			local primary = (spot :: Model).PrimaryPart
+			if primary and (primary.Position - pos).Magnitude < LOCKER_NEAR then
+				return spot :: Model
+			end
+		end
+	end
+	return nil
+end
+
+-- Vừa vào tủ: xoay camera nhìn thẳng ra cửa tủ (ngang tầm mắt). Camera first person của Roblox đọc lại
+-- CurrentCamera.CFrame mỗi frame nên đặt một lần là giữ, sau đó người chơi vẫn xoay chuột bình thường.
+local function faceLockerDoor()
+	local deadline = os.clock() + FACE_DOOR_WAIT
+	while os.clock() < deadline and player:GetAttribute("State") == "Hiding" do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root and lockerAt(root.Position) then
+			local look = root.CFrame.LookVector
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if flat.Magnitude > 0.1 then
+				local camera = workspace.CurrentCamera
+				local pos = camera.CFrame.Position
+				camera.CFrame = CFrame.lookAt(pos, pos + flat.Unit)
+			end
+			return
+		end
+		task.wait()
+	end
+end
 
 function Camera.Start()
 	player.CameraMode = Enum.CameraMode.LockFirstPerson
+
+	player:GetAttributeChangedSignal("State"):Connect(function()
+		if player:GetAttribute("State") == "Hiding" then
+			task.spawn(faceLockerDoor)
+		end
+	end)
 
 	if player.Character then
 		task.spawn(onCharacter, player.Character)

@@ -7,6 +7,13 @@
 --        hiện trong gương (nền vẫn là mặt kính) lao tới; hết animation thì biến mất, đèn phòng trả về như server.
 --   ("Scare", "Ajar", cánh cửa, true/false): hé cánh cửa AjarDegrees độ / khép lại (chỉ máy mình). Server mở
 --        cửa thật thì vị trí cánh từ server đè lên, không cần trả lại.
+--   (13/12) ("Scare", "Rustle", vị trí, "Snap"|"Pass"): sột soạt ở bụi cây. Snap: gãy cành, im RustleSnapPause rồi
+--        nghe chạy xa dần. Pass: hai tiếng sột soạt nối nhau, dịch ngang.
+--   (13/12) ("Scare", "Breath", "Behind"|"Front"|"None"): tiếng thở sau gáy to dần; quay lại thì ma sau lưng
+--        (Behind), hoặc sau lưng trống, âm nền tắt, quay lên trước mới thấy ma (Front), hoặc không có gì (None).
+--        Không quay lại trong BreathWindowSeconds: tiếng thở tắt dần, nghe thì thầm.
+--   (13/12) ("Scare", "Follow"): bước chân lặp lại bước của mình sau lưng; mình dừng thì nó bước thêm một bước rồi
+--        im; quay nhìn về phía đó thì im ngay.
 -- Model: ReplicatedStorage/ScareModels/<Config.Scare.Model> (R15). Animation tùy chọn: Folder "Anims" trong
 -- model, Animation tên "Door" / "Mirror" (Attribute StartAt / EndAt: chỉ phát đoạn giữa hai mốc, tới EndAt thì dừng hình); không có thì chỉ lao bằng tween.
 -- Vào game là nạp trước model (mesh, da, animation) và vẽ thử một lần trong khung ẩn, để lần hù đầu
@@ -15,8 +22,10 @@ local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
 local TweenService = game:GetService("TweenService")
 
+local AudioDefs = require(ReplicatedStorage.Shared.Defs.AudioDefs)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 
@@ -29,7 +38,9 @@ local GLOW_COLOR = Color3.fromRGB(170, 190, 255)
 local FACE_TINT = Color3.fromRGB(155, 162, 188) -- nhuộm da quái hù cửa cho giống mặt trong gương
 local FACE_FILL = Color3.fromRGB(20, 24, 34) -- phủ tối, phẳng như trong gương
 local FACE_LIGHT = Color3.fromRGB(205, 215, 235)
-local AJAR_SECONDS = 1.6 -- cánh hé từ từ
+local AJAR_SECONDS = 3.5 -- cánh hé từ từ (1,6 → 3,5, Thành 16/12)
+local AJAR_LIGHT_BRIGHTNESS = 0.8 -- (Thành 16/12) ánh xanh nhẹ ở khe cửa hé, cùng màu GLOW_COLOR của quái hù
+local AJAR_LIGHT_RANGE = 9
 local MIRROR_LIGHT = Color3.fromRGB(200, 212, 235) -- đèn vô hình rọi gương khi đèn phòng tắt
 local MIRROR_FOV = 18 -- độ: ống kính camera trong gương (hẹp: cắt bớt đuôi tóc, ViewportFrame vẽ tóc không mượt)
 local MIRROR_FAR = 12 -- stud: camera lúc đầu (mặt quái nhỏ, ở xa trong gương)
@@ -819,6 +830,80 @@ end
 -- Cửa hé ---------------------------------------------------------------------
 
 local ajarClosed: { [Instance]: CFrame } = {} -- cánh đang hé → pivot lúc đóng
+local ajarGlow: { [Instance]: BasePart } = {} -- cánh đang hé → khối vô hình mang ánh xanh ở khe cửa
+
+-- Âm cửa giống lúc mở cửa thật (WorldAudio.doorSoundOf): Attribute AmCua trên cánh / Model cửa, không thì theo Kieu
+local function doorSoundOf(leaf: Instance): string?
+	local own = leaf:GetAttribute("AmCua")
+	if typeof(own) == "string" then
+		return if own ~= "" then own else nil
+	end
+	local node = leaf.Parent
+	while node and node ~= workspace do
+		if CollectionService:HasTag(node, "Door") then
+			local override = node:GetAttribute("AmCua")
+			if typeof(override) == "string" then
+				return if override ~= "" then override else nil
+			end
+			local kind = node:GetAttribute("Kieu")
+			return if typeof(kind) == "string" and AudioDefs.Doors[kind] then AudioDefs.Doors[kind] else AudioDefs.Doors.Mo
+		end
+		node = node.Parent
+	end
+	return AudioDefs.Doors.Mo
+end
+
+local function removeGlow(node: Instance)
+	local glow = ajarGlow[node]
+	ajarGlow[node] = nil
+	if glow then
+		local light = glow:FindFirstChildOfClass("PointLight")
+		if light then
+			local fade = TweenService:Create(light, TweenInfo.new(0.4), { Brightness = 0 })
+			fade.Completed:Connect(function()
+				glow:Destroy()
+			end)
+			fade:Play()
+		else
+			glow:Destroy()
+		end
+	end
+end
+
+-- Ánh xanh nhẹ ở khe cửa (mép cánh xa bản lề), sáng dần theo cánh hé
+local function addGlow(node: PVInstance, pivot: Vector3)
+	local cf: CFrame, size: Vector3
+	if node:IsA("Model") then
+		cf, size = node:GetBoundingBox()
+	elseif node:IsA("BasePart") then
+		cf, size = node.CFrame, node.Size
+	else
+		return
+	end
+	local center = cf.Position
+	local away = Vector3.new(center.X - pivot.X, 0, center.Z - pivot.Z) -- từ bản lề ra mép cửa
+	local gap = center + away -- mép cánh phía khe
+	local glow = Instance.new("Part")
+	glow.Name = "AjarGlow"
+	glow.Size = Vector3.new(0.2, 0.2, 0.2)
+	glow.Transparency = 1
+	glow.Anchored = true
+	glow.CanCollide = false
+	glow.CanQuery = false
+	glow.CanTouch = false
+	glow.CastShadow = false
+	glow.Position = Vector3.new(gap.X, center.Y + size.Y * 0.1, gap.Z)
+	local light = Instance.new("PointLight")
+	light.Color = GLOW_COLOR
+	light.Range = AJAR_LIGHT_RANGE
+	light.Brightness = 0
+	light.Shadows = false
+	light.Parent = glow
+	glow.Parent = workspace
+	ajarGlow[node] = glow
+	TweenService:Create(light, TweenInfo.new(AJAR_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+		{ Brightness = AJAR_LIGHT_BRIGHTNESS }):Play()
+end
 
 local function rotateAbout(cf: CFrame, pivot: Vector3, angle: number): CFrame
 	return CFrame.new(pivot) * CFrame.Angles(0, angle, 0) * CFrame.new(-pivot) * cf
@@ -832,6 +917,7 @@ local function setAjar(leaf: Instance, open: boolean)
 	if not open then
 		local closed = ajarClosed[node]
 		ajarClosed[node] = nil
+		removeGlow(node)
 		if closed and node:GetAttribute("Open") == false then
 			node:PivotTo(closed)
 		end
@@ -858,11 +944,19 @@ local function setAjar(leaf: Instance, open: boolean)
 		if ajarClosed[node] == closed then
 			ajarClosed[node] = nil
 		end
+		removeGlow(node)
 		if conn then
 			conn:Disconnect()
 		end
 	end)
 	local pivot = (hinge :: Attachment).WorldPosition
+	-- (Thành 16/12) cửa bắt đầu hé: tiếng cửa như lúc mở cửa thật, ánh xanh nhẹ ở khe cửa
+	local sound = doorSoundOf(node)
+	local audio = controllers.Audio
+	if sound and audio and audio.PlayAt then
+		audio.PlayAt(sound, closed.Position)
+	end
+	addGlow(node, pivot)
 	local angle = -(huong :: number) * math.rad(Config.Scare.AjarDegrees)
 	local value = Instance.new("NumberValue")
 	value.Changed:Connect(function(a: number)
@@ -877,6 +971,332 @@ local function setAjar(leaf: Instance, open: boolean)
 	tween:Play()
 end
 
+-- Sột soạt, thở sau gáy, bước chân đi theo (13/12) ---------------------------
+
+local breathBusy = false
+local followBusy = false
+
+local function hasAsset(id: string): boolean
+	local def = AudioDefs.Sounds[id]
+	if def == nil then
+		return false
+	end
+	local asset = def.Asset
+	if type(asset) == "table" then
+		return #asset > 0
+	end
+	return asset ~= ""
+end
+
+-- Tiếng đập khi ma hiện: Hu_Stinger, chưa có file thì dùng tạm âm bị dí
+local function stinger()
+	play2D(if hasAsset("Hu_Stinger") then "Hu_Stinger" else STINGER)
+end
+
+local function flat(v: Vector3): Vector3?
+	local f = Vector3.new(v.X, 0, v.Z)
+	return if f.Magnitude > 1e-3 then f.Unit else nil
+end
+
+local function angleBetween(a: Vector3, b: Vector3): number
+	return math.deg(math.acos(math.clamp(a:Dot(b), -1, 1)))
+end
+
+local function localRoot(): BasePart?
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
+end
+
+local function worldParams(): RaycastParams
+	local ignore: { Instance } = {}
+	for _, other in Players:GetPlayers() do
+		if other.Character then
+			table.insert(ignore, other.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	return params
+end
+
+local function floorAt(pos: Vector3): Vector3?
+	local hit = workspace:Raycast(pos + Vector3.new(0, 2, 0), Vector3.new(0, -14, 0), worldParams())
+	return if hit then hit.Position else nil
+end
+
+-- Part vô hình cục bộ để gắn âm 3D di chuyển được (tiếng chạy xa dần, tiếng thở sau gáy)
+local function emitterAt(pos: Vector3): BasePart
+	local part = Instance.new("Part")
+	part.Name = "ScareEmitter"
+	part.Size = Vector3.new(0.2, 0.2, 0.2)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Transparency = 1
+	part.Position = pos
+	part.Parent = workspace
+	return part
+end
+
+local function attach(id: string, part: BasePart): any
+	local audio = controllers.Audio
+	return if audio and audio.Attach then audio.Attach(id, part) else nil
+end
+
+-- Tắt âm nền (khoảng lặng trước cú hù); trả về hàm bật lại, gọi nhiều lần cũng chỉ bật một lần
+local function muteAmbience(): () -> ()
+	local audio = controllers.Audio
+	if not (audio and audio.SetGroupVolume and audio.GetGroupVolume) then
+		return function() end
+	end
+	local before = audio.GetGroupVolume("Ambience")
+	audio.SetGroupVolume("Ambience", 0)
+	local restored = false
+	return function()
+		if not restored then
+			restored = true
+			audio.SetGroupVolume("Ambience", before)
+		end
+	end
+end
+
+-- Ma hiện chớp nhoáng (thở sau gáy): đứng yên nhìn người chơi, giật mình, BreathShowSeconds rồi tan
+local function flashGhost(feet: Vector3)
+	waitReady()
+	local base = template()
+	local camera = workspace.CurrentCamera
+	if base == nil or camera == nil then
+		return
+	end
+	local cam = camera.CFrame.Position
+	local spot = CFrame.lookAt(feet, Vector3.new(cam.X, feet.Y, cam.Z))
+	local model = base:Clone()
+	prepare(model)
+	place(model, spot)
+	ghostLook(model)
+	model.Parent = workspace
+	RunService.Heartbeat:Wait() -- cho khớp đặt part đúng chỗ rồi mới tính dáng
+	local stopPose = standPose(model)
+	local voice = feet + Vector3.new(0, 4, 0)
+	stinger()
+	playAt("Hu_MaGao", voice)
+	shake(0.45, 3)
+	task.delay(Config.Scare.BreathShowSeconds, function()
+		stopPose()
+		fadeAndDestroy(model, 0.12)
+		playAt("Hu_MaBienMat", voice)
+	end)
+end
+
+local function scareRustle(pos: Vector3, variant: string?)
+	local c = Config.Scare
+	local root = localRoot()
+	if variant == "Snap" then
+		playAt("Hu_GayCanh", pos)
+		task.wait(c.RustleSnapPause)
+		playAt("Hu_SotSoat", pos)
+		-- chạy xa dần, hướng ra xa người chơi
+		local away = (if root then flat(pos - root.Position) else nil) or Vector3.xAxis
+		local part = emitterAt(pos)
+		attach("Hu_ChayLaKho", part)
+		local info = TweenInfo.new(c.RustleRunSeconds, Enum.EasingStyle.Linear)
+		TweenService:Create(part, info, { Position = pos + away * c.RustleRunAway }):Play()
+		task.delay(c.RustleRunSeconds + 1.5, function()
+			part:Destroy()
+		end)
+	else
+		-- lướt qua: hai tiếng sột soạt nối nhau, dịch ngang so với người chơi
+		local side = (if root then flat((pos - root.Position):Cross(Vector3.yAxis)) else nil) or Vector3.xAxis
+		playAt("Hu_SotSoat", pos)
+		task.wait(0.7 + math.random() * 0.4)
+		playAt("Hu_SotSoat", pos + side * 4)
+	end
+end
+
+local function scareBreath(variant: string)
+	local camera = workspace.CurrentCamera
+	if breathBusy or camera == nil then
+		return
+	end
+	local start = flat(camera.CFrame.LookVector)
+	if start == nil then
+		return
+	end
+	local forward: Vector3 = start
+	breathBusy = true
+	local c = Config.Scare
+	local part = emitterAt(camera.CFrame.Position)
+	local breath = attach("Hu_ThoSauGay", part)
+	if breath then
+		breath:SetVolume(0.15)
+	end
+	local began = os.clock()
+	local phase = "Wait" -- Wait → Turned (đã quay lại) → Done
+	local turnedAt = 0
+	local unmute: (() -> ())? = nil
+	local conn: RBXScriptConnection? = nil
+	local finished = false
+	local function finish()
+		if finished then
+			return
+		end
+		finished = true
+		if conn then
+			conn:Disconnect()
+		end
+		if unmute then
+			unmute()
+		end
+		task.delay(1.2, function()
+			part:Destroy()
+		end)
+		breathBusy = false
+	end
+	conn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		local cf = camera.CFrame
+		part.CFrame = cf * CFrame.new(0, -0.3, 1.4) -- sau đầu (camera nhìn về -Z)
+		local look = flat(cf.LookVector) or forward
+		local angle = angleBetween(look, forward)
+		if phase == "Wait" then
+			if breath then
+				breath:SetVolume(0.15 + 0.85 * math.clamp((now - began) / c.BreathRampSeconds, 0, 1))
+			end
+			if angle >= c.BreathTurnAngle then
+				phase = "Turned"
+				turnedAt = now
+				if breath then
+					breath:Stop(0.05)
+				end
+				if variant == "Behind" then
+					local feet = floorAt(cf.Position - forward * c.BreathBehindDistance)
+					if feet then
+						task.spawn(flashGhost, feet)
+					end
+					finish()
+				else
+					-- sau lưng trống: tắt hết âm nền, im lặng
+					unmute = muteAmbience()
+					if variant ~= "Front" then
+						task.delay(c.BreathSilenceSeconds, finish)
+					end
+				end
+			elseif now - began >= c.BreathWindowSeconds then
+				phase = "Done"
+				if breath then
+					breath:Stop(1)
+				end
+				playAt("Hu_ThiThamGan", part.Position)
+				finish()
+			end
+		elseif phase == "Turned" and variant == "Front" then
+			if angle <= c.BreathBackAngle then
+				-- quay lên trước: ma đứng ngay trước mặt (gần hơn nếu có tường)
+				phase = "Done"
+				local dist = c.BreathFrontDistance
+				local hit = workspace:Raycast(cf.Position, forward * (dist + 0.5), worldParams())
+				if hit then
+					dist = math.max(hit.Distance - 0.8, 1.6)
+				end
+				if unmute then
+					unmute()
+				end
+				local feet = floorAt(cf.Position + forward * dist)
+				if feet then
+					task.spawn(flashGhost, feet)
+				end
+				finish()
+			elseif now - turnedAt >= c.BreathFrontWaitSeconds then
+				phase = "Done"
+				finish()
+			end
+		end
+	end)
+end
+
+local function scareFollow()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = localRoot()
+	local camera = workspace.CurrentCamera
+	if followBusy or humanoid == nil or root == nil or camera == nil then
+		return
+	end
+	followBusy = true
+	local c = Config.Scare
+	local began = os.clock()
+	local last = root.Position
+	local walked = 0
+	local moving = false
+	local silenced = false -- quay nhìn về phía tiếng bước: im ngay, kể cả bước đã hẹn
+	local back: Vector3 = flat(-root.CFrame.LookVector) or Vector3.zAxis
+	local conn: RBXScriptConnection? = nil
+	local finished = false
+	local function finish()
+		if finished then
+			return
+		end
+		finished = true
+		if conn then
+			conn:Disconnect()
+		end
+		followBusy = false
+	end
+	local function stepBehind()
+		local r = localRoot()
+		if silenced or r == nil then
+			return
+		end
+		local dist = c.FollowDistance
+		local hit = workspace:Raycast(r.Position, back * dist, worldParams())
+		if hit then
+			dist = math.max(hit.Distance - 0.8, 1.5)
+		end
+		playAt("Hu_BuocTheo", r.Position + back * dist - Vector3.new(0, 2.5, 0))
+	end
+	conn = RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		local r = localRoot()
+		if r == nil or (humanoid :: Humanoid).Health <= 0 then
+			finish()
+			return
+		end
+		local pos = r.Position
+		local moved = Vector3.new(pos.X - last.X, 0, pos.Z - last.Z).Magnitude
+		last = pos
+		local dir = flat((humanoid :: Humanoid).MoveDirection)
+		if dir then
+			back = -dir
+			moving = true
+			walked += moved
+			if walked >= c.FollowStride then
+				walked = 0
+				task.delay(c.FollowLag, stepBehind)
+			end
+		elseif moving then
+			-- vừa dừng: nó bước thêm một bước rồi mới dừng
+			moving = false
+			walked = 0
+			task.delay(c.FollowStopLag, stepBehind)
+			if now - began >= c.FollowSeconds then
+				task.delay(c.FollowStopLag + 0.1, finish)
+			end
+		end
+		local look = flat(camera.CFrame.LookVector)
+		if look and look:Dot(back) > 0.6 then
+			silenced = true
+			finish()
+		elseif now - began >= c.FollowMaxSeconds then
+			finish()
+		end
+	end)
+end
+
 -- Chạy cảnh hù ngay trên máy này (thử / xem model). hold: giữ quái bấy nhiêu giây thay cho ShowSeconds
 function ScareFx.Play(kind: string, arg: any, hold: number?, extra: any?)
 	if kind == "Door" and typeof(arg) == "CFrame" then
@@ -887,6 +1307,12 @@ function ScareFx.Play(kind: string, arg: any, hold: number?, extra: any?)
 		end
 	elseif kind == "Mirror" and typeof(arg) == "Instance" and arg:IsA("BasePart") then
 		scareMirror(arg, hold, if typeof(extra) == "Instance" then extra else nil)
+	elseif kind == "Rustle" and typeof(arg) == "Vector3" then
+		task.spawn(scareRustle, arg, if type(extra) == "string" then extra else nil)
+	elseif kind == "Breath" then
+		scareBreath(if type(arg) == "string" then arg else "Behind")
+	elseif kind == "Follow" then
+		scareFollow()
 	end
 end
 
