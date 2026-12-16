@@ -309,6 +309,19 @@ Config.Monster = {
 		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSat" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSat_TD9" },
 		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.BanSuaChua" }, { Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSungGo_1" },
 		{ Path = "Khu3.27_NhaKho.NhaB_KhoDan.KeSungGo_2" },
+		-- (Thành 17/12) cửa sổ chớp tầng 1 hội trường 12 mở chéo ra hiên (Khung_Gop xoay −45°, va chạm Precise):
+		-- Intruder tuyến Intruder_Toa12 trèo lên khung ở (−203, −157) rồi kẹt lặp lại. Chắn sát tường (z −158 → −155),
+		-- cao từ sàn hiên 9,5 tới đỉnh khung; không chắn hết phần nhô (tới −154) để Guard tuyến Khu2_Dem1_Moi vẫn đi
+		-- dọc hiên (chắn hết thì Guard phải xuống đất vòng ra ngoài).
+		{ Name = "CuaSoChop12_-199", Center = Vector3.new(-199.15, 15.05, -156.50), Size = Vector3.new(12.9, 11.1, 3.0) },
+		{ Name = "CuaSoChop12_-188", Center = Vector3.new(-188.40, 13.95, -157.25), Size = Vector3.new(6.6, 8.9, 1.5) },
+		{ Name = "CuaSoChop12_-165", Center = Vector3.new(-164.65, 14.85, -156.50), Size = Vector3.new(12.9, 10.7, 3.0) },
+		{ Name = "CuaSoChop12_-147", Center = Vector3.new(-147.15, 12.60, -156.50), Size = Vector3.new(7.1, 6.2, 3.0) },
+		{ Name = "CuaSoChop12_-39", Center = Vector3.new(-39.25, 14.45, -156.50), Size = Vector3.new(12.9, 9.9, 3.0) },
+		{ Name = "CuaSoChop12_-22", Center = Vector3.new(-21.75, 16.50, -156.50), Size = Vector3.new(12.9, 14.0, 3.0) },
+		{ Name = "CuaSoChop12_-13", Center = Vector3.new(-13.25, 15.05, -156.50), Size = Vector3.new(12.9, 11.1, 3.0) },
+		{ Name = "CuaSoChop12_4", Center = Vector3.new(4.15, 13.95, -156.50), Size = Vector3.new(7.1, 8.9, 3.0) },
+		{ Name = "CuaSoChop12_17", Center = Vector3.new(17.25, 15.90, -156.50), Size = Vector3.new(12.9, 12.8, 3.0) },
 	},
 
 	-- Mắt và tai (tạm, GDD chưa ghi số)
@@ -452,7 +465,7 @@ Config.Scare = {
 	SanityLoss = 5,               -- mỗi lần bị hù
 	StartGraceSeconds = 60,       -- vào đêm bấy nhiêu giây mới bắt đầu hù (0 → 60 theo GDD ch.6 P0, Thành 15/12: phút đầu là pha Nghỉ)
 	CooldownSeconds = 240,        -- mỗi người: hai lần hù thấy ma cách nhau ít nhất bấy nhiêu giây (90 → 240, 13/12: mỗi đêm 2–3 lần)
-	MaxPerNight = 3,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần hù thấy ma (4 → 3, 13/12); gương gài vẫn bỏ qua giới hạn
+	MaxPerNight = 5,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần hù thấy ma (4 → 3, 13/12; 3 → 5, Thành 17/12); gương gài vẫn bỏ qua giới hạn
 	QuietAfterChaseSeconds = 45,  -- (13/12, GDD mục 8) hết bị dí bấy nhiêu giây mới được hù (mọi kiểu)
 	MinGapSeconds = 30,           -- (13/12) hai lần hù bất kì (tiếng động lừa hay thấy ma) cách nhau ít nhất bấy nhiêu giây
 	QuietMonsterDistance = 40,    -- stud: quái thật gần hơn thì không hù (đang căng sẵn); đang bị dí cũng không
@@ -502,6 +515,7 @@ Config.Scare = {
 	AjarDegrees = 15,             -- (10 → 15) độ hé
 	AjarCooldownSeconds = 300,    -- giây thật: hù cửa hé xong bao lâu mới có cửa hé tiếp (5 phút)
 	AjarRetrySeconds = 60,        -- mỗi người: cụm cửa vừa gieo bấy nhiêu giây sau mới gieo lại
+	AjarSafeZoneMargin = 6,       -- (Thành 17/12) cửa trong hoặc cách khu an toàn (part tag SafeZone) ≤ bấy nhiêu stud: không hé
 
 	-- (13/12) Hù tự gieo: mỗi CheckSeconds, người nào đủ điều kiện thì gieo tỉ lệ của từng kiểu.
 	CheckSeconds = 5,

@@ -12,12 +12,17 @@ local TvScreens = {}
 
 local TAG = "TvManHinh"
 
--- Thông số hình ảnh, theo mesh TV (tỉ lệ so với kích thước part TV, đo trên TiVi căng tin 33: màn đen ManHinhToi)
+-- Thông số hình ảnh. TV có tấm đen ManHinhToi (cùng Model / cùng cha) thì màn hình lấy đúng khung tấm đó (rộng,
+-- cao, tâm), đặt nhô ra trước nó Gap stud. Không có thì dùng tỉ lệ dưới đây so với part TV (đo theo tấm đen
+-- TiVi căng tin 33 đã chỉnh khít khung, 17/12).
 local LOOK = {
-	Width = 0.917,
-	Height = 0.808,
-	Up = 0.04, -- tâm màn hình cao hơn tâm TV bấy nhiêu phần chiều cao
-	Gap = 0.02, -- stud: đặt nhô ra trước mặt TV (và trước tấm đen ManHinhToi nếu có)
+	Width = 0.979,
+	Height = 0.897,
+	Up = 0.037, -- tâm màn hình cao hơn tâm TV bấy nhiêu phần chiều cao
+	-- Mặt kính (mặt trắng của mesh) nằm gần tâm TV theo bề dày, lùi sau viền; bề dày part TV còn tính cả thanh
+	-- loa nhô ra dưới chân nên không dùng nửa bề dày. Tâm tấm màn hình đặt trước tâm TV bấy nhiêu phần bề dày:
+	Front = 0.062,
+	Gap = 0.005, -- stud: khe giữa tấm màn hình (dày 0,02) và tấm đen ManHinhToi (nếu TV có)
 	Brightness = 1.2,
 	PixelsPerStud = 60,
 	Rows = 48, -- số dải ngang
@@ -68,8 +73,24 @@ local function build(tv: BasePart): Screen
 	part.CanTouch = false
 	part.CastShadow = false
 	part.Transparency = 1
-	part.Size = Vector3.new(size.X * LOOK.Width, size.Y * LOOK.Height, 0.02)
-	part.CFrame = tv.CFrame * CFrame.new(0, size.Y * LOOK.Up, -(size.Z * 0.5 + LOOK.Gap))
+	local width, height = size.X * LOOK.Width, size.Y * LOOK.Height
+	local x, y, front = 0, size.Y * LOOK.Up, size.Z * LOOK.Front
+	local plate = tv.Parent and tv.Parent:FindFirstChild("ManHinhToi")
+	if plate and plate:IsA("BasePart") then
+		-- khung tấm đen tính theo trục của TV (tấm xoay thế nào cũng được)
+		local cf = tv.CFrame:ToObjectSpace(plate.CFrame)
+		local half = plate.Size / 2
+		local extent = Vector3.zero
+		for _, axis in { cf.RightVector * half.X, cf.UpVector * half.Y, cf.LookVector * half.Z } do
+			extent += Vector3.new(math.abs(axis.X), math.abs(axis.Y), math.abs(axis.Z))
+		end
+		width, height = extent.X * 2, extent.Y * 2
+		x, y = cf.Position.X, cf.Position.Y
+		-- mặt trước tấm đen (phía -Z của TV), đặt màn hình nhô ra trước nó Gap stud
+		front = -cf.Position.Z + extent.Z + LOOK.Gap + 0.01 -- 0.01: nửa bề dày tấm màn hình
+	end
+	part.Size = Vector3.new(width, height, 0.02)
+	part.CFrame = tv.CFrame * CFrame.new(x, y, -front)
 
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Front
