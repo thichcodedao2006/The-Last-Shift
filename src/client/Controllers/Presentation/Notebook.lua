@@ -77,7 +77,8 @@ local LOOK = {
 	Tag = { X = 358, Y = 88, W = 56, H = 22 }, -- nhãn PHỤ cố định ở mép phải hàng tên việc; tên việc chừa chỗ, dài thì co chữ
 	Stamp = { X = 300, Y = 520, W = 190, H = 65, Rotation = -12 },
 	FooterY = 572,
-	TeamY = 48, -- "Đội 2/5" nằm cùng hàng chữ SỔ GIAO CA, bên phải
+	TeamY = 48, -- (cũ) "Team 2/5" từng nằm cùng hàng chữ SỔ GIAO CA; nay hàng đó là nút [R] Close, Team xuống FooterY
+	Close = { W = 128, H = 32, TextSize = 18, Y = 30 }, -- nút [R] Close trong trang, góc trên phải (Nam 16/12)
 	FooterSize = 16,
 	Ink = Color3.fromRGB(43, 34, 25),
 	RedInk = Color3.fromRGB(142, 42, 34),
@@ -664,33 +665,33 @@ local function build()
 	content.ZIndex = 2
 	local foot = plainFrame("Footer", look.Size, Vector2.zero, book)
 	foot.ZIndex = 2
-	-- Nút [R] Close ngay trên góc phải sổ (ngoài trang, không xoay theo sổ)
+	-- Nút [R] Close nằm TRONG trang, góc trên phải, cùng hàng chữ SỔ GIAO CA (mực in trên giấy)
 	closeButton = Instance.new("TextButton")
 	closeButton.Name = "CloseButton"
 	closeButton.Text = "[R]  Close"
 	closeButton.FontFace = look.PrintFont
-	closeButton.TextSize = 22
-	closeButton.TextColor3 = look.TextColor
+	closeButton.TextSize = look.Close.TextSize
+	closeButton.TextColor3 = look.Ink
 	closeButton.AutoButtonColor = false
-	closeButton.BackgroundColor3 = Color3.new(0, 0, 0)
-	closeButton.BackgroundTransparency = 0.35
-	closeButton.AnchorPoint = Vector2.new(1, 1)
-	closeButton.Position = UDim2.fromOffset(look.Size.X, -8)
-	closeButton.Size = UDim2.fromOffset(150, 40)
+	closeButton.BackgroundColor3 = look.Ink
+	closeButton.BackgroundTransparency = 1
+	closeButton.AnchorPoint = Vector2.new(1, 0)
+	closeButton.Position = UDim2.fromOffset(look.ContentRight, look.Close.Y)
+	closeButton.Size = UDim2.fromOffset(look.Close.W, look.Close.H)
 	closeButton.ZIndex = 5
-	closeButton.Parent = holder
-	corner(closeButton, 8)
+	closeButton.Parent = book
+	corner(closeButton, 6)
 	local closeStroke = Instance.new("UIStroke")
 	closeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	closeStroke.Color = look.TextColor
-	closeStroke.Transparency = 0.3
+	closeStroke.Color = look.Ink
+	closeStroke.Transparency = 0.2
 	closeStroke.Thickness = 2
 	closeStroke.Parent = closeButton
 	closeButton.MouseEnter:Connect(function()
-		closeButton.BackgroundTransparency = 0.1
+		closeButton.BackgroundTransparency = 0.85
 	end)
 	closeButton.MouseLeave:Connect(function()
-		closeButton.BackgroundTransparency = 0.35
+		closeButton.BackgroundTransparency = 1
 	end)
 
 	footerTeam = newLabel(foot, {
@@ -699,8 +700,8 @@ local function build()
 		TextSize = look.FooterSize,
 		TextTransparency = 0.25,
 		RichText = true,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Position = UDim2.fromOffset(look.ContentRight - 200, look.TeamY),
+		TextXAlignment = Enum.TextXAlignment.Left, -- góc dưới trái, tránh dấu ĐÃ XONG ở góc dưới phải
+		Position = UDim2.fromOffset(look.ContentX, look.FooterY),
 		Size = UDim2.fromOffset(200, 20),
 	})
 
