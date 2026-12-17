@@ -1,0 +1,316 @@
+--!strict
+-- Controllers/Presentation/BossHUD (Nam) · HUD trận boss Shade
+-- Đọc Attribute của ReplicatedStorage.BossState (BossService ghi) và BossIn, BossCarry trên người chơi.
+-- Bố cục (thống nhất với HUD có sẵn, không đè nhau):
+--   - Giữa trên, ngay dưới đồng hồ đêm (HUD/Clock): đồng hồ trận, rồi các dòng báo (cắt đèn, mở cổng) xếp chồng,
+--     dòng nào trống thì dòng dưới dồn lên. Đang nằm bò thì cả khối tụt xuống dưới đồng hồ nằm bò và lời nhắc
+--     (HUD/Clock.DownedHint).
+--   - Ngay trên thanh túi đồ (HUD/Hotbar): số bộ cả nhóm và lượt, việc của mình. Ẩn tạm khi vòng giữ E
+--     (InteractionPrompt, 75% chiều cao màn hình) đang hiện, để không đè chữ của vòng giữ E trên màn hình thấp.
+--   - Giữa màn hình: hết giờ / đánh lại, kết quả.
+--   - Viền gói quân trang trong tầm OUTLINE_RANGE (khi mình còn mang được thêm).
+--   - Trong trận tắt phím R/J (sổ nhiệm vụ) và M/Tab (sơ đồ), ẩn 2 nút R, M bên phải màn hình.
+-- Chữ cùng kiểu HUD/Clock, HUD/Sanity: Special Elite, màu giấy cũ, viền mờ, bóng đổ lệch (2, 3).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+
+local RESULT_SECONDS = 6
+local PHASE_NOTICE_SECONDS = 4 -- Shade lên nấc / cổng mở: báo bấy nhiêu giây
+local OUTLINE_RANGE = 15 -- stud (spec Sang: gói trong tầm 15 stud có viền phản quang mờ)
+local FONT = Font.new("rbxasset://fonts/families/SpecialElite.json")
+local INK = Color3.fromRGB(232, 223, 200) -- như HUD/Clock
+local DIM = Color3.fromRGB(176, 168, 150)
+local RED = Color3.fromRGB(230, 86, 74)
+local LAMP = Color3.fromRGB(240, 196, 92)
+local OLIVE = Color3.fromRGB(184, 200, 132)
+local OUTLINE = Color3.fromRGB(214, 226, 170)
+local TOP_Y = 54 -- dưới đồng hồ đêm (HUD/Clock: y 7, cao 42)
+local TOP_Y_DOWNED = 136 -- dưới lời nhắc nằm bò (HUD/Clock.DownedHint: y 98, cao 31)
+local BOTTOM_Y = -122 -- mép dưới khối dưới: ngay trên thanh túi đồ (HUD/Hotbar: cách đáy 42, cao 76)
+
+local LOCKED_ACTIONS = { "TaskList", "Map" } -- InputAction trong PlayerGui.PlayerActions (Player/Input)
+
+local BossHUD = {}
+
+type Line = { text: TextLabel, shadow: TextLabel }
+
+-- Một dòng chữ căn giữa trong `parent`, kèm bóng đổ
+local function line(parent: Instance, name: string, height: number, textSize: number): Line
+	local function make(n: string, offset: Vector2, color: Color3, transparency: number, z: number): TextLabel
+		local l = Instance.new("TextLabel")
+		l.Name = n
+		l.BackgroundTransparency = 1
+		l.FontFace = FONT
+		l.TextSize = textSize
+		l.TextColor3 = color
+		l.TextTransparency = transparency
+		l.TextStrokeTransparency = if transparency > 0 then 1 else 0.35
+		l.AnchorPoint = Vector2.new(0.5, 0)
+		l.Size = UDim2.new(1, 0, 0, height)
+		l.Position = UDim2.new(0.5, offset.X, 0, offset.Y)
+		l.ZIndex = z
+		l.Text = ""
+		l.Parent = parent
+		return l
+	end
+	return {
+		shadow = make(name .. "Shadow", Vector2.new(2, 3), Color3.new(0, 0, 0), 0.45, 1),
+		text = make(name, Vector2.zero, INK, 0, 2),
+	}
+end
+
+local function set(l: Line, text: string, color: Color3?)
+	l.text.Text = text
+	l.shadow.Text = text
+	if color then
+		l.text.TextColor3 = color
+	end
+end
+
+local function moveTo(l: Line, y: number)
+	l.text.Position = UDim2.new(0.5, 0, 0, y)
+	l.shadow.Position = UDim2.new(0.5, 2, 0, y + 3)
+end
+
+local function fmt(seconds: number): string
+	local s = math.max(0, math.ceil(seconds))
+	return string.format("%02d:%02d", s // 60, s % 60)
+end
+
+local function lights(ids: string): number
+	local n = 0
+	for _ in string.gmatch(ids, "[^,%s]+") do
+		n += 1
+	end
+	return n
+end
+
+-- PlayerGui có cả InputContext "Notebook" (Player/Input) lẫn ScreenGui "Notebook": tìm đúng ScreenGui
+local function screenGui(playerGui: Instance, name: string): ScreenGui?
+	for _, child in playerGui:GetChildren() do
+		if child.Name == name and child:IsA("ScreenGui") then
+			return child
+		end
+	end
+	return nil
+end
+
+-- Phím R/M và 2 nút bên phải: tắt trong trận, trả lại khi xong
+local locked = false
+local function setLocked(on: boolean)
+	if on == locked then
+		return
+	end
+	locked = on
+	local playerGui = player:FindFirstChild("PlayerGui")
+	if playerGui == nil then
+		return
+	end
+	local context = playerGui:FindFirstChild("PlayerActions")
+	for _, name in LOCKED_ACTIONS do
+		local action = context and context:FindFirstChild(name)
+		if action and action:IsA("InputAction") then
+			action.Enabled = not on
+		end
+	end
+	local notebook = screenGui(playerGui, "Notebook")
+	local rButton = notebook and notebook:FindFirstChild("JButton")
+	if rButton and rButton:IsA("GuiObject") then
+		rButton.Visible = not on
+	end
+	local minimap = screenGui(playerGui, "Minimap")
+	local mButton = minimap and minimap:FindFirstChild("MButton")
+	if mButton and mButton:IsA("GuiObject") then
+		mButton.Visible = not on
+	end
+end
+
+-- Viền gói quân trang gần người chơi
+local outlines: { [BasePart]: Highlight } = {}
+local function updateOutlines(show: boolean)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local arena = workspace:FindFirstChild("KhuBoss")
+	local folder = arena and arena:FindFirstChild("GoiQuanTrang")
+	local near: { [BasePart]: boolean } = {}
+	if show and root and folder then
+		for _, pack in folder:GetChildren() do
+			if pack:IsA("BasePart") and (pack.Position - root.Position).Magnitude <= OUTLINE_RANGE then
+				near[pack] = true
+			end
+		end
+	end
+	for pack, highlight in outlines do
+		if not near[pack] or pack.Parent == nil then
+			highlight:Destroy()
+			outlines[pack] = nil
+		end
+	end
+	for pack in near do
+		if outlines[pack] == nil then
+			local highlight = Instance.new("Highlight")
+			highlight.Name = "BossOutline"
+			highlight.Adornee = pack
+			highlight.DepthMode = Enum.HighlightDepthMode.Occluded -- không nhìn xuyên tường
+			highlight.FillTransparency = 1
+			highlight.OutlineColor = OUTLINE
+			highlight.OutlineTransparency = 0.25
+			highlight.Parent = pack
+			outlines[pack] = highlight
+		end
+	end
+end
+
+function BossHUD.Start()
+	local state = ReplicatedStorage:WaitForChild("BossState")
+	local playerGui = player:WaitForChild("PlayerGui")
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "BossHUD"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 1 -- dưới sổ nhiệm vụ, sơ đồ, mini game
+	gui.Enabled = false
+	gui.Parent = playerGui
+
+	local function group(name: string, height: number, anchorY: number): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.BackgroundTransparency = 1
+		f.AnchorPoint = Vector2.new(0.5, anchorY)
+		f.Size = UDim2.fromOffset(640, height)
+		f.Parent = gui
+		return f
+	end
+
+	-- Giữa trên: đồng hồ trận + các dòng báo
+	local top = group("Top", 136, 0)
+	local clock = line(top, "Clock", 38, 36)
+	moveTo(clock, 0)
+	local notices = { line(top, "Notice1", 22, 19), line(top, "Notice2", 22, 19), line(top, "Notice3", 22, 19) }
+
+	-- Trên thanh túi đồ: số bộ, lượt, việc của mình
+	local bottom = group("Bottom", 46, 1)
+	bottom.Position = UDim2.new(0.5, 0, 1, BOTTOM_Y)
+	local count = line(bottom, "Count", 22, 20)
+	moveTo(count, 0)
+	local mine = line(bottom, "Mine", 20, 16)
+	moveTo(mine, 24)
+
+	-- Giữa màn hình
+	local middle = group("Middle", 48, 0.5)
+	middle.Position = UDim2.fromScale(0.5, 0.42)
+	middle.Size = UDim2.new(0.8, 0, 0, 48)
+	local banner = line(middle, "Banner", 48, 40)
+	moveTo(banner, 0)
+
+	-- Lời nhắc nằm bò của HUD/Clock, vòng giữ E: các controller khác có thể dựng sau controller này, tìm lại tới khi thấy
+	local downedHint: GuiObject? = nil
+	local interactPrompt: GuiObject? = nil
+	local function refreshRefs()
+		if downedHint == nil or downedHint.Parent == nil then
+			local hud = screenGui(playerGui, "HUD")
+			local hudClock = hud and hud:FindFirstChild("Clock")
+			local hint = hudClock and hudClock:FindFirstChild("DownedHint")
+			downedHint = if hint and hint:IsA("GuiObject") then hint else nil
+		end
+		if interactPrompt == nil or interactPrompt.Parent == nil then
+			local promptGui = screenGui(playerGui, "InteractionPrompt")
+			local frame = promptGui and promptGui:FindFirstChild("Frame") -- khung vòng giữ E (Player/Interaction)
+			interactPrompt = if frame and frame:IsA("GuiObject") then frame else nil
+		end
+	end
+
+	local endedAt = 0
+	state:GetAttributeChangedSignal("Phase"):Connect(function()
+		if state:GetAttribute("Phase") == "Ended" then
+			endedAt = os.clock()
+		end
+	end)
+
+	RunService.RenderStepped:Connect(function()
+		local phase = state:GetAttribute("Phase")
+		local inFight = player:GetAttribute("BossIn") == true and (phase == "Fight" or phase == "Retry")
+		local showResult = phase == "Ended" and endedAt > 0 and os.clock() - endedAt < RESULT_SECONDS
+		local perPlayer = state:GetAttribute("PerPlayer") or 3
+		local carrying = player:GetAttribute("BossCarry") or 0
+		setLocked(inFight)
+		updateOutlines(inFight and phase == "Fight" and carrying < perPlayer)
+		gui.Enabled = inFight or showResult
+		if not gui.Enabled then
+			return
+		end
+		refreshRefs()
+		local downed = downedHint ~= nil and downedHint.Visible
+		top.Position = UDim2.new(0.5, 0, 0, if downed then TOP_Y_DOWNED else TOP_Y)
+		bottom.Visible = not (interactPrompt ~= nil and interactPrompt.Visible)
+
+		if phase == "Ended" then
+			local won = state:GetAttribute("Result") == "Won"
+			top.Visible = false
+			bottom.Visible = false
+			set(banner, if won then "Platoon 9, dismissed." else "The Shade has won.", if won then OLIVE else RED)
+			return
+		end
+		top.Visible = true
+
+		local now = workspace:GetServerTimeNow()
+		local got = state:GetAttribute("Got") or 0
+		local need = state:GetAttribute("Need") or 0
+		local attempt = state:GetAttribute("Attempt") or 1
+		local maxAttempts = state:GetAttribute("MaxAttempts") or 1
+		local escape = state:GetAttribute("EscapeOpen") == true
+
+		local remaining = (state:GetAttribute("EndsAt") or now) - now
+		set(clock, fmt(remaining), if remaining <= 30 then RED else INK)
+
+		-- Dòng báo dưới đồng hồ: cắt đèn, mở cổng; dòng trống thì dòng sau dồn lên
+		local messages: { { text: string, color: Color3 } } = {}
+		local phaseAt = state:GetAttribute("ShadePhaseAt") or 0
+		if phaseAt > 0 and now - phaseAt < PHASE_NOTICE_SECONDS then
+			local text = if escape then "It no longer fears the light." else "The Shade is getting faster."
+			table.insert(messages, { text = text, color = RED })
+		end
+		local warnCount = lights(state:GetAttribute("CutWarn") or "")
+		local offCount = lights(state:GetAttribute("CutOff") or "")
+		if offCount > 0 then
+			local back = math.ceil((state:GetAttribute("CutOffUntil") or now) - now)
+			local what = if offCount == 1 then "A light is out" else `{offCount} lights are out`
+			table.insert(messages, { text = `{what}, back on in {back}s`, color = RED })
+		elseif warnCount > 0 then
+			local at = math.ceil((state:GetAttribute("CutWarnAt") or now) - now)
+			local what = if warnCount == 1 then "A light goes out" else `{warnCount} lights go out`
+			table.insert(messages, { text = `{what} in {at}s`, color = LAMP })
+		end
+		if escape then
+			table.insert(messages, { text = "Everyone has their uniforms. Leave together through one door.", color = OLIVE })
+		end
+		for i, l in notices do
+			local m = messages[i]
+			set(l, if m then m.text else "", if m then m.color else nil)
+			moveTo(l, 40 + (i - 1) * 24)
+		end
+
+		-- Trên thanh túi đồ
+		set(count, `Uniforms {got}/{need}` .. (if maxAttempts > 1 then `  ·  Attempt {attempt}/{maxAttempts}` else ""))
+		if escape then
+			set(mine, "Get to the same door as everyone else.", OLIVE)
+		elseif carrying >= perPlayer then
+			set(mine, `You carry {carrying}/{perPlayer}. Help the others.`, OLIVE)
+		else
+			set(mine, `You carry {carrying}/{perPlayer}. Stay in the light.`, DIM)
+		end
+
+		if phase == "Retry" then
+			local retryIn = math.max(0, math.ceil((state:GetAttribute("RetryAt") or now) - now))
+			set(banner, `Time's up. Try again in {retryIn}s`, RED)
+		else
+			set(banner, "")
+		end
+	end)
+end
+
+return BossHUD

@@ -697,6 +697,99 @@ Config.Minimap = {
 	SpeedMult = 0.5, -- đang giữ M xem sơ đồ thì tốc độ nhân bấy nhiêu (Presentation/Minimap, MovementService)
 }
 
+-- THAY khối Config.Boss + phần Config.Shade… cũ (shadeFor, Config.Shade1..4) trong src/shared/Config.lua bằng khối dưới đây
+-- (vẫn đặt TRƯỚC dòng "-- Không cho phép service ghi vào config (chỉ đọc)"). Không sửa dòng nào khác.
+
+-- Trận boss Shade (Nam · Services/Night/BossService). Số gốc theo bản thiết kế của Sang ("Trận boss Shade kho 27"),
+-- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
+Config.Boss = {
+	FightSeconds = 180,             -- ✻ đồng hồ trận 3:00
+	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
+	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
+	TickSeconds = 0.1,
+	SanityFloor = 25,               -- trong trận sanity không xuống dưới mức này: không ai chết hẳn
+	LightRadius = 22,               -- ✻ stud: bán kính vùng sáng mỗi đèn (ngang), Shade không vào
+
+	UniformsPerPlayer = 3,          -- mỗi người phải mang đủ bấy nhiêu bộ (4 người: 12 bộ)
+	CarrySpeed = { 0.85, 0.70, 0.55 }, -- hệ số tốc độ (đi lẫn chạy) khi mang 1 / 2 / 3 bộ (Nam chốt 17/12)
+	DropRadius = 4,                 -- stud: gục thì các bộ đang mang rơi quanh chỗ gục trong bán kính này
+	PickHoldSeconds = 1,            -- ✻ giữ E nhặt 1 bộ
+	PickRange = 8,
+	ExtraOnFloor = 1,               -- ✻ gói trên sàn = số bộ cả nhóm còn thiếu + 1
+
+	HauntCount = 6,                 -- ✻ số cụm đồ bị ám mỗi lượt (chọn ngẫu nhiên trong Model có BossHauntable)
+	HauntViewRange = 30,            -- ✻ stud: nhìn vào cụm đồ trong tầm này thì nó rung
+	HauntLookAngle = 20,            -- ✻ độ: hướng nhìn lệch tâm cụm đồ tối đa (cộng thêm góc nửa cụm đồ)
+	HauntSeconds = 1,               -- cứ nhìn vào cụm đồ đang rung liên tục bấy nhiêu giây thì ma nữ lao ra
+	HauntShake = 0.35,              -- stud: biên độ rung ngang
+	HauntTilt = 6,                  -- độ: biên độ nghiêng khi rung
+	HauntSoundId = "rbxassetid://9125661443", -- tiếng lạch cạch lúc rung (Nam chọn 17/12)
+	HauntSoundVolume = 0.8,
+	HauntDownDelay = 2,             -- giây từ lúc ma lao ra tới lúc gục (khớp ScareFx "Door": lao tới + Scare.GrabSeconds)
+	HauntSafeFromSpawn = 20,        -- stud: không chọn cụm đồ gần chỗ đứng đầu trận
+
+	CutFirstWarnSeconds = 20,       -- ✻ đợt cắt đèn đầu báo lúc 0:20 trận…
+	CutIntervalSeconds = 50,        -- ✻ …rồi mỗi 50 giây một đợt (đợt phải tắt xong trước khi hết giờ)
+	CutWarnSeconds = 60,            -- ✻ báo trước
+	CutOffSeconds = 30,             -- ✻ tắt, cầu dao khoá
+	WarnBlinkPerSecond = 1.6,       -- đèn sắp bị cắt chớp chậm
+	CutCount = { 2, 2, 3, 4 },      -- ✻ số đèn bị cắt mỗi đợt (sảnh gấp đôi, 11 đèn có cầu dao)
+	SwitchHoldSeconds = { 9, 12, 15, 15 }, -- ✻ giữ E ở cầu dao
+	SelfReviveSeconds = { 15, 20, 30, 30 }, -- ✻ nằm bò tự đứng dậy sau bấy nhiêu giây
+	DarkPointSpacing = 6,           -- stud: lưới điểm lượn của Shade trên sàn sảnh boss
+	ShadeChaseBase = 11,            -- ✻ đuổi = 11 + 1,5 × số người
+	ShadeChasePerPlayer = 1.5,
+	ShadeWanderRatio = 0.55,        -- ✻ lượn = 55% tốc độ đuổi
+	ShadeSightRange = 20,           -- ✻ thấy người trong tối trong bấy nhiêu stud thì đuổi
+
+	-- Shade mạnh dần (Nam chốt 17/12)
+	ShadePhaseAt = { 1 / 3, 2 / 3 }, -- cả nhóm mang đủ chừng này phần số bộ thì Shade lên nấc 1, 2 (chỉ lên)
+	ShadePhaseSpeed = { 1, 1.12, 1.25 }, -- ✻ hệ số tốc độ Shade ở nấc 0 / 1 / 2 (Config.Shade<n>_<nấc>)
+	ShadeEscapeSpeedMult = 0.85,    -- ✻ cổng mở: Shade xuyên vật, không sợ sáng, tốc độ = đuổi nấc 0 × hệ số này
+	ShadeCatchRange = 3.5,          -- stud: lúc cổng mở (Shade tự lái) tới gần bấy nhiêu là bắt
+	ShadeEatSeconds = 4,            -- ✻ Shade đứng ở mép vùng sáng một đèn bấy nhiêu giây thì đèn bị ăn…
+	ShadeEatEdge = 4,               -- ✻ …"mép" = từ LightRadius - 1 tới LightRadius + bấy nhiêu stud
+	ShadeEatFlickerSeconds = 1.5,   -- đèn chập bấy nhiêu giây rồi tắt (gạt cầu dao lúc này thì cứu được)
+	PickNoise = 40,                 -- ✻ stud: nhặt quân trang phát tiếng ồn bán kính này (NoiseService), Shade tới xem
+	FlashlightBaitRange = 45,       -- ✻ stud: bật đèn pin ở chỗ tối thì Shade thấy từ xa bấy nhiêu và dí
+	FlashlightBaitCooldown = 3,
+	FlashlightFlickRange = 15,      -- ✻ stud: Shade gần bấy nhiêu thì đèn pin chập chờn…
+	FlashlightFlickEvery = 1.2,     -- …mỗi bấy nhiêu giây
+	BeamRange = 30,                 -- ✻ stud: rọi đèn pin thẳng vào Shade trong tầm này…
+	BeamAngle = 12,                 -- ✻ …lệch tối đa bấy nhiêu độ…
+	BeamSeconds = 1,                -- …liên tục bấy nhiêu giây thì Shade khựng
+	BeamStunSeconds = 2,            -- ✻ Shade khựng bấy nhiêu giây, hết khựng thì lao vào người vừa rọi
+	BeamCooldown = 6,               -- giây: mỗi người rọi khựng được 1 lần mỗi bấy nhiêu giây
+	BeamSanityLoss = 8,             -- ✻ sanity mất mỗi lần rọi khựng Shade
+	CutFlashlightFlicks = 3,        -- đợt cắt đèn: đèn pin cả nhóm chập bấy nhiêu lần liền (mỗi lần Flashlight.FlickSeconds)
+}
+
+-- Shade<n>_<nấc>: loại quái MonsterAI cho trận boss (n = số người vào trận 1–4, nấc 0–2 theo tiến độ).
+-- MonsterAI đọc qua tuning như Guard.
+local function shadeFor(players: number, speedMult: number)
+	local boss = Config.Boss
+	local chase = (boss.ShadeChaseBase + boss.ShadeChasePerPlayer * players) * speedMult
+	return {
+		PatrolSpeed = math.floor(chase * boss.ShadeWanderRatio * 10 + 0.5) / 10, -- nấc 0: 6,9 / 7,7 / 8,5 / 9,4
+		ChaseStartSpeed = chase,  -- không tăng tốc dần
+		ChaseSpeed = chase,       -- nấc 0: 12,5 / 14 / 15,5 / 17
+		AlertSeconds = 0.3,
+		SightRange = boss.ShadeSightRange,
+		SightAngle = 220,
+		InstantRange = boss.ShadeSightRange, -- trong tầm là đuổi ngay
+		LoseTrackSeconds = 3,
+		LoseQuietSeconds = 2,     -- ✻ mất dấu (người vào vùng sáng): đứng 2 giây rồi lượn tiếp
+		CatchQuietSeconds = 5,
+		AgentRadius = 1,
+		AgentHeight = 6.5,
+		PatrolAgentRadius = 1.5,
+	}
+end
+for players = 1, 4 do
+	for level, mult in Config.Boss.ShadePhaseSpeed do
+		(Config :: any)[`Shade{players}_{level - 1}`] = shadeFor(players, mult)
+	end
+end
 -- Không cho phép service ghi vào config (chỉ đọc)
 local function deepFreeze<T>(t: T): T
 	for _, v in t :: any do
