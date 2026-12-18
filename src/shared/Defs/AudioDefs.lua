@@ -104,6 +104,10 @@ local Sounds: { [string]: Sound } = {
 	Mot_LatGiay = { Asset = "rbxassetid://9118094671", Volume = 0.8, PitchMin = 1.05, PitchMax = 1.15 }, -- 2D, MG10 gạt tờ thiếu chữ ký sang bên ("Record Sleeve Pulled Out 8")
 	Mot_ChuongBao = { Asset = "rbxassetid://133396060859544", Volume = 1.5, MinDistance = 10, MaxDistance = 90 }, -- C5 kéo chuông báo kho 30 xong (AmKhiXong), nghe xa (gây ồn dụ Intruder). File Nam chọn 15/12
 	Mot_CongTac = { Asset = "rbxassetid://129708861232883", Volume = 1, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 15 }, -- D1 tắt quạt xong (AmKhiXong), file Nam chọn 15/12; quạt im nhờ ImKhiXongNode. Trùng tên với âm công tắc của Tiến (TatQuat): khi gộp giữ một dòng
+	-- Đêm 2 · Tắt bếp (nhà ăn 21), Tiến 14/12. Tắt quạt dùng chung Mot_CongTac ở trên (Nam). File của group SE370_4 (15/12)
+	Mot_DayNoi = { Asset = "rbxassetid://138406038254912", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu đậy nồi ("pot lid place")
+	Mot_KhoaGas = { Asset = "rbxassetid://107302927302624", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu khoá van gas ("gas valve turn")
+	Vat_HoiNoi = { Asset = "rbxassetid://102771042522149", Volume = 0.5, Looping = true, MinDistance = 3, MaxDistance = 20 }, -- nồi sôi bếp 21 (AmThanh trên HoiNoi), im khi đậy nồi
 	Mot_GapChan = { Asset = "rbxassetid://9113534108", Volume = 2.5, PitchMin = 0.9, PitchMax = 1.1 }, -- 2D, MG11 mỗi lần gấp đúng ("Body Pats Cloth Hits 24", tiếng vải phất)
 	Mot_CauDao_Giu = { Asset = "rbxassetid://109031963015631", Volume = 0.2, Looping = true, MinDistance = 2, MaxDistance = 12 }, -- D3 đang giữ E cài cầu dao tầng 2 (AmBatDau, lặp): cùng file Vat_DienRe nhưng nhỏ hơn; xong thì Mot_CauDao
 	-- Canh nhịp thật (MinigameUI/Rhythm, Kieu = MGCN): mỗi task một cặp âm 2D, gắn qua Attribute AmTrung / AmTrat trên node.

@@ -165,6 +165,37 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Hold", Text = "Close the Platoon 9 room", Hold = 1 },
 		},
 	},
+	-- Đêm 2 · Tắt bếp, nhà ăn 21 (GDD v0.6 4.3.7 "Bếp quên tắt", làm gọn 13/12: bỏ nồi trào).
+	-- Lửa dưới bếp và hơi nồi là vật tag ChiaHienThi, ChayKhiDangLamNode (KeyRackService): xong bước thì tắt
+	TatBep = {
+		Name = "Shut off the kitchen",
+		Kind = "Chain",
+		Steps = {
+			{ Type = "Repeat", Text = "Turn off the burners", Minigame = "MG1" },
+			{ Type = "Hold", Text = "Cover the pot", Hold = 1 },
+			{ Type = "Hold", Text = "Close the main gas valve", Hold = 1.5 },
+		},
+	},
+	-- Đêm 2 · Tắt quạt, KTX 16, 18, 28 (GDD v0.6 4.3.7 "Tắt quạt, gấp chăn", làm gọn 13/12: bỏ gấp chăn).
+	-- Quạt tag ChiaHienThi, ImKhiXongNode: tắt xong thì im. Node đóng cửa có KhoaCuaKhiXong (DoorService)
+	TatQuat = {
+		Name = "Turn off the fans",
+		Kind = "Chain",
+		Steps = {
+			{ Type = "Repeat", Text = "Switch off the fan", Hold = 0.6 }, -- khớp tiếng công tắc 0,57 giây
+			{ Type = "Repeat", Text = "Close the room door", Hold = 1 },
+		},
+	},
+	-- Đêm 2, 3 · Làm sạch bia súng, trường bắn 36 (đổi từ "Thu bia" trong GDD, 15/12): lau từng bia tại chỗ
+	-- bằng mini game Lau (MG3, MinigameUI/Wipe). Không gỡ bia, không về tháp chỉ huy. Bốc 3 trong 8 bia (ChonNgauNhien)
+	LauBia = {
+		Name = "Làm sạch bia súng",
+		Kind = "Loose",
+		Side = true,
+		Steps = {
+			{ Type = "Repeat", Text = "Lau bia", Minigame = "MG3" },
+		},
+	},
 }
 
 -- Tóm tắt mẫu cho HUD. Steps: số vật phải làm ở từng bước (vd Dọn lớp: 4 cửa sổ → 2 bảng → 2 công tắc).
@@ -184,6 +215,9 @@ local Templates: { [string]: Template } = {
 	KiemKe = { Title = "Storehouse count", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "27" } }, -- Đêm 2 · B
 	SoatHoSo = { Title = "Records check", Main = true, Steps = { 1, 2, 1, 1, 1 }, Buildings = { "30" } }, -- Đêm 2 · C
 	DonPhong = { Title = "Platoon 9 room", Main = true, Steps = { 4, 3, 1, 1 }, Buildings = { "25" } }, -- Đêm 2 · D
+	TatBep = { Title = "Shut off the kitchen", Main = true, Steps = { 2, 1, 1 }, Buildings = { "21" } }, -- Đêm 2 (Tiến)
+	TatQuat = { Title = "Turn off the fans", Main = true, Steps = { 3, 3 }, Buildings = { "16", "18", "28" } }, -- Đêm 2 (Tiến)
+	LauBia = { Title = "Clean the targets", Main = false, Steps = { 3 }, Buildings = { "36" } }, -- Đêm 2 (Sang)
 }
 
 -- Mẫu được phép bốc theo đêm (Đêm 3 chưa thiết kế bước).
@@ -191,7 +225,7 @@ local Templates: { [string]: Template } = {
 local NightTemplates: { [number]: { string } } = {
 	[1] = { "ThuChiaXe", "KhoaVoi", "DonLop", "TatDenPha", "DongKhoi", "CatHoSo", "TatLoa" },
 
-	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong", "KhoaVoi" },
+	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong", "KhoaVoi", "DonLop", "TatBep", "TatQuat", "LauBia" },
 
 	[3] = {},
 }
@@ -213,6 +247,7 @@ local Buildings: { [string]: string } = {
 	["30"] = "Uniform Store",
 	["31"] = "Staff Quarters",
 	["33"] = "Lakeside Canteen",
+	["36"] = "Shooting Range",
 	["37"] = "Restrooms",
 	["41"] = "Guard House",
 	["42"] = "Sentry Post",
