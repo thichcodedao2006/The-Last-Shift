@@ -21,6 +21,12 @@
 --                               /sodo dien           bật / tắt giả lập mất điện
 --                               /sodo viec 27        giả lập việc đang cầm ở toà 27 · /sodo viec  bỏ
 --                               /sodo that           bỏ hết giả lập, đọc dữ liệu thật
+--                               /sodo nga [n]        giả lập n đồng đội nằm quanh mình (0 = bỏ)
+-- Đồng đội nằm bò (Player.State = "Downed"): dấu chữ thập xanh có nhịp tim, vòng đếm ngược hết dần theo
+--   Player.DownedUntil, tên bên dưới. Vị trí đọc Player.DownedPos do server (KnockdownService) ghi mỗi giây,
+--   nên đồng đội ở xa (chưa tải về máy) vẫn hiện. Người sắp hết giờ nhất đập nhanh hơn. Không hiện chính mình.
+--   Sơ đồ đang gập mà có người vừa nằm: nút M có chấm cam + vòng lan mỗi giây + viền nhấp nháy tới khi mở
+--   sơ đồ, và dòng nhắc "<tên> is down · <toà> · [M] Map" (2 người: "A and B are down", 3+: "3 teammates").
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -30,6 +36,8 @@ local TweenService = game:GetService("TweenService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Util = require(script.Parent.HUD.Util)
 local MapData = require(script.MapData)
+local Config = require(ReplicatedStorage.Shared.Config)
+local BuildingNames = require(script.Parent.HUD.BuildingNames) -- tên toà hiển thị cho dòng nhắc đồng đội nằm
 
 local Minimap = {}
 
@@ -98,6 +106,30 @@ local LOOK = {
 		Wave = 22,
 		WaveSeconds = 1.2,
 	},
+	-- Đồng đội nằm bò
+	Downed = {
+		Color = Color3.fromRGB(255, 255, 255),
+		Outline = Color3.fromRGB(8, 20, 28),
+		Cross = 25, -- cạnh chữ thập
+		Bar = 8, -- bề dày nét chữ thập
+		Ring = 20, -- bán kính vòng đếm ngược
+		RingThickness = 4,
+		BeatSeconds = 1.1, -- nhịp tim
+		UrgentBeatSeconds = 0.6, -- người sắp hết giờ nhất (khi có từ 2 người nằm)
+		BeatScale = 0.18,
+		NameSize = 20,
+		NameGap = 4, -- khoảng cách tên dưới vòng
+		StackRange = 15, -- stud: hai người gần nhau hơn thế thì tên xếp chồng xuống
+		StackGap = 18,
+	},
+	-- Báo trên nút M khi sơ đồ đang gập mà có đồng đội vừa nằm
+	Alert = {
+		Color = Color3.fromRGB(255, 170, 40),
+		HintSeconds = 4,
+		RingSeconds = 1, -- chấm cam: mỗi giây một vòng lan
+		RingGrow = 3.2,
+		HintSize = 13,
+	},
 	Demo = true,
 }
 
@@ -148,6 +180,25 @@ local stations: { StationVisual } = {}
 local arrow: GuiObject
 local ring: Frame
 local ringStroke: UIStroke
+
+-- Đồng đội nằm bò
+type DownedInfo = { key: string, name: string, pos: Vector3, untilTime: number }
+type DownedVisual = {
+	root: Frame,
+	beat: UIScale,
+	rightGradient: UIGradient,
+	leftGradient: UIGradient,
+	name: TextLabel,
+}
+local downedVisuals: { [string]: DownedVisual } = {}
+local demoDowned: { DownedInfo }? = nil
+local buttonStroke: UIStroke
+local alertBadge: Frame
+local alertRing: Frame
+local alertRingStroke: UIStroke
+local alertHint: TextLabel
+local alertOn = false
+local hintUntil = 0
 
 -- ---------- tiện ích ----------
 
@@ -354,7 +405,8 @@ local function buildButton(parent: ScreenGui)
 	button.Size = UDim2.fromOffset(bs.X + 12, bs.Y) -- thò ra ngoài mép phải để không thấy bo góc bên đó
 	button.Parent = buttonAnchor
 	round(button, UDim.new(0, 12))
-	stroke(button, Color3.new(1, 1, 1), 1).Transparency = 0.88
+	buttonStroke = stroke(button, Color3.new(1, 1, 1), 1)
+	buttonStroke.Transparency = 0.88
 	local iconPos = Vector2.new(12, (bs.Y - look.Icon.Y) / 2)
 	if LOOK.ButtonIcon ~= "" then
 		local icon = image("Icon", button, LOOK.ButtonIcon, look.Icon)
@@ -380,6 +432,36 @@ local function buildButton(parent: ScreenGui)
 	key.Parent = button
 	round(key, UDim.new(0, 4))
 	stroke(key, look.TextColor, 1).Transparency = 0.5
+
+	-- Báo đồng đội nằm: chấm cam, vòng lan từ chấm, dòng nhắc bên trái nút
+	local al = LOOK.Alert
+	alertBadge = frame("Badge", button, Vector2.new(7, 6), Vector2.new(9, 9))
+	alertBadge.BackgroundTransparency = 0
+	alertBadge.BackgroundColor3 = al.Color
+	alertBadge.Visible = false
+	round(alertBadge, UDim.new(0.5, 0))
+	alertRing, alertRingStroke = circle("BadgeRing", button, al.Color, 2)
+	alertRing.Position = UDim2.fromOffset(7 + 4.5, 6 + 4.5)
+	alertRing.Visible = false
+	alertHint = Instance.new("TextLabel")
+	alertHint.Name = "Hint"
+	alertHint.AnchorPoint = Vector2.new(1, 0.5)
+	alertHint.AutomaticSize = Enum.AutomaticSize.X
+	alertHint.Position = UDim2.new(0, -8, 0.5, 0)
+	alertHint.Size = UDim2.fromOffset(0, 26)
+	alertHint.BackgroundColor3 = look.Color
+	alertHint.BackgroundTransparency = 1
+	alertHint.TextTransparency = 1
+	alertHint.FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold)
+	alertHint.TextSize = al.HintSize
+	alertHint.TextColor3 = look.TextColor
+	alertHint.RichText = true
+	alertHint.Parent = buttonAnchor
+	round(alertHint, UDim.new(0, 6))
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 9)
+	pad.PaddingRight = UDim.new(0, 9)
+	pad.Parent = alertHint
 end
 
 local function build()
@@ -415,7 +497,7 @@ local function build()
 	buildBase()
 	dim = frame("Blackout", sheet, Vector2.zero, size)
 	dim.BackgroundColor3 = Color3.new(0, 0, 0)
-	for _, name in { "Safe", "Intruder", "Station", "Task", "Player" } do
+	for _, name in { "Safe", "Intruder", "Station", "Task", "Downed", "Player" } do
 		layers[name] = frame(name, sheet, Vector2.zero, size)
 	end
 	buildSafe()
@@ -660,6 +742,247 @@ end
 
 -- ---------- vẽ mỗi khung hình ----------
 
+-- ---------- Đồng đội nằm bò ----------
+
+local function escapeRich(s: string): string
+	return (string.gsub(string.gsub(string.gsub(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"))
+end
+
+-- Đồng đội đang nằm (không gồm mình), sắp hết giờ trước
+local function downedList(): { DownedInfo }
+	local list: { DownedInfo } = {}
+	local demoList = demoDowned
+	if demoList then
+		-- giả lập: hết giờ thì "tự đứng dậy" như server làm với người thật
+		local serverNow = workspace:GetServerTimeNow()
+		for i = #demoList, 1, -1 do
+			if demoList[i].untilTime <= serverNow then
+				table.remove(demoList, i)
+			end
+		end
+		if #demoList == 0 then
+			demoDowned = nil
+		end
+		table.move(demoList, 1, #demoList, 1, list)
+	end
+	local source: { Player } = if demoDowned then {} else Players:GetPlayers()
+	for _, p in source do
+		if p ~= player and p:GetAttribute("State") == "Downed" then
+			local pos = p:GetAttribute("DownedPos")
+			local untilTime = p:GetAttribute("DownedUntil")
+			if typeof(pos) == "Vector3" then
+				table.insert(list, {
+					key = tostring(p.UserId),
+					name = p.DisplayName,
+					pos = pos,
+					untilTime = if type(untilTime) == "number" then untilTime else 0,
+				})
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.untilTime < b.untilTime
+	end)
+	return list
+end
+
+-- Toà chứa điểm này (hộp nhỏ nhất), tên tiếng Anh; ngoài trời thì nil
+local function buildingAt(pos: Vector3): string?
+	local best: string? = nil
+	local bestArea = math.huge
+	for id, r in MapData.Buildings do
+		if pos.X >= r.x and pos.X <= r.x + r.w and pos.Z >= r.z and pos.Z <= r.z + r.h and r.w * r.h < bestArea then
+			best, bestArea = id, r.w * r.h
+		end
+	end
+	return if best then BuildingNames.Get(best) else nil
+end
+
+-- Một nửa vòng đếm ngược: khung cắt nửa trái/phải, trong là vòng tròn có viền; UIGradient trên viền
+-- (trong suốt một nửa mặt phẳng) xoay theo góc còn lại. Xoay gradient chứ không xoay vật nên khung cắt vẫn cắt đúng
+local function halfRing(parent: Frame, right: boolean, d: number, radius: number, color: Color3, thickness: number): UIGradient
+	local c = d / 2
+	local clip = frame(if right then "Right" else "Left", parent, Vector2.new(if right then c else 0, 0), Vector2.new(c, d))
+	clip.ClipsDescendants = true
+	local ringFrame = frame("Ring", clip, Vector2.new(if right then -radius else c - radius, c - radius), Vector2.new(radius * 2, radius * 2))
+	round(ringFrame, UDim.new(0.5, 0))
+	local st = stroke(ringFrame, color, thickness)
+	local g = Instance.new("UIGradient")
+	g.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.5, 0),
+		NumberSequenceKeypoint.new(0.501, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	g.Parent = st
+	return g
+end
+
+local function newDowned(info: DownedInfo): DownedVisual
+	local look = LOOK.Downed
+	local margin = look.RingThickness + 2
+	local d = (look.Ring + margin) * 2
+	local root = frame("Downed" .. info.key, layers.Downed, nil, Vector2.new(d, d))
+	root.AnchorPoint = Vector2.new(0.5, 0.5)
+	local beat = Instance.new("UIScale")
+	beat.Parent = root
+
+	-- vòng nền mờ + vòng đếm ngược (2 nửa)
+	local track, trackStroke = circle("Track", root, look.Color, look.RingThickness)
+	track.Position = UDim2.fromOffset(d / 2, d / 2)
+	track.Size = UDim2.fromOffset(look.Ring * 2, look.Ring * 2)
+	trackStroke.Transparency = 0.75
+	local rightGradient = halfRing(root, true, d, look.Ring, look.Color, look.RingThickness)
+	local leftGradient = halfRing(root, false, d, look.Ring, look.Color, look.RingThickness)
+
+	-- chữ thập: 2 thanh viền tối rồi 2 thanh màu đè lên (không dùng UIStroke để khỏi vạch giữa giao điểm)
+	local function bar(name: string, w: number, h: number, color: Color3)
+		local b = frame(name, root, nil, Vector2.new(w, h))
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.Position = UDim2.fromOffset(d / 2, d / 2)
+		b.BackgroundTransparency = 0
+		b.BackgroundColor3 = color
+		round(b, UDim.new(0, 2))
+	end
+	local o = 4
+	bar("OutlineV", look.Bar + o, look.Cross + o, look.Outline)
+	bar("OutlineH", look.Cross + o, look.Bar + o, look.Outline)
+	bar("CrossV", look.Bar, look.Cross, look.Color)
+	bar("CrossH", look.Cross, look.Bar, look.Color)
+
+	local name = Instance.new("TextLabel")
+	name.Name = "Name"
+	name.BackgroundTransparency = 1
+	name.AnchorPoint = Vector2.new(0.5, 0)
+	name.Size = UDim2.fromOffset(200, look.NameSize + 4)
+	name.Font = Enum.Font.GothamBold
+	name.TextSize = look.NameSize
+	name.TextColor3 = Color3.new(1, 1, 1)
+	name.TextStrokeColor3 = look.Outline
+	name.TextStrokeTransparency = 0.2
+	name.Text = info.name
+	name.Parent = layers.Downed
+
+	return { root = root, beat = beat, rightGradient = rightGradient, leftGradient = leftGradient, name = name }
+end
+
+-- Nhịp tim kép (thình-thịch) trong một chu kỳ 0–1
+local function heartbeat(phase: number): number
+	local function bump(at: number): number
+		local x = (phase - at) / 0.06
+		return math.exp(-x * x)
+	end
+	return math.max(bump(0.08), bump(0.3) * 0.7)
+end
+
+local function syncDowned(now: number)
+	local look = LOOK.Downed
+	local list = downedList()
+	local seen: { [string]: boolean } = {}
+	local placed: { Vector2 } = {}
+	local serverNow = workspace:GetServerTimeNow()
+	local total = Config.Knockdown.DownedSeconds
+	for i, info in list do
+		seen[info.key] = true
+		local v = downedVisuals[info.key]
+		if v == nil then
+			v = newDowned(info)
+			downedVisuals[info.key] = v
+		end
+		local m = toMap(info.pos.X, info.pos.Z)
+		local e = LOOK.EdgeMargin
+		m = Vector2.new(math.clamp(m.X, e, F.width - e), math.clamp(m.Y, e, F.height - e))
+		v.root.Position = UDim2.fromOffset(m.X, m.Y)
+		-- vòng đếm ngược: phần còn lại p chạy theo chiều kim đồng hồ từ đỉnh
+		local p = math.clamp((info.untilTime - serverNow) / total, 0, 1)
+		local angle = p * 360
+		v.rightGradient.Rotation = math.min(angle, 180)
+		v.leftGradient.Rotation = 180 + math.max(0, angle - 180)
+		-- nhịp tim; người sắp hết giờ nhất (đầu danh sách) đập nhanh hơn khi có từ 2 người
+		local period = if i == 1 and #list > 1 then look.UrgentBeatSeconds else look.BeatSeconds
+		v.beat.Scale = 1 + look.BeatScale * heartbeat((now % period) / period)
+		-- tên dưới vòng; gần người đã vẽ thì xếp chồng xuống
+		local stack = 0
+		for _, other in placed do
+			if (other - m).Magnitude < look.StackRange then
+				stack += 1
+			end
+		end
+		table.insert(placed, m)
+		v.name.Text = info.name
+		v.name.Position = UDim2.fromOffset(m.X, m.Y + look.Ring + look.RingThickness + look.NameGap + stack * look.StackGap)
+	end
+	for key, v in downedVisuals do
+		if not seen[key] then
+			v.root:Destroy()
+			v.name:Destroy()
+			downedVisuals[key] = nil
+		end
+	end
+end
+
+-- ---------- báo trên nút M ----------
+
+local function hintText(list: { DownedInfo }): string
+	local key = `<font color="#{LOOK.Alert.Color:ToHex()}">[M]</font> Map`
+	if #list == 1 then
+		local where = buildingAt(list[1].pos)
+		return `<b>{escapeRich(list[1].name)}</b> is down{if where then " · " .. escapeRich(where) else ""}  ·  {key}`
+	elseif #list == 2 then
+		return `<b>{escapeRich(list[1].name)}</b> and <b>{escapeRich(list[2].name)}</b> are down  ·  {key}`
+	end
+	return `<b>{#list} teammates</b> are down  ·  {key}`
+end
+
+-- Có đồng đội vừa nằm: sơ đồ đang gập thì bật chấm cam + dòng nhắc
+local function raiseAlert()
+	if isOpen then
+		return
+	end
+	task.defer(function()
+		local list = downedList()
+		if #list == 0 then
+			return
+		end
+		alertOn = true
+		alertHint.Text = hintText(list)
+		hintUntil = os.clock() + LOOK.Alert.HintSeconds
+		-- nút nảy ra một nhịp
+		button.Position = UDim2.fromOffset(-10, 0)
+		TweenService:Create(button, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Position = UDim2.fromOffset(0, 0),
+		}):Play()
+	end)
+end
+
+local function updateAlert(dt: number)
+	local al = LOOK.Alert
+	if alertOn and #downedList() == 0 then
+		alertOn = false -- mọi người đã đứng dậy / chết
+		hintUntil = 0
+	end
+	local show = alertOn and button.Visible
+	alertBadge.Visible = show
+	alertRing.Visible = show
+	if show then
+		local phase = (os.clock() % al.RingSeconds) / al.RingSeconds
+		local dd = 9 * (1 + (al.RingGrow - 1) * phase)
+		alertRing.Size = UDim2.fromOffset(dd, dd)
+		alertRingStroke.Transparency = phase
+		local wave = 0.5 + 0.5 * math.sin(os.clock() * 4.5)
+		buttonStroke.Color = al.Color
+		buttonStroke.Thickness = 2
+		buttonStroke.Transparency = 0.1 + 0.6 * wave
+	elseif buttonStroke.Thickness ~= 1 then
+		buttonStroke.Color = Color3.new(1, 1, 1)
+		buttonStroke.Thickness = 1
+		buttonStroke.Transparency = 0.88
+	end
+	local showHint = os.clock() < hintUntil and button.Visible
+	alertHint.TextTransparency = Util.approach(alertHint.TextTransparency, if showHint then 0 else 1, 10, dt)
+	alertHint.BackgroundTransparency = 0.2 + 0.8 * alertHint.TextTransparency
+end
+
 local function powerOut(): boolean
 	if demo.power ~= nil then
 		return demo.power
@@ -670,6 +993,7 @@ end
 local function render(now: number)
 	syncIntruders()
 	syncTask()
+	syncDowned(now)
 
 	-- Mất điện: nền tối đi, trạm điện hiện ra
 	local blackout = powerOut()
@@ -757,6 +1081,10 @@ local function setOpen(open: boolean)
 	end
 	button.Visible = not open
 	holder.Visible = open
+	if open then
+		alertOn = false -- đã mở sơ đồ: thôi báo
+		hintUntil = 0
+	end
 	backdrop.Visible = open
 	if open then
 		render(os.clock())
@@ -804,10 +1132,33 @@ local function demoCommand()
 			demo.power = not powerOut()
 		elseif action == "viec" then
 			demo.task = value
+		elseif action == "nga" then
+			-- giả lập n đồng đội nằm quanh mình (cách 40 stud, giờ chạy thật); 0 = bỏ
+			local n = tonumber(value) or 1
+			if n <= 0 then
+				demoDowned = nil
+			else
+				local character = player.Character
+				local root = character and character:FindFirstChild("HumanoidRootPart")
+				local base = if root and root:IsA("BasePart") then root.Position else Vector3.zero
+				local list: { DownedInfo } = {}
+				for i = 1, n do
+					local a = i / n * math.pi * 2
+					table.insert(list, {
+						key = "demo" .. i,
+						name = "Teammate" .. i,
+						pos = base + Vector3.new(math.cos(a) * 40, 0, math.sin(a) * 40),
+						untilTime = workspace:GetServerTimeNow() + Config.Knockdown.DownedSeconds * (1 - (i - 1) * 0.25),
+					})
+				end
+				demoDowned = list
+				raiseAlert()
+			end
 		elseif action == "that" then
 			demo = {}
+			demoDowned = nil
 		else
-			print("[Minimap] /sodo mo · /sodo do 12,16 · /sodo dien · /sodo viec 27 · /sodo that")
+			print("[Minimap] /sodo mo · /sodo do 12,16 · /sodo dien · /sodo viec 27 · /sodo nga [n] · /sodo that")
 		end
 	end)
 	command.Parent = TextChatService
@@ -864,10 +1215,27 @@ function Minimap.Start()
 		nightState = ReplicatedStorage:WaitForChild("NightState")
 	end)
 
-	RunService.RenderStepped:Connect(function()
+	-- Đồng đội vừa nằm bò: báo trên nút M (sơ đồ đang gập)
+	local function watchPlayer(p: Player)
+		if p == player then
+			return
+		end
+		p:GetAttributeChangedSignal("State"):Connect(function()
+			if p:GetAttribute("State") == "Downed" then
+				raiseAlert()
+			end
+		end)
+	end
+	for _, p in Players:GetPlayers() do
+		watchPlayer(p)
+	end
+	Players.PlayerAdded:Connect(watchPlayer)
+
+	RunService.RenderStepped:Connect(function(dt: number)
 		if isOpen then
 			render(os.clock())
 		end
+		updateAlert(dt)
 	end)
 
 	if LOOK.Demo then
