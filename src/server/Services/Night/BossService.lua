@@ -120,6 +120,8 @@ local phase = 0 -- nấc Shade trong lượt: 0, 1, 2 (theo tiến độ); cổn
 local escapeConn: RBXScriptConnection? = nil -- lái Shade xuyên vật lúc cổng mở
 local stunUntil = 0 -- Shade đang khựng (đèn pin) tới mốc này (os.clock)
 local escapePauseUntil = 0 -- Shade vừa bắt người lúc cổng mở: đứng lại tới mốc này
+local escapeRoamUntil = 0 -- cổng mở, vừa bắt xong: lang thang (không đuổi) tới mốc này
+local escapeRoamGoal: Vector3? = nil -- điểm đang lang thang tới lúc cổng mở
 local beamTime: { [Player]: number } = {} -- giây đã rọi đèn pin liên tục vào Shade
 local beamReadyAt: { [Player]: number } = {}
 local baitReadyAt: { [Player]: number } = {}
@@ -920,6 +922,8 @@ local function escapeCatch(p: Player)
 		return
 	end
 	escapePauseUntil = os.clock() + Config.Monster.CatchScareSeconds + 1
+	escapeRoamUntil = escapePauseUntil + B.ShadeEscapeRetreatSeconds -- bắt xong thì bỏ đi lang thang, không đứng canh
+	escapeRoamGoal = nil
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.Anchored = true
 	Net.FireClient("Fx", p, "Caught", model, Config.Monster.CatchScareSeconds)
@@ -935,6 +939,35 @@ local function escapeCatch(p: Player)
 			end
 		end
 	end)
+end
+
+-- Cổng mở: chọn điểm lang thang xa người chơi (nhất là người đang gục) để Shade không đứng canh
+local function pickEscapeRoam(here: Vector3): Vector3?
+	if #darkPoints == 0 then
+		return nil
+	end
+	local bodies = {}
+	for _, p in roster do
+		local r = rootOf(p)
+		if r then
+			table.insert(bodies, flat(r.Position))
+		end
+	end
+	local best, bestScore = nil, -math.huge
+	for _ = 1, 24 do
+		local point = darkPoints[math.random(#darkPoints)]
+		if (flat(point) - flat(here)).Magnitude > 12 then
+			local away = math.huge
+			for _, b in bodies do
+				away = math.min(away, (flat(point) - b).Magnitude)
+			end
+			local score = math.min(away, B.ShadeEscapeRoamAway) + math.random() * 4
+			if score > bestScore then
+				best, bestScore = point, score
+			end
+		end
+	end
+	return best
 end
 
 -- Cổng mở: Shade không sợ sáng, đi xuyên vật, lao thẳng tới người gần nhất
@@ -974,9 +1007,28 @@ local function startEscapeDrive()
 				end
 			end
 		end
-		if target == nil then
+		if target == nil or clock < escapeRoamUntil then
+			-- Không còn ai bắt được (cả nhóm gục / miễn nhiễm) hoặc vừa bắt xong: lang thang, tránh xa người gục
+			local goal = escapeRoamGoal
+			if goal == nil or (flat(goal) - flat(here)).Magnitude < 2 then
+				goal = pickEscapeRoam(here)
+				escapeRoamGoal = goal
+			end
+			if goal == nil then
+				return
+			end
+			local offset = flat(goal) - flat(here)
+			local dist = offset.Magnitude
+			if dist < 0.05 then
+				escapeRoamGoal = nil
+				return
+			end
+			local roamDir = offset.Unit
+			local roamPos = here + roamDir * math.min(speed * B.ShadeWanderRatio * dt, dist)
+			root.CFrame = CFrame.lookAt(roamPos, roamPos + roamDir)
 			return
 		end
+		escapeRoamGoal = nil
 		local targetRoot = rootOf(target) :: BasePart
 		if best <= B.ShadeCatchRange then
 			escapeCatch(target)
@@ -1206,6 +1258,8 @@ runAttempt = function(n: number)
 	phase = 0
 	stunUntil = 0
 	escapePauseUntil = 0
+	escapeRoamUntil = 0
+	escapeRoamGoal = nil
 	cutFlickAt = 0
 	table.clear(beamTime)
 	table.clear(beamReadyAt)
