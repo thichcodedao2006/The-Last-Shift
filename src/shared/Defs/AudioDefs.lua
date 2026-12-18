@@ -41,6 +41,10 @@ local Sounds: { [string]: Sound } = {
 
 	-- Giao diện
 	UI_Click = { Asset = "", Volume = 0.6, Group = "UI" },
+	-- Nhận việc (Presentation/TaskBoardUI, HUD/TaskCard). TẠM dùng âm có sẵn của Roblox, thay bằng file thật sau
+	UI_TaskScribble = { Asset = "rbxasset://sounds/clickfast.wav", Volume = 0.5, Group = "UI", PitchMin = 0.8, PitchMax = 0.9 }, -- vòng mực khoanh dòng trên bảng
+	UI_CardIn = { Asset = "rbxasset://sounds/swoosh.wav", Volume = 0.45, Group = "UI" }, -- thẻ NEW TASK trồi lên
+	UI_CardToBook = { Asset = "rbxasset://sounds/electronicpingshort.wav", Volume = 0.35, Group = "UI", PitchMin = 0.7, PitchMax = 0.7 }, -- thẻ chạm nút sổ
 
 	-- Kho âm thanh (mã theo trang Kho Âm Thanh). Chưa gọi ở đâu thì chưa kêu.
 	-- Ưu tiên 1: âm nền (2D, lặp)

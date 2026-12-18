@@ -28,6 +28,7 @@ local TextChatService = game:GetService("TextChatService")
 local Defs = require(ReplicatedStorage.Shared.Defs)
 local BuildingNames = require(script.Parent.HUD.BuildingNames) -- tên toà hiển thị (tiếng Anh)
 local Util = require(script.Parent.HUD.Util)
+local TaskCard = require(script.Parent.HUD.TaskCard) -- thẻ NEW TASK giữa màn hình rồi bay vào nút sổ
 
 local corner = Util.corner
 local plainFrame = Util.plainFrame
@@ -37,16 +38,15 @@ local Notebook = {}
 
 -- Thông số hình ảnh (px trên khung thiết kế 1920×1080; toạ độ trong sổ = px Figma 2x ÷ 2)
 local LOOK = {
-	BookImage = "rbxassetid://87955024120117", -- nb_book 920×1280 (xuất 0.8x): bìa sau + trang giấy cháy + lò xo
-	IconImage = "rbxassetid://120886997693739", -- nb_icon trắng, nút J
+	BookImage = "rbxassetid://76812271273786", -- nb_book_en 920×1280 (2x): giấy cũ sáng, dòng kẻ rõ, chữ in SHIFT LOG (18/12)
+	IconImage = "rbxassetid://79129998953151", -- nb_icon trắng, nút J
 	CheckImage = "rbxassetid://87061559041791", -- nb_check
-	TagSideImage = "rbxassetid://94331522457504", -- nb_tag_side "PHỤ"
-	StampImage = "rbxassetid://94767299326893", -- nb_stamp "ĐÃ XONG"
+	StampImage = "rbxassetid://129454188848291", -- nb_stamp_en 380×130: dấu đỏ "DONE"
 	StrikeImage = "rbxassetid://82153100396412", -- nb_strike, kéo dãn ngang
 	ArrowImage = "rbxassetid://95197904142819", -- nb_arrow
 	UnderlineImage = "rbxassetid://135948204498140", -- nb_underline, kéo dãn ngang
 	BoxImage = "rbxassetid://103462344356238", -- nb_box
-	PinImage = "rbxassetid://107684919814650", -- nb_pin
+	PinImage = "rbxassetid://107684919814650", -- nb_pin (đen).
 	-- Sổ giữa màn hình
 	Size = Vector2.new(460, 640),
 	Rotation = 0, -- không xoay: chữ xoay bị răng cưa, khó đọc
@@ -63,7 +63,16 @@ local LOOK = {
 	StepStartLine = 1, -- bước 1 ngồi trên dòng kẻ đầu tiên
 	LineGap = 34,
 	Title = { Y = 72, H = 50, Size = 42 },
-	Building = { Y = 124, H = 30, Size = 24, Pin = Vector2.new(16, 20) },
+	-- Nơi làm việc: chữ máy đánh chữ, IN HOA, mực đỏ nâu, khác hẳn chữ viết tay của các bước
+	Building = {
+		Y = 130,
+		H = 30,
+		Size = 17,
+		Pin = Vector2.new(16, 20),
+		Font = Font.new("rbxasset://fonts/families/SpecialElite.json"),
+		Color = Color3.fromRGB(142, 42, 34),
+		Upper = true,
+	},
 	StepSize = 26,
 	RoomSize = 19,
 	RoomIndent = 10, -- dòng "ở …" lùi vào so với chữ bước
@@ -74,8 +83,7 @@ local LOOK = {
 	Check = 32,
 	Arrow = Vector2.new(30, 20),
 	ArrowX = 28, -- nằm hẳn trong lề trái, trước vạch đỏ (x 62)
-	Tag = { X = 358, Y = 88, W = 56, H = 22 }, -- nhãn PHỤ cố định ở mép phải hàng tên việc; tên việc chừa chỗ, dài thì co chữ
-	Stamp = { X = 300, Y = 520, W = 190, H = 65, Rotation = -12 },
+	Stamp = { X = 240, Y = 520, W = 190, H = 65, Rotation = -12 }, -- X 240: dấu nằm gọn trong trang (rộng 460)
 	FooterY = 572,
 	TeamY = 48, -- (cũ) "Team 2/5" từng nằm cùng hàng chữ SỔ GIAO CA; nay hàng đó là nút [R] Close, Team xuống FooterY
 	Close = { W = 128, H = 32, TextSize = 18, Y = 30 }, -- nút [R] Close trong trang, góc trên phải (Nam 16/12)
@@ -95,7 +103,11 @@ local LOOK = {
 	BadgeColor = Color3.fromRGB(255, 170, 40),
 	TextColor = Color3.fromRGB(241, 241, 238),
 	PeekSeconds = 2.2,
-	MinorTag = "SIDE",
+	-- Nhận việc mới: thẻ NEW TASK (HUD/TaskCard) bay vào nút sổ, rồi dòng nhắc này hiện HintSeconds giây
+	NewTaskHint = '<font color="#FFAA28">[R]</font> Shift Log  ·  <font color="#FFAA28">[M]</font> Map',
+	HintSeconds = 4,
+	PulseColor = Color3.fromRGB(255, 170, 40), -- viền nút sổ nhấp nháy tới khi mở sổ
+	BadgeRing = { Seconds = 1, Grow = 3.2 }, -- chấm cam: mỗi Seconds giây một vòng lan ra tới Grow lần cỡ chấm rồi tắt
 	FallbackFirstOpen = true, -- server chưa ghi ActiveTask (chưa có TaskClaim) thì tạm hiện việc chưa xong đầu tiên
 	Demo = true,
 }
@@ -123,6 +135,9 @@ local button: TextButton
 local buttonHolder: Frame
 local badge: Frame
 local peek: TextLabel
+local buttonStroke: UIStroke
+local badgeRing: Frame -- vòng lan ra từ chấm cam, mỗi giây một lần
+local badgeRingStroke: UIStroke
 local footerTeam: TextLabel
 local guideLayer: Frame? = nil -- /so dong: vạch đỏ đánh dấu chỗ code đặt chữ, để căn với dòng kẻ trên ảnh
 local input: any = nil
@@ -405,26 +420,25 @@ local function renderPage()
 		return
 	end
 
-	-- Tên việc, nhãn PHỤ, toà
+	-- Tên việc, toà
 	local title = newLabel(content, {
 		Name = "Title",
 		Text = t.title,
 		TextSize = look.Title.Size,
 		TextTruncate = Enum.TextTruncate.None,
 		Position = UDim2.fromOffset(x, look.Title.Y),
-		Size = UDim2.fromOffset(if t.main then width else look.Tag.X - x - 10, look.Title.H),
+		Size = UDim2.fromOffset(width, look.Title.H),
 	})
 	fit(title, look.Title.Size)
-	if not t.main then
-		local tag = newImage(content, look.TagSideImage, Vector2.new(look.Tag.X, look.Tag.Y), Vector2.new(look.Tag.W, look.Tag.H))
-	end
 	local b = look.Building
-	newImage(content, look.PinImage, Vector2.new(x, b.Y + 4), b.Pin)
+	local pin = newImage(content, look.PinImage, Vector2.new(x, b.Y + 4), b.Pin)
+	pin.ImageColor3 = b.Color -- tô cùng màu chữ toà (cần ảnh ghim TRẮNG: nb_pin_white)
 	local buildingLabel = newLabel(content, {
 		Name = "Building",
-		Text = buildingName(t.building),
+		Text = if b.Upper then string.upper(buildingName(t.building)) else buildingName(t.building),
+		FontFace = b.Font,
+		TextColor3 = b.Color,
 		TextSize = b.Size,
-		TextTransparency = 0.1,
 		Position = UDim2.fromOffset(x + b.Pin.X + 6, b.Y),
 		Size = UDim2.fromOffset(width - b.Pin.X - 6, b.H),
 	})
@@ -539,6 +553,23 @@ local function notify(message: string)
 	tween(buttonHolder, 0.4, { Position = UDim2.fromOffset(0, 0) }, 0, Enum.EasingStyle.Back)
 end
 
+-- Vừa nhận việc: thẻ NEW TASK giữa màn hình bay vào nút sổ, nút nảy, chấm cam + viền nhấp nháy tới khi mở sổ
+local function showNewTask(t: TaskInfo)
+	if isOpen then
+		return
+	end
+	local first = t.steps[1]
+	TaskCard.Show({
+		title = t.title,
+		place = buildingName(t.building),
+		first = if first then first.text else "",
+		pinImage = LOOK.PinImage,
+	}, button, function()
+		notify(LOOK.NewTaskHint)
+		peekUntil = os.clock() + LOOK.HintSeconds
+	end)
+end
+
 -- So với lần trước để biết vừa đổi gì (nhận việc, xong vật, xong bước, xong việc)
 local function checkChanges()
 	local t = activeTask()
@@ -570,7 +601,7 @@ local function checkChanges()
 	end
 	if before == nil or before.id ~= snap.id then
 		if before ~= nil or demoMode or player:GetAttribute("ActiveTask") ~= nil then
-			notify("Taken: " .. t.title)
+			showNewTask(t)
 		end
 		return
 	end
@@ -725,6 +756,7 @@ local function build()
 	stroke.Color = Color3.new(1, 1, 1)
 	stroke.Transparency = 0.88
 	stroke.Parent = button
+	buttonStroke = stroke
 	local icon = newImage(button, look.IconImage, Vector2.new(12, (bs.Y - look.Button.Icon.Y) / 2), look.Button.Icon)
 	icon.ImageColor3 = look.TextColor
 	local key = Instance.new("TextLabel")
@@ -748,6 +780,16 @@ local function build()
 	badge.BackgroundColor3 = look.BadgeColor
 	badge.Visible = false
 	corner(badge, 5)
+	badgeRing = plainFrame("BadgeRing", Vector2.new(9, 9), Vector2.zero, button)
+	badgeRing.AnchorPoint = Vector2.new(0.5, 0.5)
+	badgeRing.Position = UDim2.fromOffset(badge.Position.X.Offset + 4.5, badge.Position.Y.Offset + 4.5)
+	badgeRing.BackgroundTransparency = 1
+	badgeRing.Visible = false
+	corner(badgeRing, 99)
+	badgeRingStroke = Instance.new("UIStroke")
+	badgeRingStroke.Color = look.BadgeColor
+	badgeRingStroke.Thickness = 2
+	badgeRingStroke.Parent = badgeRing
 	peek = Instance.new("TextLabel")
 	peek.Name = "Peek"
 	peek.AnchorPoint = Vector2.new(1, 0.5)
@@ -760,6 +802,7 @@ local function build()
 	peek.FontFace = look.PrintFont
 	peek.TextSize = 13
 	peek.TextColor3 = look.TextColor
+	peek.RichText = true
 	peek.Parent = buttonHolder
 	corner(peek, 6)
 	local pad = Instance.new("UIPadding")
@@ -786,6 +829,7 @@ end
 function Notebook.Init(controllers: { [string]: any })
 	input = controllers.Input
 	cursor = controllers.Cursor
+	TaskCard.SetAudio(controllers.Audio)
 	build()
 end
 
@@ -840,6 +884,26 @@ function Notebook.Start()
 		local showPeek = os.clock() < peekUntil
 		peek.TextTransparency = Util.approach(peek.TextTransparency, if showPeek then 0 else 1, 10, dt)
 		peek.BackgroundTransparency = 0.2 + 0.8 * peek.TextTransparency
+		-- Chấm cam: mỗi giây một vòng lan ra rồi mờ dần
+		badgeRing.Visible = badge.Visible and button.Visible
+		if badgeRing.Visible then
+			local ringLook = LOOK.BadgeRing
+			local phase = (os.clock() % ringLook.Seconds) / ringLook.Seconds
+			local d = 9 * (1 + (ringLook.Grow - 1) * phase)
+			badgeRing.Size = UDim2.fromOffset(d, d)
+			badgeRingStroke.Transparency = phase
+		end
+		-- Còn cập nhật chưa xem (chấm cam): viền nút nhấp nháy cam
+		if badge.Visible then
+			local wave = 0.5 + 0.5 * math.sin(os.clock() * 4.5)
+			buttonStroke.Color = LOOK.PulseColor
+			buttonStroke.Thickness = 2
+			buttonStroke.Transparency = 0.1 + 0.6 * wave
+		elseif buttonStroke.Thickness ~= 1 then
+			buttonStroke.Color = Color3.new(1, 1, 1)
+			buttonStroke.Thickness = 1
+			buttonStroke.Transparency = 0.88
+		end
 	end)
 
 	if LOOK.Demo then
