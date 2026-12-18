@@ -157,10 +157,15 @@ Config.Items = {
 	DropDistance = 3,             -- thả (G) cách trước mặt bấy nhiêu stud
 	DropRayDepth = 12,            -- tia dò sàn khi thả, tính từ ngang hông
 	SpawnRayDepth = 4,            -- điểm ItemSpawn: dò mặt bàn/sàn trong bấy nhiêu stud bên dưới
-	-- Giá ở cửa hàng lobby (chưa dùng ở place đêm)
+	-- Giá ở cửa hàng lobby (ShopService). Đồ mua bỏ vào túi mang theo, phát vào ô đồ lúc bắt đầu đêm (LoadoutService)
 	Price = {
-		ChaiThuyTinh = 20, PinDuPhong = 30, NuocTangLuc = 40, BangCoChan = 50,
-		ChiaVanNang = 50, BangGac = 60, PhaoSang = 70, PhaoChuot = 120,
+		ChaiThuyTinh = 60, PinDuPhong = 90, NuocTangLuc = 120, BangCoChan = 150,
+		ChiaVanNang = 150, BangGac = 180, PhaoSang = 210, PhaoChuot = 360, -- ×3 so với bản cũ, khớp lương 40/task
+	} :: { [string]: number },
+	-- Tỉ lệ rơi theo món (đồ rơi đầu đêm): càng đắt càng hiếm. Món không ghi thì 1
+	DropWeight = {
+		ChaiThuyTinh = 6, PinDuPhong = 6, NuocTangLuc = 4, BangCoChan = 2,
+		ChiaVanNang = 2, BangGac = 1.5, PhaoSang = 1, PhaoChuot = 0.5,
 	} :: { [string]: number },
 	-- Hàng test trước SpawnLocation (ItemSpawn có TamTest = true): chỉ chạy trong Studio, nhặt xong tự sinh lại.
 	-- Tắt trước khi playtest thật để đồ chỉ rơi theo luật đêm.
@@ -171,9 +176,12 @@ Config.Items = {
 	-- điểm có Dem ("1,2,3") thì chỉ dùng ở các đêm đó. Đêm chưa ghi ở đây thì không rơi đồ.
 	DropByNight = {
 		[1] = { "PinDuPhong", "NuocTangLuc", "ChaiThuyTinh" }, -- Đêm 1 (bản demo): chỉ 3 món dễ dùng
+		-- Đêm 2: thêm đồ khó; Pháo chuột chỉ bán ở lobby. Điểm rơi riêng Đêm 2: ItemSpawn_D2_* (Dem = "2") trên demo02
+		[2] = { "PinDuPhong", "NuocTangLuc", "ChaiThuyTinh", "BangGac", "BangCoChan", "ChiaVanNang", "PhaoSang" },
 	} :: { [number]: { string } },
 	DropCountByNight = {
 		[1] = { 5, 6 }, -- ✻ mỗi ván 5–6 món
+		[2] = { 6, 7 }, -- ✻ Đêm 2
 	} :: { [number]: { number } },
 	TaskBuildingWeight = 2,       -- ✻ điểm nằm trong toà có task của ván được bốc nhiều gấp bấy nhiêu lần
 	-- Tác dụng từng món (GDD 2.6). Số có ✻ là đề xuất, chỉnh sau playtest
@@ -211,6 +219,15 @@ Config.Items = {
 		MaxSize = 1.6,                -- ✻ cạnh dài nhất của model cầm tay (stud); to hơn thì thu nhỏ lại
 		Offset = CFrame.new(0, 0, 0), -- ✻ dịch / xoay món so với điểm cầm RightGripAttachment
 	},   -- bị tóm thì nổ: thoát ra, quái choáng 5 giây, −10 sanity
+}
+
+-- Cửa hàng lobby và lương cuối đêm (Tiến 18/12). Bản cơ bản: tính theo số task cả đội làm xong.
+-- Ví dụ thắng Đêm 1 với 6 task: 6 × 40 + 100 = 340 lương, đủ mua 2–3 món.
+Config.Shop = {
+	CounterRange = 14,      -- stud: phải đứng gần quầy QuayMuaDo mới mua/trả được
+	PayPerTask = 40,        -- ✻ mỗi task cả đội làm xong, mọi người trong đêm được bấy nhiêu
+	WinBonus = 100,         -- ✻ thắng đêm cộng thêm; thua chỉ nhận phần task
+	GiveWaitSeconds = 10,   -- đầu đêm chờ dữ liệu người chơi tối đa bấy nhiêu giây rồi mới phát đồ
 }
 
 Config.World = {

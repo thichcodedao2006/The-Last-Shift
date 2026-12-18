@@ -250,6 +250,17 @@ local function allowedOnNight(spawnPart: BasePart, night: number): boolean
 	return false
 end
 
+-- Điểm nằm ở khu bị chặn trong đêm (Config.Task.RulesByNight[night].Zones) thì không rơi đồ (Tiến 18/12)
+local function zoneOpenOnNight(spawnPart: BasePart, night: number): boolean
+	local rules = Config.Task.RulesByNight[night]
+	local zones = rules and rules.Zones
+	local zone = tonumber(spawnPart:GetAttribute("Zone"))
+	if zones == nil or zone == nil then
+		return true
+	end
+	return table.find(zones, zone) ~= nil
+end
+
 -- Bốc một phần tử theo trọng số
 local function weightedPick<T>(rng: Random, entries: { { value: T, weight: number } }): T?
 	local total = 0
@@ -269,14 +280,20 @@ local function weightedPick<T>(rng: Random, entries: { { value: T, weight: numbe
 	return entries[#entries].value
 end
 
--- Món cho một điểm: ItemPool của điểm (chỉ món được rơi đêm này) làm trọng số; không khớp món nào thì bốc đều
+-- Món cho một điểm: ItemPool của điểm (chỉ món được rơi đêm này) làm trọng số; không khớp món nào thì lấy mọi món của đêm.
+-- Trọng số nhân thêm Config.Items.DropWeight của món: món đắt ra ít hơn
 local function itemFor(rng: Random, spawnPart: BasePart, allowed: { string }): string
 	local pool = parsePool(spawnPart:GetAttribute("ItemPool"))
 	local entries = {}
 	for _, id in allowed do
 		local weight = pool[id]
 		if weight and weight > 0 then
-			table.insert(entries, { value = id, weight = weight })
+			table.insert(entries, { value = id, weight = weight * (Config.Items.DropWeight[id] or 1) })
+		end
+	end
+	if #entries == 0 then
+		for _, id in allowed do
+			table.insert(entries, { value = id, weight = Config.Items.DropWeight[id] or 1 })
 		end
 	end
 	return weightedPick(rng, entries) or allowed[rng:NextInteger(1, #allowed)]
@@ -309,7 +326,11 @@ function ItemService.SpawnNight(night: number)
 		if not spawnPart:IsA("BasePart") or spawnPart:GetAttribute("TamTest") == true then
 			continue
 		end
-		if not allowedOnNight(spawnPart, night) or services.WorldService.IsSafe(spawnPart.Position) then
+		if
+			not allowedOnNight(spawnPart, night)
+			or not zoneOpenOnNight(spawnPart, night)
+			or services.WorldService.IsSafe(spawnPart.Position)
+		then
 			continue
 		end
 		local building = spawnPart:GetAttribute("Building")
