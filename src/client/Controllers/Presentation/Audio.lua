@@ -14,6 +14,8 @@
 --   Audio.PlayAt(id, position) → Handle?   âm 3D một lần tại một điểm
 --   Audio.Attach(id, parent) → Handle?     âm 3D gắn trên BasePart/Attachment, đi theo vật
 --   Audio.SetGroupVolume(group, v), Audio.GetGroupVolume(group)
+--   Audio.WarmStinger(id)                  tải sẵn âm 2D lúc vào game (gọi trước Start cũng được)
+--   Audio.PlayStinger(id)                  phát âm 2D đã tải sẵn ngay lập tức (chưa tải xong thì như Play2D)
 --   Handle:Stop(fade?), Handle:SetVolume(scale), Handle:IsPlaying()
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -434,6 +436,8 @@ end
 -- Stinger dựng sẵn (Thành 02/12): AudioPlayer tạo mới phải tải file (~0,5 giây) nên kêu trễ sau lúc quái phát
 -- hiện. Mỗi stinger giữ một AudioPlayer đã nối loa và đã tải xong; bị dí thì tua về 0 và phát ngay.
 local warmStingers: { [string]: AudioPlayer } = {}
+local started = false
+local pendingWarm: { string } = {} -- WarmStinger gọi trước Start: chờ có loa rồi mới dựng
 
 local function warmStinger(id: string)
 	if warmStingers[id] then
@@ -465,6 +469,18 @@ playStinger = function(id: string)
 		return
 	end
 	Audio.Play2D(id) -- chưa tải xong: phát như cũ (trễ một chút)
+end
+
+function Audio.WarmStinger(id: string)
+	if started then
+		warmStinger(id)
+	else
+		table.insert(pendingWarm, id)
+	end
+end
+
+function Audio.PlayStinger(id: string)
+	playStinger(id)
 end
 
 -- Mã âm mà Monsters dùng phải có trong Sounds (gõ sai tên thì báo ngay lúc vào game)
@@ -507,6 +523,11 @@ function Audio.Start()
 		deviceOutput = output
 	end
 	preloadStingers()
+	started = true
+	for _, id in pendingWarm do
+		warmStinger(id)
+	end
+	table.clear(pendingWarm)
 end
 
 return Audio
