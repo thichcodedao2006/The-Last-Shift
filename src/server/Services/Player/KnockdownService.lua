@@ -34,7 +34,10 @@ type Down = {
 	untilTime: number, -- giờ server tự đứng dậy (= Attribute DownedUntil)
 	total: number,     -- tổng sanity phải mất nếu nằm hết giờ
 	lost: number,      -- đã trừ bao nhiêu
+	posAt: number,     -- lần cuối ghi DownedPos (giờ server)
 }
+
+local POS_EVERY = 1 -- giây: ghi lại vị trí người đang nằm (bò được) cho minimap đồng đội
 
 local services: { [string]: any } = {}
 local downs: { [Player]: Down } = {}
@@ -60,10 +63,22 @@ local function ownerOf(target: Instance): Player?
 end
 
 -- Bỏ người khỏi danh sách nằm: xóa DownedUntil, gỡ tag (InteractionService hủy người đang cứu, frame sau "gone")
+-- Vị trí người đang nằm cho minimap của đồng đội (Presentation/Minimap): Attribute DownedPos (Vector3) trên Player.
+-- Server ghi vì đồng đội ở xa có thể chưa tải character về máy (StreamingEnabled)
+local function writePos(p: Player, down: Down, t: number)
+	local character = down.character or p.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		p:SetAttribute("DownedPos", root.Position)
+	end
+	down.posAt = t
+end
+
 local function clear(p: Player)
 	local down = downs[p]
 	downs[p] = nil
 	p:SetAttribute("DownedUntil", nil)
+	p:SetAttribute("DownedPos", nil)
 	if down and down.character then
 		CollectionService:RemoveTag(down.character, REVIVE_TAG)
 	end
@@ -83,10 +98,12 @@ local function startDown(p: Player)
 		untilTime = t + Config.Knockdown.DownedSeconds,
 		total = lossForNight(night),
 		lost = 0,
+		posAt = t,
 	}
 	downs[p] = down
 	immuneUntil[p] = nil
 	p:SetAttribute("DownedUntil", down.untilTime)
+	writePos(p, down, t)
 	if character then
 		CollectionService:AddTag(character, REVIVE_TAG)
 	end
@@ -142,6 +159,8 @@ local function update()
 		end
 		if t >= down.untilTime then
 			KnockdownService.Revive(p, nil, "auto")
+		elseif t - down.posAt >= POS_EVERY then
+			writePos(p, down, t)
 		end
 	end
 end

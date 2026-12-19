@@ -725,7 +725,7 @@ Config.Minimap = {
 -- Trận boss Shade (Nam · Services/Night/BossService). Số gốc theo bản thiết kế của Sang ("Trận boss Shade kho 27"),
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
 Config.Boss = {
-	FightSeconds = 180,             -- ✻ đồng hồ trận 3:00
+	FightSeconds = 300,             -- ✻ đồng hồ trận 5:00 (3:00 → 5:00, Nam 19/12)
 	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
 	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
 	TickSeconds = 0.1,
@@ -768,6 +768,8 @@ Config.Boss = {
 	ShadePhaseAt = { 1 / 3, 2 / 3 }, -- cả nhóm mang đủ chừng này phần số bộ thì Shade lên nấc 1, 2 (chỉ lên)
 	ShadePhaseSpeed = { 1, 1.12, 1.25 }, -- ✻ hệ số tốc độ Shade ở nấc 0 / 1 / 2 (Config.Shade<n>_<nấc>)
 	ShadeEscapeSpeedMult = 0.85,    -- ✻ cổng mở: Shade xuyên vật, không sợ sáng, tốc độ = đuổi nấc 0 × hệ số này
+	ShadeEscapeRetreatSeconds = 8,  -- ✻ cổng mở: bắt xong thì lang thang bấy nhiêu giây rồi mới đuổi tiếp
+	ShadeEscapeRoamAway = 35,       -- stud: lúc lang thang ưu tiên điểm cách người chơi ít nhất chừng này
 	ShadeCatchRange = 3.5,          -- stud: lúc cổng mở (Shade tự lái) tới gần bấy nhiêu là bắt
 	ShadeEatSeconds = 4,            -- ✻ Shade đứng ở mép vùng sáng một đèn bấy nhiêu giây thì đèn bị ăn…
 	ShadeEatEdge = 4,               -- ✻ …"mép" = từ LightRadius - 1 tới LightRadius + bấy nhiêu stud

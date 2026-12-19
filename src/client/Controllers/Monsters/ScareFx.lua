@@ -989,7 +989,13 @@ local function hasAsset(id: string): boolean
 end
 
 -- Tiếng đập khi ma hiện: Hu_Stinger, chưa có file thì dùng tạm âm bị dí
-local function stinger()
+-- preferred: id âm riêng của cảnh (vd Hu_ThoHienMa), chưa có file thì lùi về Hu_Stinger
+local function stinger(preferred: string?)
+	local audio = controllers.Audio
+	if preferred and hasAsset(preferred) and audio and audio.PlayStinger then
+		audio.PlayStinger(preferred) -- đã tải sẵn lúc vào game (ScareFx.Start): kêu ngay lúc ma hiện
+		return
+	end
 	play2D(if hasAsset("Hu_Stinger") then "Hu_Stinger" else STINGER)
 end
 
@@ -1083,7 +1089,7 @@ local function flashGhost(feet: Vector3)
 	RunService.Heartbeat:Wait() -- cho khớp đặt part đúng chỗ rồi mới tính dáng
 	local stopPose = standPose(model)
 	local voice = feet + Vector3.new(0, 4, 0)
-	stinger()
+	stinger("Hu_ThoHienMa")
 	playAt("Hu_MaGao", voice)
 	shake(0.45, 3)
 	task.delay(Config.Scare.BreathShowSeconds, function()
@@ -1338,6 +1344,10 @@ function ScareFx.Start()
 		ScareFx.Play(scareKind, arg, nil, extra)
 	end)
 	task.spawn(preload)
+	local audio = controllers.Audio
+	if audio and audio.WarmStinger and hasAsset("Hu_ThoHienMa") then
+		audio.WarmStinger("Hu_ThoHienMa")
+	end
 end
 
 return ScareFx

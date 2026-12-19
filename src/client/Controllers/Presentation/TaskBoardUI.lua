@@ -15,6 +15,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
+local TweenService = game:GetService("TweenService")
 
 local Defs = require(ReplicatedStorage.Shared.Defs)
 local BuildingNames = require(script.Parent.HUD.BuildingNames) -- tên toà hiển thị (tiếng Anh)
@@ -40,10 +41,16 @@ local LOOK = {
 	Scale = 1.1, -- 1080p: bảng khoảng 1100×815 px
 	MaxTasks = 16, -- bảng gỗ đủ chỗ cho bấy nhiêu việc
 	MinRows = 3, -- tờ giấy không ngắn hơn bấy nhiêu dòng
-	Sheet = { W = 390, Gap = 60, Y = 40, Top = 94, Row = 54, Bottom = 50 },
+	-- W, Gap: bề rộng hiển thị mỗi tờ và khe giữa 2 tờ (2W + Gap ≤ 1000, chừa mép gỗ).
+	-- TextScale: phóng cả nội dung tờ (chữ, dòng, ghim, vòng khoanh) bấy nhiêu lần; tờ cao lên theo.
+	--   Nhiều việc quá thì tự thu nhỏ lại cho tờ không đè dòng nhắc (Note.Y).
+	-- Top, Row, Bottom: chiều cao đầu tờ / một dòng / chân tờ trước khi phóng
+	-- Cột trạng thái bên phải của dòng đã có người nhận: tên người (co lại nếu dài) và chữ "your task" / "taken" / "done"
+	Status = { Width = 110, NameSize = 25, LabelSize = 21, LabelTransparency = 0.25 },
+	Sheet = { W = 450, Gap = 36, Y = 40, Top = 94, Row = 54, Bottom = 50, TextScale = 1.4 },
 	-- Chân tờ: nếu frame tb_sheet_bottom rộng hơn tờ giấy (vd băng keo thò ra ngoài) thì chỉnh 2 số này cho mép giấy khớp
 	BottomX = 0, -- lệch trái (px hiển thị, âm = sang trái)
-	BottomW = 390, -- bề rộng hiển thị của ảnh chân tờ
+	BottomW = 450, -- bề rộng hiển thị của ảnh chân tờ (= Sheet.W)
 	Note = { Y = 650, H = 58, W = 640, Slice = Rect.new(100, 0, 500, 80) }, -- cao hơn để chữ dòng nhắc to (30)
 	TitleFont = Font.new("rbxasset://fonts/families/SpecialElite.json"),
 	HandFont = Font.new("rbxasset://fonts/families/PatrickHand.json"),
@@ -73,6 +80,9 @@ local closeStroke: UIStroke
 local closeFade = 0 -- lần mở bảng hiện tại, để lệnh làm mờ của lần mở cũ thôi chạy
 local input: any = nil
 local cursor: any = nil
+local audio: any = nil
+-- Vừa nhận việc: lần vẽ đầu có vòng khoanh thì vòng mực và tên mình hiện dần từ trái sang (ClaimFx)
+local claimFx: { id: string, at: number, played: boolean }? = nil
 local nightState: Instance? = nil
 local scaled: { Util.ScaledItem } = {}
 local humanoid: Humanoid? = nil
@@ -84,6 +94,32 @@ local demoRows: { Row }? = nil -- /bang khi chưa có việc thật
 
 local function text(value: any): string
 	return if typeof(value) == "string" then value else ""
+end
+
+-- Hiện dần từ trái sang phải (như nét mực đang vẽ): gradient trong suốt trượt qua rồi tự dọn
+local function reveal(obj: GuiObject, seconds: number, delay: number)
+	local g = Instance.new("UIGradient")
+	g.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.5, 0),
+		NumberSequenceKeypoint.new(0.501, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	g.Offset = Vector2.new(-0.5, 0)
+	g.Parent = obj
+	local t = TweenService:Create(g, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, delay), {
+		Offset = Vector2.new(0.52, 0),
+	})
+	t.Completed:Connect(function()
+		g:Destroy()
+	end)
+	t:Play()
+end
+
+-- Việc này vừa được mình nhận (trong ClaimFxWindow giây) và chưa chạy hiệu ứng
+local function freshClaim(id: string): boolean
+	local fx = claimFx
+	return fx ~= nil and fx.id == id and not fx.played and os.clock() - fx.at < 2
 end
 
 local function buildingName(code: string): string
@@ -218,6 +254,7 @@ local function claim(r: Row, rowButton: TextButton)
 	if demoRows and rows == demoRows then
 		r.owner = player.DisplayName
 		r.ownerId = player.UserId
+		claimFx = { id = r.id, at = os.clock(), played = false }
 		dirty = true
 		return
 	end
@@ -225,16 +262,25 @@ local function claim(r: Row, rowButton: TextButton)
 end
 
 -- Vẽ một tờ giấy: đầu tờ, n mảnh dòng, chân tờ; trả về chiều cao
-local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: number, isFirst: boolean, busy: boolean)
-	sheet:ClearAllChildren()
-	local s = LOOK.Sheet
-	local h = s.Top + rowCount * s.Row + s.Bottom
-	sheet.Size = UDim2.fromOffset(s.W, h)
+local function drawSheet(outer: Frame, list: { Row }, offset: number, rowCount: number, isFirst: boolean, busy: boolean)
+	outer:ClearAllChildren()
+	local look = LOOK.Sheet
+	local h = look.Top + rowCount * look.Row + look.Bottom
+	-- Phóng nội dung: vẽ ở cỡ thiết kế (rộng W / k) trong một khung có UIScale k, tờ hiển thị rộng đúng W.
+	-- Tờ cao quá chỗ trống phía trên dòng nhắc thì giảm k cho vừa
+	local room = LOOK.Note.Y - 12 - look.Y
+	local k = math.max(0.5, math.min(look.TextScale or 1, room / h))
+	outer.Size = UDim2.fromOffset(look.W, h * k)
+	local sheet = plainFrame("Inner", Vector2.new(look.W / k, h), Vector2.zero, outer)
+	local scale = Instance.new("UIScale")
+	scale.Scale = k
+	scale.Parent = sheet
+	local s = { W = look.W / k, Top = look.Top, Row = look.Row, Bottom = look.Bottom }
 	newImage(sheet, LOOK.TopImage, Vector2.zero, Vector2.new(s.W, s.Top))
-	for k = 1, rowCount do
-		newImage(sheet, LOOK.RowImage, Vector2.new(0, s.Top + (k - 1) * s.Row), Vector2.new(s.W, s.Row))
+	for i = 1, rowCount do
+		newImage(sheet, LOOK.RowImage, Vector2.new(0, s.Top + (i - 1) * s.Row), Vector2.new(s.W, s.Row))
 	end
-	newImage(sheet, LOOK.BottomImage, Vector2.new(LOOK.BottomX, s.Top + rowCount * s.Row), Vector2.new(LOOK.BottomW, s.Bottom))
+	newImage(sheet, LOOK.BottomImage, Vector2.new(LOOK.BottomX / k, s.Top + rowCount * s.Row), Vector2.new(LOOK.BottomW / k, s.Bottom))
 
 	newLabel(sheet, {
 		Text = if isFirst then "SHIFT BOARD" else "(CONTINUED)",
@@ -291,7 +337,14 @@ local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: 
 		end
 
 		if mine and not r.done then
-			newImage(sheet, LOOK.RingImage, Vector2.new(16, y + 4), Vector2.new(s.W - 36 - 100, s.Row - 8)).ZIndex = 4
+			local ring = newImage(sheet, LOOK.RingImage, Vector2.new(16, y + 4), Vector2.new(s.W - 36 - 100, s.Row - 8))
+			ring.ZIndex = 4
+			if freshClaim(r.id) then
+				reveal(ring, 0.45, 0)
+				if audio and audio.Play2D then
+					audio.Play2D("UI_TaskScribble")
+				end
+			end
 		end
 		newLabel(sheet, {
 			Text = string.format("%d.", offset + k),
@@ -368,24 +421,35 @@ local function drawSheet(sheet: Frame, list: { Row }, offset: number, rowCount: 
 				ZIndex = 3,
 			})
 		else
+			local st = LOOK.Status
 			local nameColor = if r.done then LOOK.GreenInk elseif mine then LOOK.RedInk else LOOK.BlueInk
-			newLabel(sheet, {
+			-- Tên dài thì co chữ cho vừa cột (chữ viết tay rộng khoảng 0,45 cỡ chữ mỗi ký tự)
+			local nameSize = math.min(st.NameSize, math.floor(st.Width / (0.45 * math.max(1, utf8.len(r.owner) or #r.owner))))
+			local nameLabel = newLabel(sheet, {
 				Text = r.owner,
-				TextSize = 25,
+				TextSize = nameSize,
 				TextColor3 = nameColor,
 				TextXAlignment = Enum.TextXAlignment.Right,
 				Rotation = -4,
-				Position = UDim2.fromOffset(right - 110, y + 1),
-				Size = UDim2.fromOffset(110, 30),
+				Position = UDim2.fromOffset(right - st.Width, y + 1),
+				Size = UDim2.fromOffset(st.Width, 30),
 				ZIndex = 3,
 			})
+			if mine and freshClaim(r.id) then
+				reveal(nameLabel, 0.5, 0.25)
+				local fx = claimFx
+				if fx then
+					fx.played = true -- vẽ lại bảng sau đó thì hiện ngay, không chạy lại
+				end
+			end
 			newLabel(sheet, {
 				Text = if r.done then "done" elseif mine then "your task" else "taken",
-				TextSize = 15,
-				TextTransparency = 0.35,
+				TextSize = st.LabelSize,
+				TextColor3 = if mine and not r.done then LOOK.RedInk else LOOK.Ink,
+				TextTransparency = st.LabelTransparency,
 				TextXAlignment = Enum.TextXAlignment.Right,
-				Position = UDim2.fromOffset(right - 110, y + 31),
-				Size = UDim2.fromOffset(110, 18),
+				Position = UDim2.fromOffset(right - st.Width, y + 29),
+				Size = UDim2.fromOffset(st.Width, 22),
 				ZIndex = 3,
 			})
 		end
@@ -610,6 +674,7 @@ end
 function TaskBoardUI.Init(controllers: { [string]: any })
 	input = controllers.Input
 	cursor = controllers.Cursor
+	audio = controllers.Audio
 	build()
 end
 
@@ -632,6 +697,10 @@ function TaskBoardUI.Start()
 		end)
 	end
 	player:GetAttributeChangedSignal("ActiveTask"):Connect(function()
+		local id = text(player:GetAttribute("ActiveTask"))
+		if id ~= "" then
+			claimFx = { id = id, at = os.clock(), played = false }
+		end
 		dirty = true
 	end)
 
