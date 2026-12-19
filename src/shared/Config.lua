@@ -31,38 +31,43 @@ Config.Task = {
 	-- Tổng số task bốc theo đêm rồi theo số người 1–4 (GDD v1.0 mục 3.2), chốt lúc bắt đầu đêm.
 	-- Bốc đủ QuotaByNight trước rồi bỏ ngẫu nhiên task không cố định (RulesByNight.Fixed) cho tới con số này.
 	-- Đêm không có ở đây thì giữ đủ quota
+	-- Phân công 17/12: 1/2/3/4 người = 4/7/9/11 task, cả hai đêm
 	CountByNight = {
-		[1] = { 4, 5, 6, 7 },
-		[2] = { 4, 6, 7, 8 },
+		[1] = { 4, 7, 9, 11 },
+		[2] = { 4, 7, 9, 11 },
 	} :: { [number]: { number } },
 	-- Số task bốc mỗi đêm theo khu 1–3: { chính, phụ }. Đêm 1 bỏ Khu 3, thêm 1 chính ở Khu 2 (Nhóm task Đêm 1, 09/11); Đêm 2–3 là đề xuất (8 task)
+	-- Đủ 11 suất cho 4 người (20/12). Đêm 1: Khu 1 có 6 nhóm chính dùng được (giới hạn mỗi toà) + 2 phụ, Khu 2 có 3.
+	-- Đêm 2 không về Khu 1 (14/12): Khu 2 có 5 nhóm chính, Khu 3 có 5 chính + 1 phụ (LauBia_36)
 	QuotaByNight = {
-		[1] = { { 3, 1 }, { 2, 1 }, { 0, 0 } },
-		[2] = { { 0, 0 }, { 3, 1 }, { 3, 1 } }, -- Đêm 2 không về Khu 1 (14/12): Khu 2 có 5 nhóm, Khu 3 có 6
+		[1] = { { 6, 2 }, { 3, 0 }, { 0, 0 } },
+		[2] = { { 0, 0 }, { 5, 0 }, { 5, 1 } },
 	},
 	-- Luật bốc riêng từng đêm (Nhóm task Đêm 1, 09/11). Đêm không có ở đây thì chỉ bốc theo quota
 	RulesByNight = {
 		[1] = {
 			Fixed = { "ThuChiaXe_44", "TatLoa_12" }, -- luôn bốc, trừ vào suất của khu chứa nhóm
 			Zones = { 1, 2 },                       -- chỉ bốc và lấy bù trong các khu này
-			AllowRepeat = false,                    -- mỗi mẫu đúng 1 lần
+			AllowRepeat = true,                     -- thiếu nhóm thì cho lặp mẫu (20/12: cần đủ 11 task cho 4 người)
 			-- Chỉ bốc trong các nhóm này, kể cả khi node trên map còn ghi Dem = 1 (bảng "Được bốc ở Đêm 1").
-			-- Nhóm chưa có node trên map thì tự bỏ qua. Để dành Đêm 2–3: KhoaVoi_17, KhoaVoi_33, DonLop_32,
-			-- TatDenPha_26, DongKhoi_10, DongKhoi_01Tay, CatHoSo_12, CatHoSo_30
+			-- Nhóm chưa có node trên map thì tự bỏ qua. Để dành Đêm 2: KhoaVoi_17, KhoaVoi_33, DonLop_32,
+			-- TatDenPha_26, DongKhoi_10, DongKhoi_01Tay, CatHoSo_30
 			Groups = {
 				"ThuChiaXe_44",
 				"KhoaVoi_37", "KhoaVoi_01", "KhoaVoi_16",
 				"DonLop_02", "DonLop_10", "DonLop_11",
 				"TatDenPha_43", "TatDenPha_KTX",
 				"DongKhoi_01Dong", "DongKhoi_07",
-				"CatHoSo_07", "CatHoSo_10", "CatHoSo_01",
+				"CatHoSo_07", "CatHoSo_10", "CatHoSo_01", "CatHoSo_12",
 				"TatLoa_12",
 			},
 		},
 		[2] = {
-			Fixed = { "DoRadio_21", "KiemKe_27", "KhoaVoi_17", "SoatHoSo_30", "DonPhong_25" },
+			-- 20/12: bỏ KhoaVoi_17 khỏi Fixed để chơi một mình còn 4 task (hai cặp luồng DoRadio → KiemKe,
+			-- SoatHoSo → DonPhong vẫn luôn bốc); từ 2 người trở lên vẫn thường được bốc
+			Fixed = { "DoRadio_21", "KiemKe_27", "SoatHoSo_30", "DonPhong_25" },
 			Zones = { 2, 3 },
-			AllowRepeat = false,
+			AllowRepeat = true, -- cần lặp mẫu TatQuat (16, 18, 28) để đủ 11 task
 			-- Chỉ bốc trong danh sách này: node Đêm 1 đang ghi Dem = "1,2,3" nên thiếu dòng này sẽ lẫn task Đêm 1.
 			-- Gộp: nhóm của Nam/Trường (main) + Tiến 14/12 + Sang 15/12
 			Groups = {
@@ -259,7 +264,7 @@ Config.Hiding = {
 
 Config.Knockdown = {
 	DownedSeconds = 30,
-	SanityLossByNight = { 30, 35, 40 }, -- tổng sanity mất khi nằm bò, theo đêm 1/2/3
+	SanityLossByNight = { 30, 35 }, -- tổng sanity mất khi nằm bò, theo đêm 1/2
 	ReviveHoldSeconds = 3,
 	ImmuneSeconds = 3,            -- (5 → 3, Thành 02/12) bất tử bấy nhiêu giây sau khi đứng dậy
 }
@@ -652,6 +657,18 @@ Config.PowerOut = {
 		[1] = { Zones = { 1, 2 }, Station = "06" },
 		[2] = { Zones = { 2, 3 }, Station = "24" },
 	} :: { [number]: { Zones: { number }, Station: string } },
+}
+
+-- Điểm danh (Services/Night/EventDirector, chốt 20/12). Chỉ Đêm 2, tới mốc thì loa báo (giống cúp điện), quái bị cất
+-- (MonsterAI "Suppressed") và đồng hồ dừng. Mỗi người còn sống đứng vào một ô điểm danh (tag EventStation,
+-- Event = RollCall, Role = Slot; ô đặt gần căng tin 33). Đủ người thì xong sớm; hết giờ ai chưa đứng vào ô thì bị
+-- jumpscare và mất sanity. Người đang gục được bỏ qua. Đồng hồ tới mốc lúc đang cúp điện thì chờ sửa xong mới điểm danh.
+Config.RollCall = {
+	MinuteByNight = { [2] = 180 } :: { [number]: number }, -- phút game điểm danh (3h); đêm không có thì không điểm danh
+	Seconds = 60,             -- ✻ giây thật để chạy tới ô điểm danh
+	SanityLoss = 25,          -- ✻ sanity mất khi không đứng vào ô lúc hết giờ
+	ScareDistance = 6,        -- stud: chỗ quái hù hiện ra trước mặt người bị phạt
+	DoneNoticeSeconds = 5,    -- HUD báo kết quả bấy nhiêu giây
 }
 
 -- Luồng một đêm (NightDirector, C1)

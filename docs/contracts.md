@@ -99,6 +99,10 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | NightState | `Event`, `GateOpenUntil` | mã sự kiện, giờ server | Luật của đêm | HUD, Audio |
 | NightState | `PowerOut`, `DarkZone` | true/false (có khu mất điện), 0–3 (0 là không) | Thế giới | HUD, FX |
 | NightState | `PowerWarnAt`, `PowerFixBy`, `PowerStation`, `PowerFixedAt`, `PowerDead`, `PowerDeadAt` | giờ server, giờ server, "06"/"24", giờ server, true/false, giờ server | Luật của đêm (EventDirector) | HUD, âm, Minimap, Detection |
+| NightState | `RollCallBy`, `RollCallCount`, `RollCallTotal`, `RollCallDoneAt` | giờ server hết hạn điểm danh (nil khi không điểm danh), số người đã có ô, số người phải điểm danh, giờ server lúc xong | Luật của đêm (EventDirector) | HUD (`StartNotice`), `RollCallFx` |
+| NightState | `Summary` | chuỗi JSON tổng kết đêm (cả nhóm, cúp điện, điểm danh, từng người), ghi lúc hết đêm, nil lúc vào ca | Luật của đêm (`NightSummary`) | Màn tổng kết (`EndTransition`) |
+| Player | `RollCallSpot`, `RollCallMissedAt` | số ô đang đứng (nil nếu chưa có), giờ server lúc bị phạt vì không điểm danh | Luật của đêm (EventDirector) | HUD (`StartNotice`) |
+| Ô điểm danh (tag `EventStation`, `Event = "RollCall"`) | `Occupant` | tên người đang đứng ở ô, `""` nếu trống, nil khi không điểm danh | Luật của đêm (EventDirector) | `RollCallFx` (màu vòng) |
 | Player | `MoveMode` | `Walk`, `Slow`, `Run`, `Crawl` | Người chơi | Audio (bước chân), HUD |
 | Player | `InteractId`, `InteractStart`, `InteractEnd` | mã vật hoặc `""`, giờ server | Người chơi | Prompt giữ E |
 | Player | `InteractMinigame` | loại mini game (`"MG1"`…) hoặc `""`; khi có, `InteractEnd` là lúc sớm nhất được báo xong | Người chơi | Controller mini game |

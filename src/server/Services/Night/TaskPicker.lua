@@ -391,8 +391,8 @@ function TaskPicker.Choose(night: number, seed: number, nodes: { Instance }, cou
 		warn(`[TaskPicker] Đêm {night}: bộ gốc thiếu {missing} nhóm trên map, quãng đường gốc tính trên phần còn lại`)
 	end
 	local base = routeLength(hub, baseGroups)
-	-- Bốc ít task hơn bộ gốc (ít người): quãng đường gốc thu theo tỉ lệ số task
-	if count and #baseGroups > 0 and count < #baseGroups then
+	-- Số task khác bộ gốc (ít hay nhiều người): quãng đường gốc co giãn theo tỉ lệ số task
+	if count and #baseGroups > 0 and count ~= #baseGroups then
 		base *= count / #baseGroups
 	end
 
