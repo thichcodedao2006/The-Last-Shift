@@ -1410,7 +1410,7 @@ function BossService.Init(s: { [string]: any })
 	folder:SetAttribute("Result", "")
 	folder.Parent = ReplicatedStorage
 	state = folder
-	if s.DebugService and RunService:IsStudio() then
+	if s.DebugService then -- DebugService tự chặn: Studio hoặc Config.Dev.Admins (Team Test)
 		s.DebugService.Register("boss", function(p: Player, action: string?)
 			if action == "start" then
 				BossService.Start(Players:GetPlayers())

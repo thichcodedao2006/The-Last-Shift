@@ -12,12 +12,13 @@ Config.Clock = {
 	LockAtMinute = 300,           -- khóa ở 5h nếu thiếu task tối thiểu
 	AlarmAfterLockSeconds = 240,  -- khóa quá 4 phút thì Báo động
 	GateOpenSeconds = 90,         -- 6h mở cổng 90 giây
-	-- Mốc sự kiện bắt buộc theo đêm (phút game): điểm danh 3h đêm 2, còi tập hợp 4h30 đêm 3 (GDD 4.5)
-	MarksByNight = { [2] = { 180 }, [3] = { 270 } },
+	-- Mốc sự kiện bắt buộc theo đêm (phút game): điểm danh 3h đêm 2 (GDD 4.5). Game chỉ còn 2 đêm (14/12)
+	MarksByNight = { [2] = { 180 } },
 	NormalSpeedBeforeMarkMinutes = 30, -- đang ×4 thì về tốc độ thường 30 phút game trước mốc
 	-- (Thành 17/12) Xong task cuối thì đồng hồ nhảy thẳng tới phút này (đã qua thì giữ nguyên). Đêm 1: 5h = bắt đầu
 	-- chạy về nhà an toàn (Config.Night.RunHomeMinute)
-	JumpOnAllDoneByNight = { [1] = 300 } :: { [number]: number },
+	-- Đêm 2 (Tiến 19/12): xong hết task nhảy 5h30 = mở tập hợp đánh boss (Config.Night.BossByNight)
+	JumpOnAllDoneByNight = { [1] = 300, [2] = 330 } :: { [number]: number },
 }
 
 Config.Task = {
@@ -26,7 +27,6 @@ Config.Task = {
 	MinByNight = {
 		[1] = { 4, 5, 5, 5 },
 		[2] = { 4, 5, 5, 5 },
-		[3] = { 4, 5, 5, 5 },
 	},
 	-- Tổng số task bốc theo đêm rồi theo số người 1–4 (GDD v1.0 mục 3.2), chốt lúc bắt đầu đêm.
 	-- Bốc đủ QuotaByNight trước rồi bỏ ngẫu nhiên task không cố định (RulesByNight.Fixed) cho tới con số này.
@@ -34,13 +34,11 @@ Config.Task = {
 	CountByNight = {
 		[1] = { 4, 5, 6, 7 },
 		[2] = { 4, 6, 7, 8 },
-		[3] = { 4, 6, 7, 8 },
 	} :: { [number]: { number } },
 	-- Số task bốc mỗi đêm theo khu 1–3: { chính, phụ }. Đêm 1 bỏ Khu 3, thêm 1 chính ở Khu 2 (Nhóm task Đêm 1, 09/11); Đêm 2–3 là đề xuất (8 task)
 	QuotaByNight = {
 		[1] = { { 3, 1 }, { 2, 1 }, { 0, 0 } },
-		[2] = { { 2, 1 }, { 2, 1 }, { 2, 0 } },
-		[3] = { { 1, 1 }, { 2, 1 }, { 3, 0 } },
+		[2] = { { 0, 0 }, { 3, 1 }, { 3, 1 } }, -- Đêm 2 không về Khu 1 (14/12): Khu 2 có 5 nhóm, Khu 3 có 6
 	},
 	-- Luật bốc riêng từng đêm (Nhóm task Đêm 1, 09/11). Đêm không có ở đây thì chỉ bốc theo quota
 	RulesByNight = {
@@ -169,7 +167,7 @@ Config.Items = {
 	} :: { [string]: number },
 	-- Hàng test trước SpawnLocation (ItemSpawn có TamTest = true): chỉ chạy trong Studio, nhặt xong tự sinh lại.
 	-- Tắt trước khi playtest thật để đồ chỉ rơi theo luật đêm.
-	TestRow = true,
+	TestRow = false,
 	TestRespawnSeconds = 3,
 	-- Đồ rơi đầu đêm ở các điểm ItemSpawn (GDD 2.6): bốc theo seed, không rơi trong khu an toàn, bỏ điểm TamTest.
 	-- ItemPool trên điểm ("NuocTangLuc:3,ChaiThuyTinh:1") là trọng số, chỉ tính món có trong DropByNight của đêm;
@@ -227,6 +225,7 @@ Config.Shop = {
 	CounterRange = 14,      -- stud: phải đứng gần quầy QuayMuaDo mới mua/trả được
 	PayPerTask = 40,        -- ✻ mỗi task cả đội làm xong, mọi người trong đêm được bấy nhiêu
 	WinBonus = 100,         -- ✻ thắng đêm cộng thêm; thua chỉ nhận phần task
+	-- Thắng boss (Đêm 2) cộng thêm đủ tiền mua 2 món đắt nhất shop (tính từ Config.Items.Price, PayrollService)
 	GiveWaitSeconds = 10,   -- đầu đêm chờ dữ liệu người chơi tối đa bấy nhiêu giây rồi mới phát đồ
 }
 
@@ -470,11 +469,11 @@ Config.Guard = {
 -- Intruder (IntruderAI). Số theo GDD v1.0 mục 5.2, 6.1, 6.3; ✻ là số đề xuất, chỉnh sau playtest.
 -- Các khóa trùng tên Config.Monster (SightRange, HearRadius…) đè lên Config.Monster cho riêng Intruder.
 Config.Intruder = {
-	CountByNight = { [1] = 1, [2] = 2, [3] = 2 } :: { [number]: number }, -- Đêm 2: khu 2 và khu 3 mỗi khu 1 con (OnePerZone)
+	CountByNight = { [1] = 1, [2] = 2 } :: { [number]: number }, -- Đêm 2: khu 2 và khu 3 mỗi khu 1 con (OnePerZone)
 	OnePerZone = true, -- (Thành 15/12) mỗi khu tối đa 1 Intruder: con mới vào khu chưa có con nào, đổi tòa chỉ trong khu mình
 	-- Tòa Intruder vào được theo đêm (BuildingId). Đêm không ghi thì mọi tòa có IntruderPoint
 	BuildingsByNight = { [1] = { "12", "01", "07", "16", "02", "10", "37" } } :: { [number]: { string } }, -- (GDD ch.6 P0, Thành 15/12: thêm toà có task Đêm 1; toà chưa có tuyến / IntruderPoint thì code tự bỏ qua)
-	RoamSeconds = { [1] = 35, [2] = 60, [3] = 60 } :: { [number]: number }, -- ở mỗi tòa bấy nhiêu giây (Đêm 1: 45 → 35, GDD ch.6 P0)
+	RoamSeconds = { [1] = 35, [2] = 60 } :: { [number]: number }, -- ở mỗi tòa bấy nhiêu giây (Đêm 1: 45 → 35, GDD ch.6 P0)
 	FirstSpawnSeconds = 45,    -- ✻ xuất hiện sau bấy nhiêu giây kể từ lúc vào ca (90 → 45, GDD ch.6 P0)
 	SpawnRetrySeconds = 15,    -- không có tòa / điểm nào thoả thì chờ bấy nhiêu giây rồi thử lại
 	SpawnMinPlayerDistance = 60, -- điểm xuất hiện cách mọi người chơi ít nhất bấy nhiêu stud (và không ai nhìn thấy)…
@@ -502,7 +501,7 @@ Config.Intruder = {
 	PatrolAgentRadius = 2,     -- đi lảng vảng, đi giữa các tòa: tránh cọ tường (không ra đường thì dùng AgentRadius)
 	PauseSeconds = { 2, 4 } :: { number },  -- ✻ dừng ở mỗi IntruderPoint (ngẫu nhiên trong khoảng)
 	-- ✻ xác suất vào/ra tòa bằng cửa sổ IntruderPha (tòa có cửa sổ); Đêm 3 ưu tiên cửa sổ
-	WindowChance = { [1] = 0.25, [2] = 0.25, [3] = 0.8 } :: { [number]: number },
+	WindowChance = { [1] = 0.25, [2] = 0.25 } :: { [number]: number },
 	WindowBreakSeconds = 3,    -- phá cửa sổ
 	WindowStandOff = 3,        -- stud: chỗ đứng phá / chỗ đáp cách mặt kính
 	WindowSoundRange = 60,     -- stud: tiếng kính vỡ
@@ -662,7 +661,7 @@ Config.Night = {
 	StartDelaySeconds = 0,   -- bốc task xong chờ bấy nhiêu giây (đọc bảng task ở nhà 41) rồi đồng hồ mới chạy, quái mới ra
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua
-	MonsterByNight = { [1] = "Guard", [2] = "Guard", [3] = "Guard" } :: { [number]: string },
+	MonsterByNight = { [1] = "Guard", [2] = "Guard" } :: { [number]: string },
 	-- Theo đêm (Attribute Dem trên vật, dạng "1" hoặc "1,2"; không có Attribute thì dùng mọi đêm, chuỗi rỗng thì tắt):
 	--   SpawnLocation: đêm nào chỉ bật chỗ spawn có Dem chứa đêm đó (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33)
 	--   Part tag TaskBoard: bảng giao task chỉ mở ở đêm có trong Dem (41 cho Đêm 1, 33 cho Đêm 2)
@@ -681,6 +680,14 @@ Config.Night = {
 	LateSpawns = {
 		[1] = { { Zone = 4, AfterTasks = 2 } },
 	} :: { [number]: { { Zone: number, AfterTasks: number } } },
+	-- (Tiến 19/12) Đêm có boss (thay cho mở cổng 6h): từ BossAssemblyMinute (xong hết task thì đồng hồ nhảy tới đây,
+	--   Config.Clock.JumpOnAllDoneByNight) mọi người tập hợp ở khu an toàn BossAssemblyZone. Mọi người còn sống đều
+	--   tới thì vào đánh boss ngay; tới 6h thì đi luôn với ai còn sống (chống AFK). Thắng boss: thắng đêm "BossWin",
+	--   thưởng thêm (PayrollService); thua cả MaxAttempts lượt: thua đêm "BossLost". Thiếu task thì đồng hồ khoá 5h
+	--   như mọi đêm (báo động, quái dí tới chết).
+	BossByNight = { [2] = true } :: { [number]: boolean },
+	BossAssemblyMinute = 330,    -- 5h30
+	BossAssemblyZone = "33",     -- SafeZoneId chỗ tập hợp (bảng task Đêm 2)
 }
 
 
@@ -692,7 +699,7 @@ Config.Dev = {
 	TaskCount = nil :: number?,        -- ép số task bốc khi test (lấy N task đầu); nil thì đủ quota
 	TaskSeed = nil :: number?,         -- ép seed bốc task để chạy lại đúng một ván (seed in trong Output)
 	ItemSeed = nil :: number?,         -- ép seed đồ rơi đầu đêm (seed in trong Output, dòng [Item])
-	Admins = { 11733592815, 11733507041 } :: { number }, -- UserId được dùng lệnh debug ngoài Studio (Team Test, server thật)
+	Admins = { 11733592815, 11733507041, 11733517005, 11733655796 } :: { number }, -- UserId được dùng lệnh debug ngoài Studio (Team Test, server thật)
 }
 
 Config.Interaction = {

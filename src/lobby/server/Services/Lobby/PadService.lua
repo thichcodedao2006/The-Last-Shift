@@ -241,10 +241,11 @@ local function teleportGroup(group: { Player }, night: number): (boolean, string
 			return true
 		end
 		local ok, err = pcall(function()
+			local placeId = if night >= 2 then Places.Map_Night2 else Places.Map -- Đêm 2 là place riêng (demo02)
 			local options = Instance.new("TeleportOptions")
-			options.ReservedServerAccessCode = TeleportService:ReserveServer(Places.Map)
+			options.ReservedServerAccessCode = TeleportService:ReserveServer(placeId)
 			options:SetTeleportData({ Night = night, Players = #present })
-			TeleportService:TeleportAsync(Places.Map, present, options)
+			TeleportService:TeleportAsync(placeId, present, options)
 		end)
 		if ok then
 			return true

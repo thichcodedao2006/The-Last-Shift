@@ -8,6 +8,7 @@
 --                      PowerFixedAt / PowerDeadAt → báo vài giây "Đã có điện lại" / "Too late: no power until dawn".
 --   RunHome (Thành 17/12, Đêm 1 lúc 5h, NightDirector): "Guards are coming! Run to a safe house!"; mình đã vào
 --                      khu an toàn (Attribute InSafeZone) thì "You're safe. Waiting for others (1/2)".
+--   Assemble (Tiến 19/12, đêm có boss từ 5h30): "Gather at safe house 33 (1/2)".
 --   Còn lại thì ẩn.
 -- Đọc ReplicatedStorage.NightState: Phase, WaitPlayers, WaitExpected, WaitEndsAt, StartAt (giờ server, do NightDirector ghi).
 -- Chữ cỡ một nửa đồng hồ, cùng font Special Elite, trắng viền đen.
@@ -130,6 +131,13 @@ local function textNow(state: Instance): string?
 			return `You're safe. Waiting for others ({home}/{total})`
 		end
 		return "Guards are coming! Run to a safe house!"
+	end
+	-- Đêm có boss (NightDirector, Tiến 19/12): tập hợp ở khu an toàn rồi vào đánh boss
+	local assemble = state:GetAttribute("Assemble")
+	if assemble ~= nil and phase == "Night" then
+		local count = state:GetAttribute("AssembleCount") or 0
+		local total = state:GetAttribute("AssembleTotal") or 0
+		return `Shift almost over! Gather at safe house {assemble} ({count}/{total})\nAt 6:00 everyone goes in anyway`
 	end
 	return powerText(state)
 end

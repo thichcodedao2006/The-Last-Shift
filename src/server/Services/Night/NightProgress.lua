@@ -14,7 +14,7 @@ local Places = require(ReplicatedStorage.Shared.Places)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local RESULT_SECONDS = 8 -- đứng xem kết quả bấy nhiêu giây rồi mới về lobby
-local MAX_NIGHT = 3
+local MAX_NIGHT = 2 -- game chỉ còn 2 đêm (14/12)
 local TELEPORT_ATTEMPTS = 3
 local DATA_WAIT_SECONDS = 10
 
