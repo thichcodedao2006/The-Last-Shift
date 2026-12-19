@@ -22,6 +22,9 @@ local FADE = 0.2                    -- giây chuyển giữa 2 animation
 local IDLE_BELOW = 1                -- stud/giây: chậm hơn thì coi như đứng yên
 local MIN_RATE, MAX_RATE = 0.5, 1.6 -- giới hạn tốc độ phát của Walk/Run/Chase
 local HOLD_BEFORE_END = 0.1         -- giây: clip không lặp dừng ở đây để giữ khung cuối
+-- giây: tắt dần clip Scare khi hết cảnh bắt. Clip Scare của Shade dời hông ~2 stud, tắt nhanh thì thân bật ngược
+-- về chỗ cũ (góp ý 20/12: "model bị giật ra sau khi hù")
+local SCARE_FADE_OUT = 0.8
 
 -- Tên clip → lặp hay không, độ ưu tiên
 local CLIPS: { [string]: { looped: boolean, priority: Enum.AnimationPriority } } = {
@@ -191,7 +194,7 @@ local function update()
 		local restart = name ~= nil and name == current and CLIPS[name].looped and not rig.tracks[name].IsPlaying
 		if name ~= current or restart then
 			if current and current ~= name then
-				rig.tracks[current]:Stop(FADE)
+				rig.tracks[current]:Stop(if current == "Scare" then SCARE_FADE_OUT else FADE)
 			end
 			if name then
 				rig.tracks[name]:Play(FADE, 1, 1) -- tốc độ 1: xóa AdjustSpeed(0) của lần giữ khung trước

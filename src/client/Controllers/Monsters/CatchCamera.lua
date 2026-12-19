@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local AudioDefs = require(ReplicatedStorage.Shared.Defs.AudioDefs)
 local Net = require(ReplicatedStorage.Shared.Net)
 
 -- Chạy sau camera mặc định và Camera (thân thật, Camera + 1) để ghi đè hướng nhìn
@@ -20,6 +21,7 @@ local FACE_BELOW_TOP = 0.6 -- điểm nhìn: thấp hơn đỉnh đầu quái b�
 local CatchCamera = {}
 
 local player = Players.LocalPlayer
+local controllers: { [string]: any } = {}
 
 local playing = 0 -- tăng mỗi lần bị bắt; lần cũ hết giờ thì không gỡ nhầm lần mới
 
@@ -83,6 +85,12 @@ end
 local function play(monster: Model, seconds: number)
 	playing += 1
 	local token = playing
+	-- Âm hù theo loại quái (AudioDefs.Monsters[Kind].CatchStinger)
+	local kind = monster:GetAttribute("Kind")
+	local spec = if typeof(kind) == "string" then AudioDefs.Monsters[kind] else nil
+	if spec and spec.CatchStinger and controllers.Audio then
+		controllers.Audio.PlayStinger(spec.CatchStinger)
+	end
 	setControls(false)
 	stopMoving()
 	local camera = workspace.CurrentCamera
@@ -106,7 +114,16 @@ local function play(monster: Model, seconds: number)
 	end)
 end
 
+function CatchCamera.Init(c: { [string]: any })
+	controllers = c
+end
+
 function CatchCamera.Start()
+	for _, spec in AudioDefs.Monsters do
+		if spec.CatchStinger and controllers.Audio then
+			controllers.Audio.WarmStinger(spec.CatchStinger) -- nạp sẵn để lần hù đầu không trễ
+		end
+	end
 	Net.OnClient("Fx", function(kind: any, monster: any, seconds: any)
 		if kind ~= "Caught" or typeof(monster) ~= "Instance" or not monster:IsA("Model") then
 			return

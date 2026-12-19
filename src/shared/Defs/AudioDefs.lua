@@ -24,6 +24,7 @@ export type MonsterAudio = {
 	Loop: { [string]: string }?, -- AIState → id âm lặp gắn trên HumanoidRootPart của quái
 	Enter: { [string]: string }?, -- AIState → id âm phát một lần khi quái vừa vào trạng thái đó
 	ChaseStinger: string?, -- id âm 2D phát cho người vừa bị quái loại này dí (Attribute ChasedBy)
+	CatchStinger: string?, -- id âm 2D hù (jumpscare) phát cho người vừa bị quái loại này bắt (Fx "Caught", CatchCamera)
 	LoopAfterTasks: { [string]: number }?, -- AIState → âm lặp chỉ phát khi đêm đã xong ít nhất bấy nhiêu task
 }
 
@@ -178,6 +179,10 @@ local Monsters: { [string]: MonsterAudio } = {
 		ChaseStinger = "Stinger_Chase", -- (Thành 02/12) bị Intruder dí cũng nghe cảnh báo, chung file với Guard
 	},
 }
+-- Shade (trận boss, loại Shade_<nấc>): bị bắt thì nghe tiếng hù (góp ý 20/12: thiếu âm jumpscare)
+for level = 0, 2 do
+	Monsters[`Shade_{level}`] = { CatchStinger = "Hu_ThoHienMa" }
+end
 
 -- Âm đồ vật (Controllers/Presentation/WorldAudio): tên Model/Part trong map → id âm lặp 3D.
 -- Ghi đè cho riêng một vật: Attribute AmThanh = "<id>" trên vật đó; AmThanh = "" để vật đó im.
