@@ -44,7 +44,8 @@ local PHRASES: { { string } } = {
 	{ "Cất hồ sơ", "Shelve the records" },
 	{ "Lấy chìa phòng máy", "Take the control room key" },
 	{ "Mở phòng máy", "Open the control room" },
-	{ "Tắt tủ loa", "Shut down the speaker rack" },
+	{ "Tắt tủ loa", "Shut down the electrical cabinet" }, -- 19/12: tủ loa đổi thành tủ điện
+	{ "Tắt tủ điện", "Shut down the electrical cabinet" },
 	{ "Tắt loa", "Shut down the speakers" },
 	{ "Thu micro", "Collect the microphones" },
 	{ "Đóng và khoá cửa lớp", "Close and lock the classroom" },
@@ -71,6 +72,8 @@ local PHRASES: { { string } } = {
 	{ "Bật lại cầu dao tầng 2", "Reset the floor 2 breaker" },
 	{ "Đóng phòng TĐ9", "Close the Platoon 9 room" },
 	{ "Đóng phòng trung đội 9", "Close the Platoon 9 room" },
+	{ "Lau bia", "Wipe the target" },
+	{ "Làm sạch bia", "Wipe the target" },
 }
 
 -- Từ lẻ cho phần đuôi câu và tên phòng (Phong). Cụm dài đứng trước cụm ngắn

@@ -100,7 +100,7 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Deliver", Text = "Shelve the records", Item = "HoSo", NoSprint = true, Minigame = "MG7" },
 		},
 	},
-	-- T05 · task tầm trung: bẻ khoá cửa chính, lấy chìa, mở phòng máy, tủ loa canh nhịp 18 giây (gây ồn 40 stud), thu micro
+	-- T05 · task tầm trung: bẻ khoá cửa chính, lấy chìa, mở phòng máy, tủ điện canh nhịp 18 giây (gây ồn 40 stud), thu micro
 	-- (trước 02/12: khoá cửa chính ở bước cuối; Thành đổi thành bẻ khoá cửa chính ở bước đầu)
 	TatLoa = {
 		Name = "Shut down the speakers",
@@ -109,7 +109,7 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Hold", Text = "Pick the main door lock", Minigame = "MG8", Lockpick = true },
 			{ Type = "Pickup", Text = "Take the control room key", TakesKey = true, Hold = 0.5 },
 			{ Type = "Hold", Text = "Open the control room", NeedsKey = true, Hold = 1 },
-			{ Type = "Hold", Text = "Shut down the speaker rack", Rhythm = 18, Noise = 40 },
+			{ Type = "Hold", Text = "Shut down the electrical cabinet", Rhythm = 18, Noise = 40 },
 			{ Type = "Hold", Text = "Collect the microphones", Hold = 0.5 },
 		},
 	},

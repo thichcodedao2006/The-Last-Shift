@@ -90,7 +90,8 @@ local LOOK = {
 }
 
 local root: Frame
-local scale: UIScale
+local scale: UIScale -- scale thật = fitScale × pop (xem Lockpick)
+local fitScale: UIScale -- addScaled ghi vào đây; render không được ghi đè
 local toastHolder: Frame
 local toast: TextLabel
 local cardStroke: UIStroke
@@ -315,7 +316,7 @@ local function openGame(id: string, isDemo: boolean)
 	end
 	renderStats()
 	root.Visible = true
-	scale.Scale = 0.96
+	scale.Scale = fitScale.Scale * 0.96
 	stage.Modal = true -- góc nhìn thứ nhất khoá chuột giữa màn hình; Modal thả chuột ra để kéo
 end
 
@@ -431,7 +432,8 @@ local function build(ctx: Util.Context)
 	root.Visible = false
 	scale = Instance.new("UIScale")
 	scale.Parent = root
-	ctx.addScaled({ frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale })
+	fitScale = Instance.new("UIScale")
+	ctx.addScaled({ frame = root, scale = fitScale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale })
 
 	local panel = image("Panel", look.PanelImage, root, look.Size)
 	panel.ScaleType = Enum.ScaleType.Slice
@@ -562,7 +564,7 @@ local function render(dt: number, now: number)
 	if not open then
 		return
 	end
-	scale.Scale = Util.approach(scale.Scale, 1, 14, dt)
+	scale.Scale = Util.approach(scale.Scale, fitScale.Scale, 14, dt)
 
 	-- Di chuyển thì thoát (giữ số vòng)
 	local h = humanoid
