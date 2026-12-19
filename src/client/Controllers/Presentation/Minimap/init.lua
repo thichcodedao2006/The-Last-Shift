@@ -22,6 +22,9 @@
 --                               /sodo viec 27        giả lập việc đang cầm ở toà 27 · /sodo viec  bỏ
 --                               /sodo that           bỏ hết giả lập, đọc dữ liệu thật
 --                               /sodo nga [n]        giả lập n đồng đội nằm quanh mình (0 = bỏ)
+--                               /sodo dem 1|2        xem sơ đồ như đêm đó (vùng khoá) · /sodo dem  bỏ
+-- Vùng khoá theo đêm (Shared/Defs/NightAreas, đọc NightState.Night): ngoài vùng mở của đêm phủ sương đen,
+--   che cả toà, khu an toàn, dấu việc, Intruder ở đó. Đêm chưa khai báo vùng thì mở cả map.
 -- Đồng đội nằm bò (Player.State = "Downed"): dấu chữ thập xanh có nhịp tim, vòng đếm ngược hết dần theo
 --   Player.DownedUntil, tên bên dưới. Vị trí đọc Player.DownedPos do server (KnockdownService) ghi mỗi giây,
 --   nên đồng đội ở xa (chưa tải về máy) vẫn hiện. Người sắp hết giờ nhất đập nhanh hơn. Không hiện chính mình.
@@ -36,6 +39,7 @@ local TweenService = game:GetService("TweenService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Util = require(script.Parent.HUD.Util)
 local MapData = require(script.MapData)
+local NightAreas = require(ReplicatedStorage.Shared.Defs.NightAreas) -- vùng vào được theo đêm
 local Config = require(ReplicatedStorage.Shared.Config)
 local BuildingNames = require(script.Parent.HUD.BuildingNames) -- tên toà hiển thị cho dòng nhắc đồng đội nằm
 
@@ -130,6 +134,13 @@ local LOOK = {
 		RingGrow = 3.2,
 		HintSize = 13,
 	},
+	-- Sương phủ vùng khoá của đêm
+	Fog = {
+		Color = Color3.fromRGB(6, 9, 8),
+		Transparency = 0.04,
+		RowStep = 6, -- stud: độ mịn mép đa giác theo chiều dọc (nhỏ = mịn hơn, nhiều khung hơn)
+		EdgeColor = Color3.fromRGB(40, 48, 44), -- vạch mờ dọc mép vùng mở
+	},
 	Demo = true,
 }
 
@@ -192,6 +203,8 @@ type DownedVisual = {
 }
 local downedVisuals: { [string]: DownedVisual } = {}
 local demoDowned: { DownedInfo }? = nil
+local demoNight: number? = nil -- /sodo dem: xem như đêm này
+local fogNight: number? = -1 -- đêm đang vẽ sương (-1 = chưa vẽ)
 local buttonStroke: UIStroke
 local alertBadge: Frame
 local alertRing: Frame
@@ -497,7 +510,7 @@ local function build()
 	buildBase()
 	dim = frame("Blackout", sheet, Vector2.zero, size)
 	dim.BackgroundColor3 = Color3.new(0, 0, 0)
-	for _, name in { "Safe", "Intruder", "Station", "Task", "Downed", "Player" } do
+	for _, name in { "Safe", "Intruder", "Station", "Task", "Fog", "Downed", "Player" } do
 		layers[name] = frame(name, sheet, Vector2.zero, size)
 	end
 	buildSafe()
@@ -990,7 +1003,153 @@ local function powerOut(): boolean
 	return nightState ~= nil and nightState:GetAttribute("PowerOut") == true
 end
 
+-- ---------- vùng khoá theo đêm ----------
+
+type FogBlock = { x0: number, x1: number, y0: number, y1: number }
+
+local function currentNight(): number
+	if demoNight then
+		return demoNight
+	end
+	local value = nightState and nightState:GetAttribute("Night")
+	return if type(value) == "number" then value else 1
+end
+
+-- Đa giác vùng mở của đêm, đổi sang toạ độ sơ đồ; nil nếu đêm đó mở cả map
+local function openPolygons(night: number): { { Vector2 } }?
+	local area = NightAreas[night]
+	if area == nil then
+		return nil
+	end
+	local polys: { { Vector2 } } = {}
+	for _, r in area.Rects or {} do
+		local a = toMap(r.x, r.z)
+		local b = toMap(r.x + r.w, r.z + r.h)
+		table.insert(polys, { a, Vector2.new(b.X, a.Y), b, Vector2.new(a.X, b.Y) })
+	end
+	for _, poly in area.Polygons or {} do
+		local points: { Vector2 } = {}
+		for _, pt in poly do
+			table.insert(points, toMap(pt[1], pt[2]))
+		end
+		if #points >= 3 then
+			table.insert(polys, points)
+		end
+	end
+	return if #polys > 0 then polys else nil
+end
+
+-- Các đoạn mở [x0, x1] trên một hàng ngang y (hợp của mọi đa giác, luật chẵn lẻ từng đa giác)
+local function openSpans(polys: { { Vector2 } }, y: number): { { number } }
+	local spans: { { number } } = {}
+	for _, points in polys do
+		local xs: { number } = {}
+		local n = #points
+		for i = 1, n do
+			local a, b = points[i], points[i % n + 1]
+			if (a.Y <= y and b.Y > y) or (b.Y <= y and a.Y > y) then
+				table.insert(xs, a.X + (y - a.Y) / (b.Y - a.Y) * (b.X - a.X))
+			end
+		end
+		table.sort(xs)
+		for i = 1, #xs - 1, 2 do
+			table.insert(spans, { xs[i], xs[i + 1] })
+		end
+	end
+	-- gộp các đoạn chồng nhau
+	table.sort(spans, function(a, b)
+		return a[1] < b[1]
+	end)
+	local merged: { { number } } = {}
+	for _, sp in spans do
+		local last = merged[#merged]
+		if last and sp[1] <= last[2] then
+			last[2] = math.max(last[2], sp[2])
+		else
+			table.insert(merged, { sp[1], sp[2] })
+		end
+	end
+	return merged
+end
+
+-- Vẽ lại sương cho đêm hiện tại: quét từng hàng RowStep stud, phần ngoài đoạn mở là khung đen;
+-- hàng liền nhau có cùng phần khoá thì gộp thành một khung cao hơn cho ít khung
+local function syncFog()
+	local night = currentNight()
+	if night == fogNight then
+		return
+	end
+	fogNight = night
+	local layer = layers.Fog
+	layer:ClearAllChildren()
+	local polys = openPolygons(night)
+	if polys == nil then
+		return
+	end
+	local look = LOOK.Fog
+	local step = look.RowStep
+	local open: { [string]: FogBlock } = {} -- khoá của hàng trước, theo "x0:x1"
+	local function flush(b: FogBlock)
+		local f = frame("Fog", layer, Vector2.new(b.x0, b.y0), Vector2.new(b.x1 - b.x0, b.y1 - b.y0))
+		f.BackgroundTransparency = look.Transparency
+		f.BackgroundColor3 = look.Color
+	end
+	local y = 0
+	while y < F.height do
+		local mid = y + step / 2
+		local locked: { { number } } = {}
+		local xPos = 0
+		for _, sp in openSpans(polys, mid) do
+			local a, b = math.clamp(sp[1], 0, F.width), math.clamp(sp[2], 0, F.width)
+			if a > xPos then
+				table.insert(locked, { xPos, a })
+			end
+			xPos = math.max(xPos, b)
+		end
+		if xPos < F.width then
+			table.insert(locked, { xPos, F.width })
+		end
+		local nextOpen: { [string]: FogBlock } = {}
+		for _, sp in locked do
+			local key = string.format("%.1f:%.1f", sp[1], sp[2])
+			local b = open[key]
+			if b then
+				b.y1 = y + step
+				open[key] = nil
+			else
+				b = { x0 = sp[1], x1 = sp[2], y0 = y, y1 = y + step }
+			end
+			nextOpen[key] = b
+		end
+		for _, b in open do
+			flush(b) -- hàng này không còn khối đó: vẽ ra
+		end
+		open = nextOpen
+		y += step
+	end
+	for _, b in open do
+		flush(b)
+	end
+	-- vạch mép vùng mở cho dễ thấy ranh giới
+	for _, points in polys do
+		local n = #points
+		for i = 1, n do
+			local a, b = points[i], points[i % n + 1]
+			local len = (b - a).Magnitude
+			if len > 0 then
+				local edge = frame("Edge", layer, nil, Vector2.new(len, 2))
+				edge.AnchorPoint = Vector2.new(0.5, 0.5)
+				edge.Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2)
+				edge.Rotation = math.deg(math.atan2(b.Y - a.Y, b.X - a.X))
+				edge.BackgroundTransparency = 0.3
+				edge.BackgroundColor3 = look.EdgeColor
+			end
+		end
+	end
+end
+
 local function render(now: number)
+	syncFog()
 	syncIntruders()
 	syncTask()
 	syncDowned(now)
@@ -1154,11 +1313,14 @@ local function demoCommand()
 				demoDowned = list
 				raiseAlert()
 			end
+		elseif action == "dem" then
+			demoNight = tonumber(value)
 		elseif action == "that" then
+			demoNight = nil
 			demo = {}
 			demoDowned = nil
 		else
-			print("[Minimap] /sodo mo · /sodo do 12,16 · /sodo dien · /sodo viec 27 · /sodo nga [n] · /sodo that")
+			print("[Minimap] /sodo mo · /sodo do 12,16 · /sodo dien · /sodo viec 27 · /sodo nga [n] · /sodo dem 1|2 · /sodo that")
 		end
 	end)
 	command.Parent = TextChatService
