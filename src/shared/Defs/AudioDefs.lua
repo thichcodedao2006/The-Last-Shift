@@ -138,8 +138,9 @@ local Sounds: { [string]: Sound } = {
 	Hu_GayCanh = { Asset = "rbxassetid://124383381247831", Volume = 1, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 4, MaxDistance = 40 }, -- một tiếng cành khô gãy, dưới 0,5 giây, 3 bản
 	Hu_ChayLaKho = { Asset = "rbxassetid://108825927593203", Volume = 0.8, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 4, MaxDistance = 40 }, -- bước chạy xa dần trên lá khô, 2–3 giây, 2 bản
 	-- Trong toà (3D, chỉ máy người bị hù)
-	Hu_ThoSauGay = { Asset = "", Volume = 0.9, Looping = true, MinDistance = 1, MaxDistance = 8 }, -- thở chậm sát tai, 3–4 giây, lặp được; khác tiếng khò khè của Intruder
-	Hu_ThiThamGan = { Asset = "", Volume = 0.8, MinDistance = 1, MaxDistance = 10 }, -- thì thầm "quay lại đi" khi người chơi không quay lại, 1–2 giây
+	Hu_ThoSauGay = { Asset = "rbxassetid://106550982483270", Volume = 0.9, Looping = true, MinDistance = 1, MaxDistance = 8 }, -- thở chậm sát tai, 3–4 giây, lặp được; khác tiếng khò khè của Intruder
+	Hu_ThiThamGan = { Asset = "rbxassetid://76384325816555", Volume = 0.8, MinDistance = 1, MaxDistance = 10 }, -- thì thầm "quay lại đi" khi người chơi không quay lại, 1–2 giây
+	Hu_ThoHienMa = { Asset = "rbxassetid://81943713325254", Volume = 1, Group = "Music" }, -- 2D: tiếng hù khi ma hiện ở cảnh thở sau gáy (cả sau lưng và trước mặt); trống thì dùng Hu_Stinger, rồi Stinger_Chase
 	Hu_BuocTheo = { Asset = "rbxassetid://74248045236792", Volume = 0.55, PitchMin = 0.82, PitchMax = 0.9, MinDistance = 3, MaxDistance = 25 }, -- bước chân đi theo sau lưng; tạm dùng file Buoc_Gach hạ pitch, có file riêng thì thay
 	-- Ma hiện
 	Hu_Stinger = { Asset = "", Volume = 1, Group = "Music" }, -- 2D: tiếng đập khi ma hiện, 1–1,5 giây, cắt sạch khoảng lặng đầu file; trống thì dùng tạm Stinger_Chase
@@ -279,4 +280,4 @@ return DeepFreeze({
 	Ambience = Ambience,
 	Footsteps = Footsteps,
 
-})
+})
