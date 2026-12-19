@@ -67,6 +67,7 @@ local BUILDINGS_BY_ZONE: { [number]: { string } } = {
 	[3] = { "23", "24", "25", "27", "28", "29", "30", "31", "32" },
 }
 local MIN_PER_TASK_BUILDING: { [string]: number } = { HidingSpot = 2, Door = 2 } -- tòa có task
+local OVERLAP_STUDS = 1 -- hai TaskNode gần hơn thế coi là chồng chỗ
 local COFFEE_EXPECTED = 8
 local LORE_EXPECTED = 4
 local EVENT_ROLES: { [string]: { string } } = { PowerFix = { "Breaker", "Fuse" }, Siren = { "HoldDoor", "HoldDoor" }, RollCall = { "Slot" } }
@@ -258,6 +259,54 @@ return function(options: { select: boolean? }?)
 			end
 			if #missing > 0 then
 				err("Tòa " .. group.building, `Nhóm task {id} (mẫu {group.template}) thiếu bước {table.concat(missing, ", ")}`)
+			end
+		end
+
+		-- 2c. Bước bẻ khoá / mở cửa (Lockpick, OpensDoor): DoorService chỉ đóng, khoá cửa khi node có MoDauDem = true
+		-- và VatPath (tính từ Workspace.CaTrucCuoi) trỏ tới Model tag Door
+		local root = workspace:FindFirstChild("CaTrucCuoi")
+		for _, node in CollectionService:GetTagged("TaskNode") do
+			local def = Defs.Tasks[node:GetAttribute("MauTask") :: any]
+			local step = node:GetAttribute("Step")
+			local stepDef = if def and typeof(step) == "number" then def.Steps[step] else nil
+			if not node:IsDescendantOf(workspace) or not stepDef or not (stepDef.Lockpick or stepDef.OpensDoor) then
+				continue
+			end
+			local where = `TaskNode {short(node)} (bẻ khoá / mở cửa)`
+			if node:GetAttribute("MoDauDem") ~= true then
+				err(keyOf(node), `{where}: thiếu MoDauDem = true, cửa không đóng khoá đầu đêm`, node)
+			end
+			local path = node:GetAttribute("VatPath")
+			local target: Instance? = root
+			if typeof(path) == "string" then
+				for name in string.gmatch(path, "[^%.]+") do
+					target = if target then target:FindFirstChild(name) else nil
+				end
+			end
+			if typeof(path) ~= "string" or target == nil then
+				err(keyOf(node), `{where}: VatPath "{tostring(path)}" không trỏ tới vật nào trong CaTrucCuoi`, node)
+			elseif not CollectionService:HasTag(target, "Door") then
+				err(keyOf(node), `{where}: VatPath trỏ tới {short(target)} không mang tag Door`, node)
+			end
+		end
+
+		-- 2d. Hai TaskNode chồng chỗ: cùng đêm thì hai dấu E đè nhau; khác đêm (dùng chung vật) có thể cố ý
+		local placed: { { node: Instance, pos: Vector3 } } = {}
+		for _, node in CollectionService:GetTagged("TaskNode") do
+			if node:IsDescendantOf(workspace) and node:IsA("PVInstance") then
+				table.insert(placed, { node = node, pos = (node :: PVInstance):GetPivot().Position })
+			end
+		end
+		for i = 1, #placed do
+			for j = i + 1, #placed do
+				local a, b = placed[i], placed[j]
+				if (a.pos - b.pos).Magnitude < OVERLAP_STUDS then
+					local function label(n: Instance): string
+						return `{short(n)} (Nhom {tostring(n:GetAttribute("Nhom"))}, Dem "{tostring(n:GetAttribute("Dem"))}")`
+					end
+					warning(keyOf(a.node), `TaskNode chồng chỗ (< {OVERLAP_STUDS} stud): {label(a.node)} và {label(b.node)}. `
+						.. `Khác đêm, dùng chung vật thì bỏ qua`, a.node)
+				end
 			end
 		end
 	end
