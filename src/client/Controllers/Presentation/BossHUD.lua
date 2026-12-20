@@ -9,11 +9,15 @@
 --     (InteractionPrompt, 75% chiều cao màn hình) đang hiện, để không đè chữ của vòng giữ E trên màn hình thấp.
 --   - Giữa màn hình: hết giờ / đánh lại, kết quả.
 --   - Viền gói quân trang trong tầm OUTLINE_RANGE (khi mình còn mang được thêm).
+--   - Thanh tiến độ vùng sáng nổi trên mỗi cầu dao (tag BossSwitch, Attribute BossCharge), vạch ở ZoneLitAt.
 --   - Trong trận tắt phím R/J (sổ nhiệm vụ) và M/Tab (sơ đồ), ẩn 2 nút R, M bên phải màn hình.
 -- Chữ cùng kiểu HUD/Clock, HUD/Sanity: Special Elite, màu giấy cũ, viền mờ, bóng đổ lệch (2, 3).
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
 
 local player = Players.LocalPlayer
 
@@ -30,6 +34,8 @@ local OUTLINE = Color3.fromRGB(214, 226, 170)
 local TOP_Y = 54 -- dưới đồng hồ đêm (HUD/Clock: y 7, cao 42)
 local TOP_Y_DOWNED = 136 -- dưới lời nhắc nằm bò (HUD/Clock.DownedHint: y 98, cao 31)
 local BOTTOM_Y = -122 -- mép dưới khối dưới: ngay trên thanh túi đồ (HUD/Hotbar: cách đáy 42, cao 76)
+
+local BAR_RANGE = 60 -- stud: thanh vùng sáng trên cầu dao hiện trong tầm này
 
 local LOCKED_ACTIONS = { "TaskList", "Map" } -- InputAction trong PlayerGui.PlayerActions (Player/Input)
 
@@ -164,7 +170,61 @@ local function updateOutlines(show: boolean)
 	end
 end
 
+-- Thanh tiến độ vùng sáng trên một cầu dao
+local bars: { [BasePart]: BillboardGui } = {}
+local function addBar(switch: Instance)
+	if not switch:IsA("BasePart") or bars[switch] then
+		return
+	end
+	local board = Instance.new("BillboardGui")
+	board.Name = "BossZoneBar"
+	board.Adornee = switch
+	board.Size = UDim2.fromOffset(90, 10)
+	board.StudsOffsetWorldSpace = Vector3.new(0, 3, 0)
+	board.MaxDistance = BAR_RANGE
+	board.AlwaysOnTop = false
+	board.Enabled = false
+	local back = Instance.new("Frame")
+	back.Size = UDim2.fromScale(1, 1)
+	back.BackgroundColor3 = Color3.new(0, 0, 0)
+	back.BackgroundTransparency = 0.4
+	back.BorderSizePixel = 0
+	back.Parent = board
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = LAMP
+	fill.BorderSizePixel = 0
+	fill.Parent = back
+	local mark = Instance.new("Frame")
+	mark.Size = UDim2.new(0, 2, 1, 4)
+	mark.AnchorPoint = Vector2.new(0.5, 0.5)
+	mark.Position = UDim2.fromScale(Config.Boss.ZoneLitAt, 0.5)
+	mark.BackgroundColor3 = INK
+	mark.BorderSizePixel = 0
+	mark.Parent = back
+	local function refresh()
+		local charge = switch:GetAttribute("BossCharge")
+		local value = if typeof(charge) == "number" then charge else 0
+		fill.Size = UDim2.fromScale(math.clamp(value, 0, 1), 1)
+		fill.BackgroundColor3 = if value >= Config.Boss.ZoneLitAt then LAMP else DIM
+	end
+	refresh()
+	switch:GetAttributeChangedSignal("BossCharge"):Connect(refresh)
+	board.Parent = player:WaitForChild("PlayerGui")
+	bars[switch] = board
+	switch.Destroying:Connect(function()
+		board:Destroy()
+		bars[switch] = nil
+	end)
+end
+
 function BossHUD.Start()
+	for _, switch in CollectionService:GetTagged("BossSwitch") do
+		addBar(switch)
+	end
+	CollectionService:GetInstanceAddedSignal("BossSwitch"):Connect(addBar)
+
 	local state = ReplicatedStorage:WaitForChild("BossState")
 	local playerGui = player:WaitForChild("PlayerGui")
 
@@ -238,6 +298,9 @@ function BossHUD.Start()
 		local perPlayer = state:GetAttribute("PerPlayer") or 3
 		local carrying = player:GetAttribute("BossCarry") or 0
 		setLocked(inFight)
+		for _, board in bars do
+			board.Enabled = inFight
+		end
 		updateOutlines(inFight and phase == "Fight" and carrying < perPlayer)
 		gui.Enabled = inFight or showResult
 		if not gui.Enabled then
@@ -295,9 +358,17 @@ function BossHUD.Start()
 		end
 
 		-- Trên thanh túi đồ
-		set(count, `Uniforms {got}/{need}` .. (if maxAttempts > 1 then `  ·  Attempt {attempt}/{maxAttempts}` else ""))
+		local zonesLit = state:GetAttribute("ZonesLit") or 0
+		local zonesNeed = state:GetAttribute("ZonesNeed") or 0
+		set(
+			count,
+			`Uniforms {got}/{need}  ·  Lights {zonesLit}/{zonesNeed}`
+				.. (if maxAttempts > 1 then `  ·  Attempt {attempt}/{maxAttempts}` else "")
+		)
 		if escape then
 			set(mine, "Get to the same door as everyone else.", OLIVE)
+		elseif got >= need and zonesLit < zonesNeed then
+			set(mine, `Crank the breakers: {zonesNeed} lights on at once.`, LAMP)
 		elseif carrying >= perPlayer then
 			set(mine, `You carry {carrying}/{perPlayer}. Help the others.`, OLIVE)
 		else

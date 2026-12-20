@@ -803,9 +803,10 @@ Config.Boss = {
 	ShadeEscapeRetreatSeconds = 8,  -- ✻ cổng mở: bắt xong thì lang thang bấy nhiêu giây rồi mới đuổi tiếp
 	ShadeEscapeRoamAway = 35,       -- stud: lúc lang thang ưu tiên điểm cách người chơi ít nhất chừng này
 	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao
-	-- ~8,7 stud tới trước, nên tầm 11 thì mặt Shade dừng cách mắt người bị bắt ~2 stud (vừa khung hình)
-	ShadeScareRange = 11,           -- ✻
-	ShadeCatchRange = 11,           -- stud: lúc cổng mở (Shade tự lái) tới gần bấy nhiêu là bắt (= ShadeScareRange; cũ 3,5)
+	-- ~10 stud tới trước (Shade phóng to ×1,15 ngày 20/12, cao 7,5; trước là 8,7), nên tầm 12 thì mặt Shade dừng
+	-- cách mắt người bị bắt ~2 stud (vừa khung hình)
+	ShadeScareRange = 12,           -- ✻
+	ShadeCatchRange = 12,           -- stud: lúc cổng mở (Shade tự lái) tới gần bấy nhiêu là bắt (= ShadeScareRange; cũ 3,5)
 	ShadeEatSeconds = 4,            -- ✻ Shade đứng ở mép vùng sáng một đèn bấy nhiêu giây thì đèn bị ăn…
 	ShadeEatEdge = 4,               -- ✻ …"mép" = từ LightRadius - 1 tới LightRadius + bấy nhiêu stud
 	ShadeEatFlickerSeconds = 1.5,   -- đèn chập bấy nhiêu giây rồi tắt (gạt cầu dao lúc này thì cứu được)
