@@ -86,6 +86,7 @@ local SAFE_WARN_SECONDS = 5 -- in cảnh báo "mép khu an toàn" tối đa mỗ
 local SAFE_EDGE_MARGIN = 3 -- (Thành 15/12) đích trong khu an toàn: dời ra ngoài mép gần nhất bấy nhiêu stud
 local REJOIN_MOVE = 4 -- stud: ngoài lúc dí, nhích khỏi chỗ cũ bấy nhiêu mới tính là đi được (RejoinStuckSeconds)
 local REJOIN_RETRY = 3 -- giây: dịch chuyển về tuyến mà chưa có điểm khuất mắt người chơi thì thử lại sau bấy nhiêu
+local STARE_SPOT_REACH = 2 -- stud: tới gần stareSpot bấy nhiêu (ngang) là đứng lại nhìn
 local CHASE_PROGRESS_MOVE = 5 -- stud: lúc dí, nhích khỏi chỗ cũ bấy nhiêu là còn tiến triển (ChaseStuckGiveUp)
 local CHASE_PROGRESS_CLOSER = 2 -- stud: hoặc lại gần người bị dí thêm bấy nhiêu
 local OUTDOOR_PROBE = 60 -- stud: dò mái phía trên người chơi để biết đang ở ngoài trời
@@ -193,6 +194,9 @@ export type Behavior = {
 	mayChase: ((Model, Player) -> boolean)?,
 	onCatch: ((Model, Player, Vector3) -> ())?, -- vừa bắt được người (vd Intruder đổi tòa)
 	rejoinPoints: ((Model) -> { Vector3 }?)?, -- điểm tuyến đang đi, để dịch chuyển về khi kẹt (mặc định monster.route)
+	-- mayChase = false mà có hàm này: thay vì mất dấu, tới chỗ nó trả về (vd mép vùng sáng) đứng nhìn người đó
+	-- BlockedStareSeconds giây; người ra khỏi vùng cấm thì dí tiếp, hết giờ thì về tuyến. nil = mất dấu như cũ
+	stareSpot: ((Model, Player) -> Vector3?)?,
 }
 local behaviors: { [string]: Behavior } = {}
 local mode: Types.MonsterMode = "Normal"
@@ -875,7 +879,8 @@ end
 
 -- Bắt đầu dí, trừ khi người đó đang bị quái khác dí: khi đó tới chỗ người đó nghi ngờ (không dí cùng)
 local function tryChase(monster: Monster, p: Player)
-	if not mayChase(monster, p) then
+	local behavior = behaviors[monster.kind]
+	if not mayChase(monster, p) and not (behavior and behavior.stareSpot) then
 		return
 	end
 	if chasedByOther(monster, p) then
@@ -1173,7 +1178,7 @@ local function checkCatch(monster: Monster)
 		return
 	end
 	local targetRoot = rootOf(target)
-	if targetRoot and catchable(target)
+	if targetRoot and catchable(target) and mayChase(monster, target) -- đang đứng nhìn người trong vùng cấm thì không bắt với vào
 		and (targetRoot.Position - monster.root.Position).Magnitude <= tuning(monster, "CatchRange") then -- (20/12) theo loại quái: Shade hù từ xa
 		catch(monster, target)
 	end
@@ -1214,7 +1219,7 @@ local function chase(monster: Monster)
 		monster.lastSeenAt = now
 	end
 	local maxChase = byTasks(m.ChaseMaxSeconds)
-	if not monster.relentless and now - monster.chaseStartedAt >= maxChase then
+	if not monster.relentless and now - monster.chaseStartedAt >= maxChase and monster.safeWaitUntil == 0 then
 		giveUpChase(monster, target, `dí quá {math.floor(maxChase + 0.5)} giây`)
 		monster.pauseUntil = now + m.ChaseGiveUpPause
 		return
@@ -1230,7 +1235,36 @@ local function chase(monster: Monster)
 		return
 	end
 	if not mayChase(monster, target) then
-		loseTrack(monster, "ra khỏi vùng được dí")
+		-- Người đứng trong vùng cấm (vd Shade: trong đèn): tới stareSpot đứng nhìn BlockedStareSeconds giây rồi về tuyến
+		local behavior = behaviors[monster.kind]
+		local spot = if behavior and behavior.stareSpot then behavior.stareSpot(monster.model, target) else nil
+		local stare = tuning(monster, "BlockedStareSeconds")
+		if spot == nil or type(stare) ~= "number" then
+			loseTrack(monster, "ra khỏi vùng được dí")
+			return
+		end
+		monster.chaseProgressAt = now
+		local here = monster.root.Position
+		if monster.safeWaitUntil == 0 and Vector3.new(spot.X - here.X, 0, spot.Z - here.Z).Magnitude > STARE_SPOT_REACH then
+			local goal = monster.chaseGoal
+			if goal == nil or (spot - goal).Magnitude >= m.RepathMinMove then
+				monster.chaseGoal = spot
+				MonsterAI.MoveTo(monster.model, spot)
+			end
+			return
+		end
+		if monster.safeWaitUntil == 0 then
+			monster.safeWaitUntil = now + stare
+			monster.chaseGoal = nil
+			stop(monster)
+			print(`[MonsterAI] {monster.model.Name} đứng ngoài nhìn {target.Name} {stare} giây (không vào được)`)
+		end
+		if targetRoot then
+			faceTowards(monster, targetRoot.Position)
+		end
+		if now >= monster.safeWaitUntil then
+			giveUpChase(monster, target, `đứng nhìn {stare} giây không bắt được`)
+		end
 		return
 	end
 	-- Quái tới gần nhà an toàn (41, 42, 33): đứng yên nhìn người đó SafeZoneStareSeconds giây (Thành 15/12) rồi bỏ dí,
