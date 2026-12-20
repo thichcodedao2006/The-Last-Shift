@@ -801,6 +801,7 @@ Config.Boss = {
 	DarkPointSpacing = 6,           -- stud: lưới điểm lượn của Shade trên sàn sảnh boss
 	ShadeWanderRatio = 0.55,        -- ✻ lượn = 55% tốc độ đuổi
 	ShadeSightRange = 20,           -- ✻ thấy người trong tối trong bấy nhiêu stud thì đuổi
+	ShadeLightStareSeconds = 5,     -- ✻ người đứng trong đèn: Shade đứng ngoài mép nhìn bấy nhiêu giây rồi về lượn
 
 	-- Shade nhanh theo số bộ cả nhóm đang mang (góp ý 20/12). Nấc = số bộ đang mang × 3 / số bộ cần (solo: nấc = số bộ),
 	-- lên xuống theo số bộ; nấc 3 = cổng mở (mọi người đủ bộ). Tốc độ đuổi nấc k = RunSpeed × CarrySpeed[k] × ShadeVsRun[k]:
@@ -852,6 +853,7 @@ local function shadeFor(level: number)
 		LoseQuietSeconds = 2,     -- ✻ mất dấu (người vào vùng sáng): đứng 2 giây rồi lượn tiếp
 		CatchQuietSeconds = 5,
 		CatchRange = boss.ShadeScareRange, -- hù từ xa (MonsterAI đọc qua tuning)
+		BlockedStareSeconds = boss.ShadeLightStareSeconds,
 		AgentRadius = 1,
 		AgentHeight = 6.5,
 		PatrolAgentRadius = 1.5,

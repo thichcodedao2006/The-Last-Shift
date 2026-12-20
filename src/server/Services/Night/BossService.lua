@@ -698,6 +698,24 @@ local function setup()
 		rejoinPoints = function(_m: Model): { Vector3 }?
 			return darkPoints
 		end,
+		-- Người trong đèn: điểm tối đầu tiên trên đường từ người đó về Shade (mép vùng sáng), cách thêm 1 stud
+		stareSpot = function(m: Model, p: Player): Vector3?
+			local root = m:FindFirstChild("HumanoidRootPart")
+			local target = rootOf(p)
+			if root == nil or not root:IsA("BasePart") or target == nil or not fighting or inFight[p] ~= true
+				or not BossService.IsLit(target.Position) then
+				return nil
+			end
+			local here = root.Position
+			local from = Vector3.new(target.Position.X, here.Y, target.Position.Z)
+			local distance = (here - from).Magnitude
+			for d = 1, distance do
+				if not BossService.IsLit(from:Lerp(here, d / distance)) then
+					return from:Lerp(here, math.min(1, (d + 1) / distance))
+				end
+			end
+			return nil
+		end,
 		onCatch = function(m: Model, p: Player, _pos: Vector3)
 			placeForScare(m, p)
 		end,
