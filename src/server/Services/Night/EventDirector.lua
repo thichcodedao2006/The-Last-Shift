@@ -235,6 +235,19 @@ local function registerStations()
 			end
 			return POWER.BreakerHoldSeconds
 		end,
+		-- Thay cầu chì là mini game Sửa tủ điện (MG13); xong là sửa xong luôn, thoát thì làm lại (client giữ tiến độ)
+		Minigame = function(_p: Player, target: Instance): (string?, number?, number?)
+			local settings = Config.Task.Minigame
+			local kind = POWER.FuseMinigame
+			if target:GetAttribute("Role") ~= "Fuse" or not settings.Enabled or kind == nil then
+				return nil, nil, nil
+			end
+			local seconds = settings.MinSeconds[kind]
+			if seconds == nil then
+				return nil, nil, nil -- chưa khai báo số giây tối thiểu: giữ E như cũ
+			end
+			return kind, seconds, settings.MaxSeconds
+		end,
 		Text = function(target: Instance): string
 			return if target:GetAttribute("Role") == "Fuse" then "Replace the fuse" else "Pull the breaker"
 		end,

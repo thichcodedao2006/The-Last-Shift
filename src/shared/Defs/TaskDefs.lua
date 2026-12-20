@@ -109,7 +109,7 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Hold", Text = "Pick the main door lock", Minigame = "MG8", Lockpick = true },
 			{ Type = "Pickup", Text = "Take the control room key", TakesKey = true, Hold = 0.5 },
 			{ Type = "Hold", Text = "Open the control room", NeedsKey = true, Hold = 1 },
-			{ Type = "Hold", Text = "Shut down the electrical cabinet", Rhythm = 18, Noise = 40 },
+			{ Type = "Hold", Text = "Shut down the electrical cabinet", Minigame = "MG13", Noise = 40 }, -- node cần Kieu = "MG13"
 			{ Type = "Hold", Text = "Collect the microphones", Hold = 0.5 },
 		},
 	},
