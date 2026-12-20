@@ -98,6 +98,11 @@ local Sounds: { [string]: Sound } = {
 	Mot_GachPhan = { Asset = "rbxassetid://9117189686", Volume = 0.8 }, -- 2D, MG12 đếm đúng một thùng ("Paint Canvas 7", ProSoundEffects)
 	Mot_DatThung = { Asset = "rbxassetid://9113579530", Volume = 0.9 }, -- 2D, MG7 xếp đúng ngăn ("Box Slide Cardboard Rub 11", ProSoundEffects)
 	Mot_BamSai = { Asset = "rbxassetid://742272572", Volume = 0.5, Group = "UI" }, -- 2D, MG12 và MG7 bấm sai ("Wheel Of Fortune Wrong Answer Buzzer", SimasTube19)
+	-- Đêm 2 · Tắt quạt (KTX 16, 18, 28) và Tắt bếp (nhà ăn 21), Tiến 14/12. File của group SE370_4 (15/12)
+	Mot_CongTac = { Asset = "rbxassetid://79459469768548", Volume = 0.8, MinDistance = 2, MaxDistance = 15 }, -- bắt đầu tắt quạt: bấm công tắc ("light switch click")
+	Mot_DayNoi = { Asset = "rbxassetid://138406038254912", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu đậy nồi ("pot lid place")
+	Mot_KhoaGas = { Asset = "rbxassetid://107302927302624", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu khoá van gas ("gas valve turn")
+	Vat_HoiNoi = { Asset = "rbxassetid://102771042522149", Volume = 0.5, Looping = true, MinDistance = 3, MaxDistance = 20 }, -- nồi sôi bếp 21 (AmThanh trên HoiNoi), im khi đậy nồi ("boiling water loop")
 
 	-- Đêm 2 · task C Soát hồ sơ (kho 30), task D Dọn phòng TĐ9 (KTX 25). Nguồn: Creator Store, Pro Sound Effects (Claude 15/12, Nam nghe lại).
 	-- 3D gắn qua Attribute AmBatDau / AmKhiXong trên node (PlayerAudio); 2D phát trong mini game Papers (MG10), Fold (MG11).

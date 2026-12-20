@@ -86,26 +86,21 @@ local function stations(role: string?): { Instance }
 	return list
 end
 
-local function setStationsEnabled()
-	local current = outage
-	local active = current ~= nil and current.state == "Out"
-	for _, station in CollectionService:GetTagged(STATION_TAG) do
-		local mine = current ~= nil and station:GetAttribute("Building") == current.station
-		services.InteractionService.SetEnabled(station, active and mine)
-	end
-end
-
 local function breakerDown(): boolean
 	local current = outage
 	return current ~= nil and current.state == "Out" and os.clock() < current.breakerUntil
 end
 
+-- Ghi trạng thái trạm và bật "E" theo đúng CanUse: cầu dao chỉ khi đang bật, hộp cầu chì chỉ khi cầu dao đang
+-- kéo xuống. Không thì "E" vẫn hiện mà bấm không có gì (chơi một mình kéo cầu dao xong, cầu dao ở yên dưới)
 local function writeStations()
 	local current = outage
 	local down = breakerDown()
+	local active = current ~= nil and current.state == "Out"
 	for _, station in CollectionService:GetTagged(STATION_TAG) do
 		local mine = current ~= nil and station:GetAttribute("Building") == current.station
 		local role = station:GetAttribute("Role")
+		services.InteractionService.SetEnabled(station, active and mine and (role == "Fuse") == down)
 		if role == "Breaker" then
 			station:SetAttribute("CauDaoXuong", mine and down)
 		elseif role == "Fuse" then
@@ -149,7 +144,6 @@ local function finish(state: "Fixed" | "Dead")
 		setNight("PowerDeadAt", workspace:GetServerTimeNow())
 		print(`[EventDirector] Quá hạn sửa trạm {current.station}: khu {table.concat(current.zones, ", ")} tối tới sáng`)
 	end
-	setStationsEnabled()
 	writeStations()
 	startPendingRollCall() -- điểm danh tới mốc lúc đang cúp điện thì bắt đầu bây giờ
 end
@@ -166,7 +160,6 @@ local function cut()
 	setNight("PowerWarnAt", nil)
 	setNight("PowerStation", current.station)
 	setNight("PowerFixBy", workspace:GetServerTimeNow() + POWER.FixDeadlineSeconds)
-	setStationsEnabled()
 	writeStations()
 	print(`[EventDirector] Cúp điện khu {table.concat(current.zones, ", ")}; sửa ở trạm {current.station}`)
 	local token = current
@@ -204,7 +197,6 @@ local function schedule()
 	local night = services.NightDirector.Night()
 	local plan = POWER.ByNight[night]
 	if plan == nil then
-		setStationsEnabled()
 		writeStations()
 		return
 	end
@@ -220,7 +212,6 @@ local function schedule()
 		fuseProgress = 0,
 	}
 	services.NightClock.AddMark(mark)
-	setStationsEnabled()
 	writeStations()
 	print(`[EventDirector] Đêm {night}: cúp điện lúc {mark // 60}h{string.format("%02d", mark % 60)}, trạm {plan.Station}`)
 end
@@ -603,7 +594,6 @@ function EventDirector.Start()
 
 	nightState = ReplicatedStorage:WaitForChild("NightState", 10)
 	clearNightState()
-	setStationsEnabled()
 	writeStations()
 	if nightState then
 		nightState:GetAttributeChangedSignal("Phase"):Connect(function()
