@@ -112,7 +112,7 @@ local LOOK = {
 	},
 	-- Đồng đội nằm bò
 	Downed = {
-		Color = Color3.fromRGB(255, 255, 255),
+		Color = Color3.fromRGB(223, 0, 0),
 		Outline = Color3.fromRGB(8, 20, 28),
 		Cross = 25, -- cạnh chữ thập
 		Bar = 8, -- bề dày nét chữ thập
@@ -436,12 +436,12 @@ local function buildButton(parent: ScreenGui)
 	local key = Instance.new("TextLabel")
 	key.BackgroundColor3 = Color3.new(0, 0, 0)
 	key.BackgroundTransparency = 0.4
-	key.Position = UDim2.fromOffset(46, (bs.Y - 20) / 2)
-	key.Size = UDim2.fromOffset(20, 20)
+	key.Position = UDim2.fromOffset(42, (bs.Y - 20) / 2)
+	key.Size = UDim2.fromOffset(30, 20)
 	key.Font = Enum.Font.GothamBold
 	key.TextSize = 11
 	key.TextColor3 = look.TextColor
-	key.Text = "M"
+	key.Text = "Tab"
 	key.Parent = button
 	round(key, UDim.new(0, 4))
 	stroke(key, look.TextColor, 1).Transparency = 0.5
@@ -541,7 +541,7 @@ local function build()
 	key.FontFace = font
 	key.TextSize = c.TextSize
 	key.TextColor3 = LOOK.Button.TextColor
-	key.Text = "[M]  Close"
+	key.Text = "[Tab]  Close"
 	key.Size = UDim2.fromScale(1, 1)
 	key.ZIndex = 21
 	key.Parent = closeButton
@@ -937,7 +937,7 @@ end
 -- ---------- báo trên nút M ----------
 
 local function hintText(list: { DownedInfo }): string
-	local key = `<font color="#{LOOK.Alert.Color:ToHex()}">[M]</font> Map`
+	local key = `<font color="#{LOOK.Alert.Color:ToHex()}">[Tab]</font> Map`
 	if #list == 1 then
 		local where = buildingAt(list[1].pos)
 		return `<b>{escapeRich(list[1].name)}</b> is down{if where then " · " .. escapeRich(where) else ""}  ·  {key}`
@@ -1149,7 +1149,6 @@ local function syncFog()
 end
 
 local function render(now: number)
-	syncFog()
 	syncIntruders()
 	syncTask()
 	syncDowned(now)
