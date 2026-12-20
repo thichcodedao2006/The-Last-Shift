@@ -755,7 +755,7 @@ Config.Minimap = {
 -- Trận boss Shade (Nam · Services/Night/BossService). Số gốc theo bản thiết kế của Sang ("Trận boss Shade kho 27"),
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
 Config.Boss = {
-	FightSeconds = 240,             -- ✻ đồng hồ trận 4:00 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12)
+	FightSeconds = 270,             -- ✻ đồng hồ trận 4:30 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12; 4:00 → 4:30, 21/12)
 	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
 	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
 	TickSeconds = 0.1,
@@ -784,18 +784,18 @@ Config.Boss = {
 	HauntSafeFromSpawn = 20,        -- stud: không chọn cụm đồ gần chỗ đứng đầu trận
 
 	CutFirstWarnSeconds = 20,       -- ✻ đợt cắt đèn đầu báo lúc 0:20 trận…
-	CutIntervalSeconds = 50,        -- ✻ …rồi mỗi 50 giây một đợt (đợt phải tắt xong trước khi hết giờ)
-	CutWarnSeconds = 60,            -- ✻ báo trước
-	CutOffSeconds = 30,             -- ✻ tắt, cầu dao khoá
+	CutIntervalSeconds = 70,        -- ✻ …rồi mỗi 70 giây (50 → 70, cân bằng 21/12: 3 đợt thay 4, báo không chồng nhau) một đợt (đợt phải tắt xong trước khi hết giờ)
+	CutWarnSeconds = 50,            -- ✻ báo trước (60 → 50, 21/12)
+	CutOffSeconds = 15,             -- ✻ tắt, cầu dao khoá (30 → 15, cân bằng 21/12)
 	WarnBlinkPerSecond = 1.6,       -- đèn sắp bị cắt chớp chậm
 	CutCount = { 2, 2, 3, 4 },      -- ✻ số đèn bị cắt mỗi đợt (sảnh gấp đôi, 11 đèn có cầu dao)
 	-- Vùng sáng (góp ý 20/12, thay cầu dao bật tắt): mỗi đèn có cầu dao là một vùng, thanh tiến độ 0–1. Giữ E vặn
 	-- thì thanh lên; thả ra thì thanh tụt chậm. Thanh từ ZoneLitAt trở lên thì vùng sáng. Đợt cắt đèn: vùng tắt ngay,
 	-- thanh tụt về 0 trong ZoneCutDrainSeconds. Thắng = mọi người đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
-	SwitchHoldSeconds = { 9, 12, 15, 15 }, -- ✻ giây vặn thanh từ 0 lên đầy
+	SwitchHoldSeconds = { 6, 8, 10, 10 }, -- ✻ giây vặn thanh từ 0 lên đầy (cũ { 9, 12, 15, 15 }, cân bằng 21/12)
 	ZonesToWin = { 3, 4, 5, 6 },    -- ✻ số vùng phải sáng cùng lúc để mở cổng
 	ZoneLitAt = 0.7,                -- thanh từ mức này trở lên thì vùng có đèn
-	ZoneDrainSeconds = 150,         -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây (đầy → tắt ≈ 45 giây)
+	ZoneDrainSeconds = 240,         -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây (đầy → tắt ≈ 72 giây; cũ 150)
 	ZoneCutDrainSeconds = 5,        -- ✻ đợt cắt đèn: thanh về 0 trong bấy nhiêu giây
 	SelfReviveSeconds = { 15, 20, 30, 30 }, -- ✻ nằm bò tự đứng dậy sau bấy nhiêu giây
 	DarkPointSpacing = 6,           -- stud: lưới điểm lượn của Shade trên sàn sảnh boss
@@ -806,7 +806,7 @@ Config.Boss = {
 	-- Shade nhanh theo số bộ cả nhóm đang mang (góp ý 20/12). Nấc = số bộ đang mang × 3 / số bộ cần (solo: nấc = số bộ),
 	-- lên xuống theo số bộ; nấc 3 = cổng mở (mọi người đủ bộ). Tốc độ đuổi nấc k = RunSpeed × CarrySpeed[k] × ShadeVsRun[k]:
 	-- nấc 0 chậm hơn người chơi, nấc 1 bằng, nấc 3 nhanh hơn (Config.Shade_<nấc>)
-	ShadeVsRun = { 0.88, 1.0, 1.04, 1.08 }, -- ✻
+	ShadeVsRun = { 0.91, 1.03, 1.07, 1.11 }, -- ✻ (cũ { 0.88, 1.0, 1.04, 1.08 }, +0,03 ngày 21/12)
 	ShadeEscapeRetreatSeconds = 8,  -- ✻ cổng mở: bắt xong thì lang thang bấy nhiêu giây rồi mới đuổi tiếp
 	ShadeEscapeRoamAway = 35,       -- stud: lúc lang thang ưu tiên điểm cách người chơi ít nhất chừng này
 	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao
@@ -844,7 +844,7 @@ local function shadeFor(level: number)
 	return {
 		PatrolSpeed = math.floor(chase * boss.ShadeWanderRatio * 10 + 0.5) / 10,
 		ChaseStartSpeed = chase,  -- không tăng tốc dần
-		ChaseSpeed = chase,       -- nấc 0 / 1 / 2: 19,4 / 21 / 20,8 (người chơi chạy 22 / 21 / 20)
+		ChaseSpeed = chase,       -- nấc 0 / 1 / 2: 20 / 21,6 / 21,4 (người chơi chạy 22 / 21 / 20)
 		AlertSeconds = 0.3,
 		SightRange = boss.ShadeSightRange,
 		SightAngle = 220,
