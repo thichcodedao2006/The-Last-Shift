@@ -255,10 +255,32 @@ function MovementService.Start()
 			if humanoid and root and state then
 				local v = root.AssemblyLinearVelocity
 				local measured = Vector3.new(v.X, 0, v.Z).Magnitude
+				-- Các điều kiện chặn chạy (xem update): in ra để biết vì sao không chạy được
+				local blocks = {}
+				if not state.sprintHeld then
+					table.insert(blocks, "chưa giữ Shift (server chưa nhận Sprint true)")
+				end
+				if state.crouching then
+					table.insert(blocks, "đang đi chậm (Crouch)")
+				end
+				if state.crawling then
+					table.insert(blocks, "đang bò (Downed)")
+				end
+				if state.exhausted then
+					table.insert(blocks, "cạn stamina, chờ hồi đầy")
+				end
+				for reason in state.noSprint do
+					table.insert(blocks, "cấm chạy: " .. reason)
+				end
+				local slows = {}
+				for id, boost in state.boosts do
+					table.insert(slows, `{id}×{boost.mult}`)
+				end
 				print(
 					`[Movement] {p.Name}: đo {string.format("%.1f", measured)} stud/giây, `
-						.. `WalkSpeed {humanoid.WalkSpeed}, stamina {string.format("%.2f", state.stamina)}`
-						.. `{if state.exhausted then " (đang khóa chạy)" else ""}`
+						.. `WalkSpeed {humanoid.WalkSpeed}, stamina {string.format("%.2f", state.stamina)}, `
+						.. `State {PlayerState.Get(p)} · chặn chạy: {if #blocks > 0 then table.concat(blocks, ", ") else "không"}`
+						.. ` · hệ số tốc độ: {if #slows > 0 then table.concat(slows, ", ") else "không"}`
 				)
 			end
 			task.wait(0.5)

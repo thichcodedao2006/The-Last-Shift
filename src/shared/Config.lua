@@ -95,10 +95,11 @@ Config.Task = {
 	-- MinSeconds lấy cận dưới thời gian chơi của từng loại. Loại không có ở đây thì giữ E như thường
 	Minigame = {
 		Enabled = true,
-		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5, MG9 = 2, MG10 = 4, MG11 = 3, MG12 = 3, MGCN = 6 } :: { [string]: number },
+		MinSeconds = { MG1 = 2, MG3 = 3, MG4 = 4, MG5 = 3, MG6 = 8, MG7 = 7, MG8 = 1.5, MG9 = 2, MG10 = 4, MG11 = 3, MG12 = 3, MG13 = 3, MGCN = 6 } :: { [string]: number },
 		MaxSeconds = 45,     -- chơi quá bấy nhiêu giây mà chưa báo kết quả thì huỷ, để không ai giữ node mãi
 		-- MGCN: Canh nhịp chơi thật (MinigameUI/Rhythm), node đặt Kieu = "MGCN". Nhanh nhất NenGiay / hệ số cao nhất
 		-- (20 / 2,5 = 8 giây), lấy cận dưới 6. Node Kieu = "CanhNhip" vẫn là giữ E như cũ.
+		-- MG13: Sửa tủ điện (MinigameUI/Repair): gạt 5 cần + bấm khớp 3 vòng; nhanh nhất cỡ 3 giây.
 		MonsterRadius = 25,  -- quái vào trong bấy nhiêu stud thì mini game tự đóng; bước đã xong vẫn giữ
 	},
 		-- Màu thẻ chìa xe (MG4) theo thứ tự chìa; tủ chìa 41 tô chìa đã treo cùng màu (KeyRackService)
@@ -640,6 +641,10 @@ Config.Scare = {
 Config.Lighting = {
 	FlickerStepSeconds = 0.08,    -- nhịp đổi sáng/tắt khi đèn chập chờn
 	FlickerOnChance = 0.6,        -- xác suất đèn sáng ở mỗi nhịp chập chờn
+	-- Đèn theo task (TaskLightService, tag DenTheoTask): công tắc được bốc mà chưa tắt thì đèn sáng rõ hơn lúc dựng
+	-- map để người chơi thấy phòng đang bật đèn; tắt xong thì tối hẳn
+	TaskLampOnBrightness = 1.8,   -- nhân Brightness của Light
+	TaskLampOnRange = 1.3,        -- nhân Range của Light
 }
 
 -- Sự kiện cúp điện (Services/Night/EventDirector). Mỗi đêm cúp đúng một lần, chỉ ở các khu đêm đó đi được.
@@ -653,6 +658,7 @@ Config.PowerOut = {
 	BreakerHoldSeconds = 2,       -- giữ E bấy nhiêu giây để kéo cầu dao xuống
 	BreakerLatchSeconds = 15,     -- cầu dao tự bật lại sau bấy nhiêu giây (chơi một mình thì giữ tới khi sửa xong)
 	FuseSeconds = 40,             -- tổng thời gian giữ E thay cầu chì; thả tay vẫn giữ tiến độ
+	FuseMinigame = "MG13",        -- mini game thay cầu chì (Sửa tủ điện); Config.Task.Minigame.Enabled = false thì giữ E FuseSeconds
 	ByNight = {
 		[1] = { Zones = { 1, 2 }, Station = "06" },
 		[2] = { Zones = { 2, 3 }, Station = "24" },
