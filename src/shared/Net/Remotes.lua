@@ -28,6 +28,8 @@ local Remotes: { [string]: RemoteSpec } = {
 	-- src/shared/Net/Remotes.lua — thêm 1 dòng vào nhóm "client → server" (ví dụ ngay dưới dòng MapOpen).
 	-- Đã dán bản cũ (args = {}) thì sửa thành dòng này:
 	QuickJoin = { kind = "RemoteEvent", args = { "number", "number" }, perSecond = 1 }, -- lobby: đêm, số người (0 = nhanh nhất)
+	ShopBuy = { kind = "RemoteEvent", args = { "string" }, perSecond = 4 },    -- lobby: mua 1 món bỏ vào túi mang theo (Tiến)
+	ShopReturn = { kind = "RemoteEvent", args = { "string" }, perSecond = 4 }, -- lobby: trả 1 món trong túi mang theo, hoàn đủ tiền
 	-- hai chiều: client gửi lên, server phát lại cho cả nhóm
 	Ping = { kind = "RemoteEvent", args = { "string", "Vector3" }, perSecond = 2 },     -- loại, vị trí
 

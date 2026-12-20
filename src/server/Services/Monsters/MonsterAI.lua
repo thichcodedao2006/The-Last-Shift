@@ -1803,6 +1803,10 @@ local function stepMovement(monster: Monster, dt: number)
 	end
 
 	local target = waypoints[monster.index]
+	if target == nil then -- đường rỗng / chỉ số vượt (lỗi lặp mỗi khung, Tiến 19/12): dừng, lượt sau tìm đường lại
+		stop(monster)
+		return
+	end
 	if monster.index == last and flatDistance(target.Position, pos) <= m.ArriveDistance then
 		stop(monster) -- tới nơi
 		return

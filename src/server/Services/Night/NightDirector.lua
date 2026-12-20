@@ -8,6 +8,9 @@
 --             Đêm chạy về nhà an toàn (Config.Night.RunHomeByNight, Đêm 1): không mở cổng. 5h: NightState.RunHome = true,
 --             mọi Guard dí người gần nhất (mỗi người tối đa 1 Guard). Mọi người còn sống vào khu an toàn bất kỳ → thắng
 --             "SafeHome", cả nhóm mở đêm sau; 6h: ai trong khu an toàn sống sót và mở đêm sau, không ai thì thua "NotHome".
+--   Boss    : (Tiến 19/12, Config.Night.BossByNight, Đêm 2) thay cho Gate. Từ 5h30 (xong hết task thì đồng hồ nhảy
+--             tới) NightState.Assemble = khu tập hợp; mọi người còn sống tới đó, hoặc tới 6h, thì dọn quái, giữ đồng hồ,
+--             gọi BossService.Start. BossService.Ended: thắng "BossWin", thua cả các lượt "BossLost".
 --   Ended   : xét thắng thua, dọn quái, ghi NightState.Result/ResultReason, in tổng kết, phát Ended(result).
 -- Thắng thua (GDD 2.2):
 --   - Mọi người của đêm đều Dead (hết sanity) → thua "AllDead", ở bất kỳ lúc nào.
@@ -21,6 +24,7 @@
 --             /debug night start          → bỏ qua chờ đủ người
 --             /debug start                → như trên, gõ cho nhanh
 --             /debug night dawn           → mở cổng ngay (bỏ qua đồng hồ); đêm chạy về nhà: kết thúc như 6h
+--             /debug night boss           → đêm có boss: vào đánh boss ngay với ai còn sống
 --             /debug night run            → đêm chạy về nhà an toàn: bắt đầu ngay (Guard dí, như 5h)
 --             /debug night end win|lose   → kết thúc đêm ngay
 local CollectionService = game:GetService("CollectionService")
@@ -32,7 +36,7 @@ local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Types = require(ReplicatedStorage.Shared.Types)
 
-type Phase = "Waiting" | "Night" | "Gate" | "Ended"
+type Phase = "Waiting" | "Night" | "Gate" | "Boss" | "Ended"
 
 local NightDirector = {}
 
@@ -352,9 +356,75 @@ local function stepLateSpawns()
 	end
 end
 
--- 6h: hủy task dở, mở cổng (đêm chạy về nhà an toàn thì kết thúc luôn)
+-- Đêm có boss (Tiến 19/12, Config.Night.BossByNight) ---------------------------------------------
+
+local bossStarted = false
+
+local function bossNight(): boolean
+	return (Config.Night.BossByNight or {})[night] == true
+end
+
+local function atAssembly(p: Player): boolean
+	local root = rootOf(p)
+	if root == nil then
+		return false
+	end
+	local id = services.WorldService.SafeAt(root.Position)
+	return id ~= nil and tostring(id) == tostring(Config.Night.BossAssemblyZone)
+end
+
+local function startBoss(list: { Player })
+	if bossStarted or phase ~= "Night" then
+		return
+	end
+	bossStarted = true
+	setPhase("Boss")
+	services.NightClock.Hold(HOLD)
+	services.TaskService.CancelUnfinished()
+	for _, model in services.MonsterAI.All() do
+		model:Destroy()
+	end
+	nightState:SetAttribute("Assemble", nil)
+	nightState:SetAttribute("AssembleCount", nil)
+	nightState:SetAttribute("AssembleTotal", nil)
+	print(`[NightDirector] Đêm {night}: vào đánh boss với {#list} người`)
+	services.BossService.Start(list)
+	if not services.BossService.IsRunning() then
+		endNight(false, "BossLost", {}) -- không vào được trận (vd không ai còn trong server)
+	end
+end
+
+-- Từ 5h30: báo khu tập hợp, đủ người thì vào boss
+local function stepBossAssembly()
+	if phase ~= "Night" or not bossNight() then
+		return
+	end
+	local clock = nightState:GetAttribute("Clock")
+	if type(clock) ~= "number" or clock < Config.Night.BossAssemblyMinute or nightState:GetAttribute("Locked") == true then
+		return
+	end
+	local alive = alivePlayers()
+	local here = 0
+	for _, p in alive do
+		if atAssembly(p) then
+			here += 1
+		end
+	end
+	nightState:SetAttribute("Assemble", tostring(Config.Night.BossAssemblyZone))
+	nightState:SetAttribute("AssembleCount", here)
+	nightState:SetAttribute("AssembleTotal", #alive)
+	if #alive > 0 and here == #alive then
+		startBoss(alive)
+	end
+end
+
+-- 6h: hủy task dở, mở cổng (đêm chạy về nhà an toàn thì kết thúc luôn; đêm có boss thì vào boss luôn)
 local function openGate()
 	if phase ~= "Night" then
+		return
+	end
+	if bossNight() then
+		startBoss(alivePlayers())
 		return
 	end
 	if runHomeNight() then
@@ -655,6 +725,11 @@ local function nightCommand(_p: Player, action: string?, value: string?)
 			error("Chỉ dùng được khi đang ở phase Night")
 		end
 		openGate()
+	elseif action == "boss" then
+		if phase ~= "Night" or not bossNight() then
+			error("Chỉ dùng được ở phase Night của đêm có boss (Config.Night.BossByNight)")
+		end
+		startBoss(alivePlayers())
 	elseif action == "run" then
 		if phase ~= "Night" or not runHomeNight() then
 			error("Chỉ dùng được ở phase Night của đêm chạy về nhà an toàn (Config.Night.RunHomeByNight)")
@@ -663,7 +738,7 @@ local function nightCommand(_p: Player, action: string?, value: string?)
 	elseif action == "end" and (value == "win" or value == "lose") then
 		endNight(value == "win", "Debug", if value == "win" then alivePlayers() else {})
 	elseif action ~= nil then
-		error("Dùng: /debug night [start | dawn | run | end win|lose]")
+		error("Dùng: /debug night [start | dawn | boss | run | end win|lose]")
 	end
 	printStatus()
 end
@@ -707,6 +782,11 @@ function NightDirector.Start()
 	end)
 
 	services.NightClock.Dawn:Connect(openGate)
+	services.BossService.Ended:Connect(function(won: boolean, _reason: string)
+		if phase == "Boss" then
+			endNight(won, if won then "BossWin" else "BossLost", if won then alivePlayers() else {})
+		end
+	end)
 	services.PlayerState.Changed:Connect(function(_p: Player, _old: string, new: string)
 		if new == "Dead" then
 			checkLose()
@@ -741,9 +821,10 @@ function NightDirector.Start()
 		else
 			stepLateSpawns()
 			stepRunHome()
+			stepBossAssembly()
 		end
 		task.wait(CHECK_SECONDS)
 	end
 end
 
-return NightDirector
+return NightDirector

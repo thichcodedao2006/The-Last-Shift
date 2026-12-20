@@ -19,6 +19,7 @@ local LOAD_ATTEMPTS = 6 -- lần cuối vẫn bị khóa thì giành khóa
 local LOAD_RETRY_SECONDS = 3
 local CLOSE_TIMEOUT_SECONDS = 25
 local MAX_NIGHT = 3
+local MAX_LOADOUT = 2 -- khớp Config.Items.Slots
 
 -- Studio có JobId rỗng: tự tạo một mã để khóa phiên vẫn phân biệt được
 local JOB_ID = if game.JobId ~= "" then game.JobId else "studio-" .. HttpService:GenerateGUID(false)
@@ -28,6 +29,7 @@ export type Data = {
 	Money: number,
 	XP: number,
 	UnlockedNight: number,
+	Loadout: { string }, -- đồ mua ở lobby, mang vào đêm sau (Tiến 18/12, ShopService / LoadoutService)
 }
 
 local PlayerData = {}
@@ -41,9 +43,10 @@ local started = false
 local function defaultData(): Data
 	return {
 		Version = 1,
-		Money = 50, -- người mới bắt đầu với 50 lương
+		Money = 150, -- người mới bắt đầu với 150 lương (đủ 1 món rẻ ở shop)
 		XP = 0,
 		UnlockedNight = 1, -- đêm cao nhất được chơi
+		Loadout = {},
 	}
 end
 
@@ -58,6 +61,14 @@ local function fill(raw: any): Data
 		end
 	end
 	data.UnlockedNight = math.clamp(math.floor(data.UnlockedNight), 1, MAX_NIGHT)
+	-- Loadout: chỉ giữ chuỗi, tối đa MAX_LOADOUT món (mã món do ShopService kiểm)
+	local loadout = {}
+	for _, id in data.Loadout do
+		if typeof(id) == "string" and #loadout < MAX_LOADOUT then
+			table.insert(loadout, id)
+		end
+	end
+	data.Loadout = loadout
 	return data
 end
 
@@ -70,6 +81,7 @@ local function mirror(p: Player, data: Data)
 	p:SetAttribute("Money", data.Money)
 	p:SetAttribute("XP", data.XP)
 	p:SetAttribute("UnlockedNight", data.UnlockedNight)
+	p:SetAttribute("Loadout", table.concat(data.Loadout, ",")) -- "PinDuPhong,BangGac" cho UI shop
 end
 
 local function lockIsLive(lock: any, now: number): boolean
