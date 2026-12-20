@@ -785,7 +785,7 @@ Config.Boss = {
 
 	CutFirstWarnSeconds = 20,       -- ✻ đợt cắt đèn đầu báo lúc 0:20 trận…
 	CutIntervalSeconds = 70,        -- ✻ …rồi mỗi 70 giây (50 → 70, cân bằng 21/12: 3 đợt thay 4, báo không chồng nhau) một đợt (đợt phải tắt xong trước khi hết giờ)
-	CutWarnSeconds = 60,            -- ✻ báo trước
+	CutWarnSeconds = 50,            -- ✻ báo trước (60 → 50, 21/12)
 	CutOffSeconds = 15,             -- ✻ tắt, cầu dao khoá (30 → 15, cân bằng 21/12)
 	WarnBlinkPerSecond = 1.6,       -- đèn sắp bị cắt chớp chậm
 	CutCount = { 2, 2, 3, 4 },      -- ✻ số đèn bị cắt mỗi đợt (sảnh gấp đôi, 11 đèn có cầu dao)
