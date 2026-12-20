@@ -1155,7 +1155,7 @@ local function checkCatch(monster: Monster)
 	end
 	local targetRoot = rootOf(target)
 	if targetRoot and catchable(target)
-		and (targetRoot.Position - monster.root.Position).Magnitude <= Config.Monster.CatchRange then
+		and (targetRoot.Position - monster.root.Position).Magnitude <= tuning(monster, "CatchRange") then -- (20/12) theo loại quái: Shade hù từ xa
 		catch(monster, target)
 	end
 end
@@ -1281,7 +1281,7 @@ local function chase(monster: Monster)
 		monster.lastSeenAt = now
 	end
 	if visible and seen == target and catchable(target)
-		and ((targetRoot :: BasePart).Position - monster.root.Position).Magnitude <= m.CatchRange then
+		and ((targetRoot :: BasePart).Position - monster.root.Position).Magnitude <= tuning(monster, "CatchRange") then
 		catch(monster, target) -- thường checkCatch đã bắt trước ở Heartbeat
 		return
 	end

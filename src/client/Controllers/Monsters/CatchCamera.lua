@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local AudioDefs = require(ReplicatedStorage.Shared.Defs.AudioDefs)
 local Net = require(ReplicatedStorage.Shared.Net)
 
 -- Chạy sau camera mặc định và Camera (thân thật, Camera + 1) để ghi đè hướng nhìn
@@ -20,6 +21,7 @@ local FACE_BELOW_TOP = 0.6 -- điểm nhìn: thấp hơn đỉnh đầu quái b�
 local CatchCamera = {}
 
 local player = Players.LocalPlayer
+local controllers: { [string]: any } = {}
 
 local playing = 0 -- tăng mỗi lần bị bắt; lần cũ hết giờ thì không gỡ nhầm lần mới
 
@@ -36,6 +38,28 @@ local function zoomShot(monster: Model): CFrame?
 		return nil
 	end
 	return CFrame.lookAt(face + forward.Unit * ZOOM_DISTANCE, face)
+end
+
+-- Quái hù từ xa (attribute HuTuXa, vd Shade: clip Hù lao ~8,7 stud vào người): camera giữ ở mắt người bị bắt,
+-- quay nhìn thẳng mặt quái lúc bắt (đứng yên), để cú lao đâm thẳng vào màn hình (Nam 20/12)
+local function eyeShot(monster: Model): CFrame?
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	if monster.Parent == nil or head == nil or not head:IsA("BasePart") then
+		return nil
+	end
+	local cframe, size = monster:GetBoundingBox()
+	local face = cframe.Position + Vector3.new(0, size.Y / 2 - FACE_BELOW_TOP, 0)
+	-- Nhìn vào chỗ mặt quái sẽ dừng sau cú lao (Animations.Scare, attribute DoiGocCuoi): mặt lao tới vào giữa màn hình
+	local root = monster.PrimaryPart
+	local folder = monster:FindFirstChild("Animations")
+	local scare = folder and folder:FindFirstChild("Scare")
+	local shift = scare and scare:GetAttribute("DoiGocCuoi")
+	if root and typeof(shift) == "Vector3" then
+		local move = root.CFrame:VectorToWorldSpace(Vector3.new(shift.X, 0, shift.Z))
+		face += Vector3.new(move.X, 0, move.Z)
+	end
+	return CFrame.lookAt(head.Position, face)
 end
 
 -- Bật/tắt điều khiển di chuyển của PlayerModule mặc định (nếu có)
@@ -83,14 +107,21 @@ end
 local function play(monster: Model, seconds: number)
 	playing += 1
 	local token = playing
+	-- Âm hù theo loại quái (AudioDefs.Monsters[Kind].CatchStinger)
+	local kind = monster:GetAttribute("Kind")
+	local spec = if typeof(kind) == "string" then AudioDefs.Monsters[kind] else nil
+	if spec and spec.CatchStinger and controllers.Audio then
+		controllers.Audio.PlayStinger(spec.CatchStinger)
+	end
 	setControls(false)
 	stopMoving()
 	local camera = workspace.CurrentCamera
 	local started = os.clock()
 	local from = camera.CFrame
+	local fixed = if monster:GetAttribute("HuTuXa") == true then eyeShot(monster) else nil
 	RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
 	RunService:BindToRenderStep(RENDER_STEP_NAME, RENDER_PRIORITY, function()
-		local shot = zoomShot(monster)
+		local shot = fixed or zoomShot(monster)
 		if shot == nil then
 			return
 		end
@@ -106,7 +137,16 @@ local function play(monster: Model, seconds: number)
 	end)
 end
 
+function CatchCamera.Init(c: { [string]: any })
+	controllers = c
+end
+
 function CatchCamera.Start()
+	for _, spec in AudioDefs.Monsters do
+		if spec.CatchStinger and controllers.Audio then
+			controllers.Audio.WarmStinger(spec.CatchStinger) -- nạp sẵn để lần hù đầu không trễ
+		end
+	end
 	Net.OnClient("Fx", function(kind: any, monster: any, seconds: any)
 		if kind ~= "Caught" or typeof(monster) ~= "Instance" or not monster:IsA("Model") then
 			return
