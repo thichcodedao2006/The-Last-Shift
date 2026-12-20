@@ -54,7 +54,8 @@ local DOOR_LAMP = "Cua"
 local SPEED_ID = "boss_carry"
 local LAMP_OFF_COLOR = Color3.fromRGB(40, 38, 34)
 local LAMP_CUT_COLOR = Color3.fromRGB(110, 24, 20)
-local LOOT_COLOR = Color3.fromRGB(95, 107, 58)
+local LOOT_COLOR = Color3.fromRGB(40, 95, 185)
+local LOOT_TEMPLATE_FOLDER = "BossLootMau" -- ServerStorage/BossLootMau: các mẫu gói quân trang
 local GATE_LEAF = { TamCanh = true, Nep = true, TayNam = true, GiangCheo = true } -- phần cánh cửa ẩn đi khi mở cổng
 
 local B = Config.Boss
@@ -383,15 +384,38 @@ local function onFloor(): number
 	return #(lootFolder :: Folder):GetChildren()
 end
 
+-- Mẫu gói quân trang: ServerStorage/BossLootMau (mỗi mẫu là 1 BasePart đã union). Thiếu thì dùng khối vải.
+local function packTemplate(): BasePart?
+	local folder = ServerStorage:FindFirstChild(LOOT_TEMPLATE_FOLDER)
+	if not folder then
+		return nil
+	end
+	local list = {}
+	for _, item in folder:GetChildren() do
+		if item:IsA("BasePart") then
+			table.insert(list, item)
+		end
+	end
+	return if #list > 0 then list[math.random(1, #list)] else nil
+end
+
 local function makePack(pos: Vector3, point: string?): BasePart
-	local pack = Instance.new("Part")
+	local template = packTemplate()
+	local pack: BasePart
+	if template then
+		pack = template:Clone()
+	else
+		pack = Instance.new("Part")
+		pack.Size = Vector3.new(2, 0.8, 1.4)
+		pack.Color = LOOT_COLOR
+		pack.Material = Enum.Material.Fabric
+	end
 	pack.Name = "GoiQuanTrang"
-	pack.Size = Vector3.new(2, 0.8, 1.4)
-	pack.Color = LOOT_COLOR
-	pack.Material = Enum.Material.Fabric
 	pack.Anchored = true
 	pack.CanCollide = false
-	pack.CFrame = CFrame.new(pos.X, floorY + 0.4, pos.Z) * CFrame.Angles(0, math.rad(math.random(0, 359)), 0)
+	pack.CanTouch = false
+	pack.CFrame = CFrame.new(pos.X, floorY + pack.Size.Y / 2, pos.Z)
+		* CFrame.Angles(0, math.rad(math.random(0, 359)), 0)
 	if point then
 		pack:SetAttribute("Point", point)
 	end
