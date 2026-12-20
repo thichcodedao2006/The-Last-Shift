@@ -40,6 +40,182 @@ local function zoomShot(monster: Model): CFrame?
 	return CFrame.lookAt(face + forward.Unit * ZOOM_DISTANCE, face)
 end
 
+-- Quái có xương mặt (bone "headfront", rig Guard/Intruder art mới): camera đặt NGAY TRƯỚC mặt THẬT của quái
+-- (theo xương, chạy theo animation từng khung) và nhìn thẳng vào mặt, nên lúc nào cũng thấy mặt (Nam 20/12).
+-- - Không dùng hộp bao: MeshPart có xương không chạy theo animation, clip hù cúi thì mặt tụt khỏi khung.
+-- - Không đặt ở mắt người bị bắt: quái to (Intruder sâu ~4,6 stud) bắt ở cự ly ≤ 3,5 thì mắt nằm lọt trong thân nó.
+-- - Hướng đặt camera = hướng mặt đang quay (xương đầu → headfront), không nằm ngang: lúc hù Intruder gù, mặt
+--   úp xuống ~40°, đứng ngang trước mặt chỉ thấy đỉnh tấm bạt. Camera thấp hơn mặt, nhìn hất lên.
+-- Khoảng cách theo cỡ quái; có tường/sàn chắn thì kéo camera lại gần mặt.
+-- camera cách mặt = 0,35 × chiều cao quái (Guard 8,7 → 3,0; Intruder 9,8 → 3,4): xa hơn tầm vươn tay trong clip hù
+-- (tay Intruder vươn tới ~2,6 trước thân) để móng không quét qua camera
+local FACE_DISTANCE_PER_HEIGHT = 0.35
+local FACE_DISTANCE_MIN, FACE_DISTANCE_MAX = 2.2, 3.5
+local faceBones: { [Model]: Bone } = {}
+local faceDirs: { [Model]: Vector3 } = {} -- hướng mặt đã làm mượt (khỏi giật theo từng khung anim)
+local function faceShot(monster: Model): CFrame?
+	local root = monster.PrimaryPart
+	local bone = faceBones[monster]
+	if bone == nil or bone.Parent == nil then
+		local found = monster:FindFirstChild("headfront", true)
+		bone = if found and found:IsA("Bone") then found else nil
+		if bone then
+			faceBones[monster] = bone
+		end
+	end
+	if monster.Parent == nil or root == nil or bone == nil then
+		return nil
+	end
+	local forward = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	if forward.Magnitude < 0.01 then
+		return nil
+	end
+	forward = forward.Unit
+	local face = bone.TransformedWorldCFrame.Position
+	local dir = forward
+	local headBone = bone.Parent
+	if headBone and headBone:IsA("Bone") then
+		local d = face - headBone.TransformedWorldCFrame.Position
+		if d.Magnitude > 0.01 and d.Unit:Dot(forward) > 0.2 then
+			dir = d.Unit
+		end
+	end
+	local last = faceDirs[monster]
+	if last then
+		dir = last:Lerp(dir, 0.25).Unit
+	end
+	faceDirs[monster] = dir
+	local _, size = monster:GetBoundingBox()
+	local distance = math.clamp(size.Y * FACE_DISTANCE_PER_HEIGHT, FACE_DISTANCE_MIN, FACE_DISTANCE_MAX)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { monster, player.Character :: Instance }
+	-- Không lùi quá chỗ người bị bắt đang đứng: khoảng giữa mặt quái và người chắc chắn trống (quái vừa đi tới đó),
+	-- còn sau lưng người có thể là tường/biển. Raycast không đủ: nhiều part tắt CanQuery (vd biển "BẢO VỆ"
+	-- nhà 41) nên tia đi xuyên, camera chui vào trong biển (Nam báo 20/12 16:03).
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		local along = (head.Position - face):Dot(dir)
+		distance = math.min(distance, math.max(along, 0.8))
+	end
+	local hit = workspace:Raycast(face, dir * distance, params)
+	if hit then
+		distance = math.max(0.8, (hit.Position - face).Magnitude - 0.3)
+	end
+	return CFrame.lookAt(face + dir * distance, face)
+end
+
+-- Quái hù từ xa (attribute HuTuXa, vd Shade: clip Hù lao ~8,7 stud vào người): camera giữ ở mắt người bị bắt,
+-- quay nhìn thẳng mặt quái lúc bắt (đứng yên), để cú lao đâm thẳng vào màn hình (Nam 20/12)
+local function eyeShot(monster: Model): CFrame?
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	if monster.Parent == nil or head == nil or not head:IsA("BasePart") then
+		return nil
+	end
+	local cframe, size = monster:GetBoundingBox()
+	local face = cframe.Position + Vector3.new(0, size.Y / 2 - FACE_BELOW_TOP, 0)
+	-- Nhìn vào chỗ mặt quái sẽ dừng sau cú lao (Animations.Scare, attribute DoiGocCuoi): mặt lao tới vào giữa màn hình
+	local root = monster.PrimaryPart
+	local folder = monster:FindFirstChild("Animations")
+	local scare = folder and folder:FindFirstChild("Scare")
+	local shift = scare and scare:GetAttribute("DoiGocCuoi")
+	if root and typeof(shift) == "Vector3" then
+		local move = root.CFrame:VectorToWorldSpace(Vector3.new(shift.X, 0, shift.Z))
+		face += Vector3.new(move.X, 0, move.Z)
+	end
+	return CFrame.lookAt(head.Position, face)
+end
+
+-- Ánh sáng hắt lên mặt lúc hù (quái có attribute AnhSangHu = Color3, vd Shade đỏ; Nam 20/12).
+-- Chỉ chạy ở client người bị bắt: 1 part vô hình dưới Camera mang SpotLight rọi vào mặt THẬT của quái
+-- (xương headfront, bám theo clip Hù từng khung) từ phía camera, hơi thấp để hắt ngược lên kiểu phim kinh dị,
+-- thêm PointLight nhỏ sát mặt cho cảm giác mặt tự phát sáng. Bật loé nhanh, chập chờn, tắt dần cuối cảnh.
+local GLOW_STEP_NAME = "CatchGlow"
+local GLOW_RISE = 0.08 -- giây bật lên
+local GLOW_FADE = 0.4 -- giây tắt dần cuối
+local GLOW_FROM_FACE = 1.6 -- đèn đặt trước mặt bấy nhiêu stud (về phía camera)
+local GLOW_BELOW = 0.9 -- và thấp hơn mặt bấy nhiêu stud
+local glowPart: BasePart? = nil
+local function stopGlow()
+	RunService:UnbindFromRenderStep(GLOW_STEP_NAME)
+	if glowPart then
+		glowPart:Destroy()
+		glowPart = nil
+	end
+end
+local function startGlow(monster: Model, seconds: number, token: number)
+	stopGlow()
+	local color = monster:GetAttribute("AnhSangHu")
+	if typeof(color) ~= "Color3" then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local part = Instance.new("Part")
+	part.Name = "AnhSangHu"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Transparency = 1
+	part.Size = Vector3.new(0.2, 0.2, 0.2)
+	local spot = Instance.new("SpotLight")
+	spot.Color = color
+	spot.Face = Enum.NormalId.Front
+	spot.Angle = 55
+	spot.Range = 5.5 -- ngắn: dồn sáng vào mặt, không hắt vòng đỏ to lên tường sau lưng
+	spot.Shadows = false
+	spot.Brightness = 0
+	spot.Parent = part
+	local point = Instance.new("PointLight")
+	point.Color = color
+	point.Range = 3.5
+	point.Shadows = false
+	point.Brightness = 0
+	point.Parent = part
+	part.Parent = camera
+	glowPart = part
+	local peakSpot = tonumber(monster:GetAttribute("AnhSangHuDoSang")) or 8
+	local started = os.clock()
+	RunService:BindToRenderStep(GLOW_STEP_NAME, RENDER_PRIORITY + 1, function()
+		local t = os.clock() - started
+		if token ~= playing or t > seconds or monster.Parent == nil then
+			stopGlow()
+			return
+		end
+		local bone = faceBones[monster]
+		if bone == nil or bone.Parent == nil then
+			local found = monster:FindFirstChild("headfront", true)
+			bone = if found and found:IsA("Bone") then found else nil
+			if bone then
+				faceBones[monster] = bone
+			end
+		end
+		local face: Vector3
+		if bone then
+			face = bone.TransformedWorldCFrame.Position
+		else
+			local cf, size = monster:GetBoundingBox()
+			face = cf.Position + Vector3.new(0, size.Y / 2 - FACE_BELOW_TOP, 0)
+		end
+		local toCam = camera.CFrame.Position - face
+		local flat = Vector3.new(toCam.X, 0, toCam.Z)
+		if flat.Magnitude < 0.05 then
+			return
+		end
+		local away = math.min(GLOW_FROM_FACE, flat.Magnitude * 0.6) -- mặt lao sát camera thì kéo đèn lại
+		local pos = face + flat.Unit * away - Vector3.new(0, GLOW_BELOW, 0)
+		part.CFrame = CFrame.lookAt(pos, face)
+		local level = math.clamp(t / GLOW_RISE, 0, 1) * math.clamp((seconds - t) / GLOW_FADE, 0, 1)
+		local flicker = 0.8 + 0.2 * math.noise(t * 9, token) + (if math.random() < 0.04 then -0.35 else 0)
+		level *= math.clamp(flicker, 0.3, 1.1)
+		spot.Brightness = peakSpot * level
+		point.Brightness = peakSpot * 0.35 * level
+	end)
+end
+
 -- Bật/tắt điều khiển di chuyển của PlayerModule mặc định (nếu có)
 local function setControls(enabled: boolean)
 	-- Không chờ: place này không phải lúc nào cũng có PlayerModule (WaitForChild sẽ treo cả cảnh bị bắt).
@@ -83,6 +259,7 @@ local function stopMoving()
 end
 
 local function play(monster: Model, seconds: number)
+	faceDirs[monster] = nil
 	playing += 1
 	local token = playing
 	-- Âm hù theo loại quái (AudioDefs.Monsters[Kind].CatchStinger)
@@ -96,9 +273,11 @@ local function play(monster: Model, seconds: number)
 	local camera = workspace.CurrentCamera
 	local started = os.clock()
 	local from = camera.CFrame
+	local fixed = if monster:GetAttribute("HuTuXa") == true then eyeShot(monster) else nil
+	startGlow(monster, seconds, token)
 	RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
 	RunService:BindToRenderStep(RENDER_STEP_NAME, RENDER_PRIORITY, function()
-		local shot = zoomShot(monster)
+		local shot = fixed or faceShot(monster) or zoomShot(monster)
 		if shot == nil then
 			return
 		end
@@ -133,6 +312,7 @@ function CatchCamera.Start()
 	player.CharacterRemoving:Connect(function()
 		playing += 1
 		RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
+		stopGlow()
 		setControls(true)
 	end)
 end

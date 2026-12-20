@@ -150,6 +150,39 @@ local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
 end
 
+-- Hù từ xa (Nam 20/12): lúc bắt, đặt Shade cách người đúng ShadeScareRange (lùi ra nếu đang gần hơn, không lùi
+-- xuyên tường), quay mặt về người đó. Clip Hù lao ~8,7 stud nên mặt Shade dừng ngay trước mắt người bị bắt
+local function placeForScare(model: Model, p: Player)
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local target = rootOf(p)
+	if root == nil or not root:IsA("BasePart") or target == nil then
+		return
+	end
+	local here = root.Position
+	local offset = flat(here) - flat(target.Position)
+	local current = offset.Magnitude
+	if current < 0.05 then
+		return
+	end
+	local dir = offset.Unit
+	local want = Config.Boss.ShadeScareRange
+	if current < want then
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { model, p.Character :: Instance }
+		local from = Vector3.new(target.Position.X, here.Y, target.Position.Z)
+		local hit = workspace:Raycast(from, dir * want, params)
+		if hit then
+			want = math.max(current, (hit.Position - from).Magnitude - 1.5)
+		end
+	else
+		want = current
+	end
+	local pos = Vector3.new(target.Position.X, here.Y, target.Position.Z) + dir * want
+	root.CFrame = CFrame.lookAt(pos, Vector3.new(target.Position.X, here.Y, target.Position.Z))
+	root.AssemblyLinearVelocity = Vector3.zero
+end
+
 -- Loại quái Shade theo nấc (Config.Shade_<nấc>)
 local function kindFor(level: number): string
 	return `Shade_{level}`
@@ -665,6 +698,9 @@ local function setup()
 		rejoinPoints = function(_m: Model): { Vector3 }?
 			return darkPoints
 		end,
+		onCatch = function(m: Model, p: Player, _pos: Vector3)
+			placeForScare(m, p)
+		end,
 	}
 	for level = 0, #B.ShadeVsRun - 2 do
 		local kind = kindFor(level)
@@ -960,9 +996,16 @@ local function escapeCatch(p: Player)
 	escapeRoamGoal = nil
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.Anchored = true
+	placeForScare(model, p)
+	-- AIState Catch: MonsterAnimation phát Hù (Shade đang bị giữ, MonsterAI không tự ghi)
+	local before = model:GetAttribute("AIState")
+	model:SetAttribute("AIState", "Catch")
 	Net.FireClient("Fx", p, "Caught", model, Config.Monster.CatchScareSeconds)
 	local my = token
 	task.delay(Config.Monster.CatchScareSeconds, function()
+		if model.Parent and model:GetAttribute("AIState") == "Catch" then
+			model:SetAttribute("AIState", if before == "Catch" then "Chase" else before)
+		end
 		if root.Parent then
 			root.Anchored = false
 		end
@@ -1491,7 +1534,7 @@ function BossService.Init(s: { [string]: any })
 	folder:SetAttribute("Result", "")
 	folder.Parent = ReplicatedStorage
 	state = folder
-	if s.DebugService and RunService:IsStudio() then
+	if s.DebugService then -- DebugService tự chặn: Studio hoặc Config.Dev.Admins (Team Test)
 		s.DebugService.Register("boss", function(p: Player, action: string?)
 			if action == "start" then
 				BossService.Start(Players:GetPlayers())

@@ -144,6 +144,10 @@ local Sounds: { [string]: Sound } = {
 	Hu_GayCanh = { Asset = "rbxassetid://124383381247831", Volume = 1, PitchMin = 0.9, PitchMax = 1.1, MinDistance = 4, MaxDistance = 40 }, -- một tiếng cành khô gãy, dưới 0,5 giây, 3 bản
 	Hu_ChayLaKho = { Asset = "rbxassetid://108825927593203", Volume = 0.8, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 4, MaxDistance = 40 }, -- bước chạy xa dần trên lá khô, 2–3 giây, 2 bản
 	-- Trong toà (3D, chỉ máy người bị hù)
+	-- Đêm 2 · Tắt bếp (nhà ăn 21), Tiến 14/12. Tắt quạt dùng chung Mot_CongTac ở trên (Nam). File của group SE370_4 (15/12)
+	Mot_DayNoi = { Asset = "rbxassetid://138406038254912", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu đậy nồi ("pot lid place")
+	Mot_KhoaGas = { Asset = "rbxassetid://107302927302624", Volume = 0.8, MinDistance = 3, MaxDistance = 20 }, -- bắt đầu khoá van gas ("gas valve turn")
+	Vat_HoiNoi = { Asset = "rbxassetid://102771042522149", Volume = 0.5, Looping = true, MinDistance = 3, MaxDistance = 20 }, -- nồi sôi bếp 21 (AmThanh trên HoiNoi), im khi đậy nồi
 	Hu_ThoSauGay = { Asset = "rbxassetid://106550982483270", Volume = 0.9, Looping = true, MinDistance = 1, MaxDistance = 8 }, -- thở chậm sát tai, 3–4 giây, lặp được; khác tiếng khò khè của Intruder
 	Hu_ThiThamGan = { Asset = "rbxassetid://76384325816555", Volume = 0.8, MinDistance = 1, MaxDistance = 10 }, -- thì thầm "quay lại đi" khi người chơi không quay lại, 1–2 giây
 	Hu_ThoHienMa = { Asset = "rbxassetid://81943713325254", Volume = 1, Group = "Music" }, -- 2D: tiếng hù khi ma hiện ở cảnh thở sau gáy (cả sau lưng và trước mặt); trống thì dùng Hu_Stinger, rồi Stinger_Chase

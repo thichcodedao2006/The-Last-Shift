@@ -8,11 +8,17 @@
 --                      PowerFixedAt / PowerDeadAt → báo vài giây "Đã có điện lại" / "Too late: no power until dawn".
 --   RunHome (Thành 17/12, Đêm 1 lúc 5h, NightDirector): "Guards are coming! Run to a safe house!"; mình đã vào
 --                      khu an toàn (Attribute InSafeZone) thì "You're safe. Waiting for others (1/2)".
+--   Assemble (Tiến 19/12, đêm có boss từ 5h30): "Gather at safe house 33 (1/2)".
+--   Điểm danh (20/12, EventDirector): RollCallBy → "Roll call! Stand on a marked spot at the canteen (1/3) · 0:42";
+--                      mình đã có ô (Player.RollCallSpot) thì "You're on spot 2. Waiting for others (2/3) · 0:42";
+--                      sau đó vài giây "You missed the roll call!" (Player.RollCallMissedAt) hoặc "Roll call complete".
 --   Còn lại thì ẩn.
 -- Đọc ReplicatedStorage.NightState: Phase, WaitPlayers, WaitExpected, WaitEndsAt, StartAt (giờ server, do NightDirector ghi).
 -- Chữ cỡ một nửa đồng hồ, cùng font Special Elite, trắng viền đen.
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(script.Parent.Util)
 
 local StartNotice = {}
@@ -92,6 +98,40 @@ local function powerText(state: Instance): string?
 	return nil
 end
 
+-- Điểm danh (Đêm 2)
+local ROLL_PLACE = "the canteen" -- chỗ đặt ô điểm danh (gần căng tin 33)
+
+local function clockText(seconds: number): string
+	return `{seconds // 60}:{string.format("%02d", seconds % 60)}`
+end
+
+local function rollCallText(state: Instance, me: Player): string?
+	local now = workspace:GetServerTimeNow()
+	local noticeSeconds = Config.RollCall.DoneNoticeSeconds
+	local left = secondsUntil(state:GetAttribute("RollCallBy"))
+	if left then
+		if me:GetAttribute("State") == "Downed" then
+			return nil -- đang gục thì không phải điểm danh; chỗ này dành cho đồng hồ gục
+		end
+		local count = state:GetAttribute("RollCallCount") or 0
+		local total = state:GetAttribute("RollCallTotal") or 0
+		local spot = me:GetAttribute("RollCallSpot")
+		if type(spot) == "number" then
+			return `You're on spot {spot}. Waiting for others ({count}/{total}) · {clockText(left)}`
+		end
+		return `Loudspeaker: roll call! Stand on a marked spot at {ROLL_PLACE} ({count}/{total}) · {clockText(left)} left`
+	end
+	local missedAt = me:GetAttribute("RollCallMissedAt")
+	if type(missedAt) == "number" and now - missedAt < noticeSeconds then
+		return "You missed the roll call!"
+	end
+	local doneAt = state:GetAttribute("RollCallDoneAt")
+	if type(doneAt) == "number" and now - doneAt < noticeSeconds then
+		return "Roll call complete"
+	end
+	return nil
+end
+
 local function textNow(state: Instance): string?
 	local phase = state:GetAttribute("Phase")
 	if phase == "Waiting" then
@@ -130,6 +170,19 @@ local function textNow(state: Instance): string?
 			return `You're safe. Waiting for others ({home}/{total})`
 		end
 		return "Guards are coming! Run to a safe house!"
+	end
+	-- Đêm có boss (NightDirector, Tiến 19/12): tập hợp ở khu an toàn rồi vào đánh boss
+	local assemble = state:GetAttribute("Assemble")
+	if assemble ~= nil and phase == "Night" then
+		local count = state:GetAttribute("AssembleCount") or 0
+		local total = state:GetAttribute("AssembleTotal") or 0
+		return `Shift almost over! Gather at safe house {assemble} ({count}/{total})\nAt 6:00 everyone goes in anyway`
+	end
+	if phase == "Night" then
+		local roll = rollCallText(state, me)
+		if roll then
+			return roll
+		end
 	end
 	return powerText(state)
 end

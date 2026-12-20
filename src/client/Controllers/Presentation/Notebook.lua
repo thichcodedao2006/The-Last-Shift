@@ -95,16 +95,16 @@ local LOOK = {
 	RoomTransparency = 0.35,
 	HandFont = Font.new("rbxasset://fonts/families/PatrickHand.json"), -- nét viết tay; thiếu dấu thì đổi font
 	PrintFont = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold),
-	-- Nút J giữa mép phải
+	-- Nút R giữa mép phải
 	Button = { Size = Vector2.new(78, 52), Icon = Vector2.new(26, 30), Scale = 1.5 }, -- Scale: phóng cả nút J (1 = cỡ bản đầu)
-	-- Nút J nhích lên nửa (cao nút M + khe) để cụm J + M (Minimap, ngay dưới) nằm giữa mép phải màn hình
+	-- Nút R nhích lên nửa (cao nút M + khe) để cụm R + M (Minimap, ngay dưới) nằm giữa mép phải màn hình
 	ButtonGroupShift = -(52 + 10) / 2,
 	ButtonColor = Color3.fromRGB(18, 16, 14),
 	BadgeColor = Color3.fromRGB(255, 170, 40),
 	TextColor = Color3.fromRGB(241, 241, 238),
 	PeekSeconds = 2.2,
 	-- Nhận việc mới: thẻ NEW TASK (HUD/TaskCard) bay vào nút sổ, rồi dòng nhắc này hiện HintSeconds giây
-	NewTaskHint = '<font color="#FFAA28">[R]</font> Shift Log  ·  <font color="#FFAA28">[M]</font> Map',
+	NewTaskHint = '<font color="#FFAA28">[R]</font> Shift Log  ·  <font color="#FFAA28">[Tab]</font> Map',
 	HintSeconds = 4,
 	PulseColor = Color3.fromRGB(255, 170, 40), -- viền nút sổ nhấp nháy tới khi mở sổ
 	BadgeRing = { Seconds = 1, Grow = 3.2 }, -- chấm cam: mỗi Seconds giây một vòng lan ra tới Grow lần cỡ chấm rồi tắt

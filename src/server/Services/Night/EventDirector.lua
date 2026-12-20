@@ -15,10 +15,23 @@
 -- NightState: PowerWarnAt, PowerFixBy, PowerStation, PowerFixedAt, PowerDead, PowerDeadAt (HUD và âm đọc).
 -- Trạm: Attribute CauDaoXuong (cầu dao đang kéo xuống), TienDo (hộp cầu chì).
 -- Lệnh debug: /debug outage [now | fix | dead | info]
+--
+-- Điểm danh (Config.RollCall, chốt 20/12). Đêm có trong MinuteByNight điểm danh đúng một lần:
+--   1. Vào ca: thêm mốc cho NightClock. Tới mốc thì dừng đồng hồ (Hold "rollcall"); đang cúp điện thì chờ sửa xong
+--      (hay quá hạn) rồi mới bắt đầu. Đã xong hết task trước mốc thì bỏ qua.
+--   2. Bắt đầu: loa báo (NightState.RollCallBy = giờ server hết hạn), quái bị cất (MonsterAI.SetMode "Suppressed").
+--      Mỗi người còn sống, không gục, đứng vào một ô (tag EventStation, Event = RollCall, Role = Slot).
+--      Mỗi ô một người; đủ người thì xong sớm.
+--   3. Hết giờ: ai chưa có ô bị jumpscare (Fx "Scare" "Door") và mất SanityLoss. Quái trở lại, đồng hồ chạy tiếp.
+--   Xong hết task giữa lúc điểm danh, hay hết pha Night, thì huỷ, không phạt.
+-- NightState: RollCallBy, RollCallCount, RollCallTotal, RollCallDoneAt. Player: RollCallSpot (số ô đang đứng),
+-- RollCallMissedAt (giờ server lúc bị phạt). Ô: Occupant (tên người đang đứng, "" nếu trống).
+-- Lệnh debug: /debug rollcall [now | end | info]
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
 
 local EventDirector = {}
 
@@ -40,6 +53,20 @@ type Outage = {
 
 local outage: Outage? = nil
 local fuseHold: { [Player]: { started: number, total: number } } = {}
+
+local ROLL = Config.RollCall
+local ROLL_HOLD = "rollcall" -- lý do dừng đồng hồ (NightClock.Hold)
+local ROLL_TICK = 0.25 -- giây giữa hai lần kiểm ai đang đứng ở ô
+
+type RollCall = {
+	night: number,
+	mark: number, -- phút game điểm danh
+	state: "Waiting" | "Pending" | "Active" | "Done",
+	endsAt: number, -- giờ server hết hạn (lúc Active)
+}
+
+local rollCall: RollCall? = nil
+local startPendingRollCall: () -> () -- gán ở phần Điểm danh; finish() gọi khi hết cúp điện
 
 local function setNight(name: string, value: any)
 	if nightState then
@@ -118,6 +145,7 @@ local function finish(state: "Fixed" | "Dead")
 		print(`[EventDirector] Quá hạn sửa trạm {current.station}: khu {table.concat(current.zones, ", ")} tối tới sáng`)
 	end
 	writeStations()
+	startPendingRollCall() -- điểm danh tới mốc lúc đang cúp điện thì bắt đầu bây giờ
 end
 
 local function cut()
@@ -207,6 +235,19 @@ local function registerStations()
 			end
 			return POWER.BreakerHoldSeconds
 		end,
+		-- Thay cầu chì là mini game Sửa tủ điện (MG13); xong là sửa xong luôn, thoát thì làm lại (client giữ tiến độ)
+		Minigame = function(_p: Player, target: Instance): (string?, number?, number?)
+			local settings = Config.Task.Minigame
+			local kind = POWER.FuseMinigame
+			if target:GetAttribute("Role") ~= "Fuse" or not settings.Enabled or kind == nil then
+				return nil, nil, nil
+			end
+			local seconds = settings.MinSeconds[kind]
+			if seconds == nil then
+				return nil, nil, nil -- chưa khai báo số giây tối thiểu: giữ E như cũ
+			end
+			return kind, seconds, settings.MaxSeconds
+		end,
 		Text = function(target: Instance): string
 			return if target:GetAttribute("Role") == "Fuse" then "Replace the fuse" else "Pull the breaker"
 		end,
@@ -261,6 +302,263 @@ local function registerStations()
 	})
 end
 
+-- Điểm danh ------------------------------------------------------------------
+
+local function rollSlots(): { BasePart }
+	local list: { BasePart } = {}
+	for _, slot in CollectionService:GetTagged("EventStation") do
+		if slot:IsA("BasePart") and slot:IsDescendantOf(workspace) and slot:GetAttribute("Event") == "RollCall" then
+			table.insert(list, slot)
+		end
+	end
+	table.sort(list, function(a, b)
+		local sa, sb = a:GetAttribute("Slot"), b:GetAttribute("Slot")
+		if typeof(sa) == "number" and typeof(sb) == "number" and sa ~= sb then
+			return sa < sb
+		end
+		return a.Name < b.Name
+	end)
+	return list
+end
+
+local function rootOf(p: Player): BasePart?
+	local character = p.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
+end
+
+-- Người phải điểm danh: còn trong trận, không chết, không gục
+local function rollRequired(): { Player }
+	local list: { Player } = {}
+	for _, p in services.NightDirector.Players() do
+		local state = services.PlayerState.Get(p)
+		if state ~= "Dead" and state ~= "Downed" then
+			table.insert(list, p)
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.UserId < b.UserId
+	end)
+	return list
+end
+
+-- Đứng trong ô: chân người trong khung ô theo X, Z; theo Y cho dư vì ô có thể thấp hơn tâm người
+local function standsIn(slot: BasePart, pos: Vector3): boolean
+	local localPos = slot.CFrame:PointToObjectSpace(pos)
+	local half = slot.Size / 2
+	return math.abs(localPos.X) <= half.X and math.abs(localPos.Z) <= half.Z and math.abs(localPos.Y) <= half.Y + 4
+end
+
+-- Mỗi ô một người: trả về người → số ô, và số người đã có ô
+local function rollAssign(required: { Player }): ({ [Player]: number }, number)
+	local spot: { [Player]: number } = {}
+	local count = 0
+	for index, slot in rollSlots() do
+		local occupant: Player? = nil
+		for _, p in required do
+			local root = rootOf(p)
+			if spot[p] == nil and root and standsIn(slot, root.Position) then
+				occupant = p
+				break
+			end
+		end
+		slot:SetAttribute("Occupant", if occupant then occupant.Name else "")
+		if occupant then
+			local number = slot:GetAttribute("Slot")
+			spot[occupant] = if typeof(number) == "number" then number else index
+			count += 1
+		end
+	end
+	return spot, count
+end
+
+local function clearRollMarks()
+	for _, slot in rollSlots() do
+		slot:SetAttribute("Occupant", nil)
+	end
+	for _, p in services.NightDirector.Players() do
+		p:SetAttribute("RollCallSpot", nil)
+	end
+	setNight("RollCallBy", nil)
+	setNight("RollCallCount", nil)
+	setNight("RollCallTotal", nil)
+end
+
+local function allTasksDone(): boolean
+	local done, _minimum, total = services.TaskService.Progress()
+	return total > 0 and done >= total
+end
+
+-- Quái hiện ra trước mặt rồi lao vào camera (ScareFx "Door"), trừ sanity
+local function rollPunish(p: Player)
+	p:SetAttribute("RollCallMissedAt", workspace:GetServerTimeNow())
+	services.SanityService.Change(p, -ROLL.SanityLoss, "rollcall")
+	local root = rootOf(p)
+	if root == nil then
+		return
+	end
+	local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
+	local at = root.Position + look * ROLL.ScareDistance
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = {}
+	for _, other in services.NightDirector.Players() do
+		if other.Character then
+			table.insert(ignore, other.Character)
+		end
+	end
+	params.FilterDescendantsInstances = ignore
+	local hit = workspace:Raycast(at + Vector3.new(0, 3, 0), Vector3.new(0, -20, 0), params)
+	local feet = if hit then hit.Position else at - Vector3.new(0, 3, 0)
+	local spot = CFrame.lookAt(feet, Vector3.new(root.Position.X, feet.Y, root.Position.Z))
+	Net.FireClient("Fx", p, "Scare", "Door", spot)
+end
+
+-- Kết thúc điểm danh. punish: phạt người chưa có ô (hết giờ); false khi xong sớm hay bị huỷ
+local function endRollCall(punish: boolean, why: string)
+	local current = rollCall
+	if current == nil or (current.state ~= "Active" and current.state ~= "Pending") then
+		return
+	end
+	local wasActive = current.state == "Active"
+	current.state = "Done"
+	local missed: { string } = {}
+	if wasActive then
+		local required = rollRequired()
+		local spot = rollAssign(required)
+		if punish then
+			for _, p in required do
+				if spot[p] == nil then
+					table.insert(missed, p.Name)
+					rollPunish(p)
+				end
+			end
+		end
+		setNight("RollCallDoneAt", workspace:GetServerTimeNow())
+		local alarm = nightState ~= nil and nightState:GetAttribute("Alarm") == true
+		services.MonsterAI.SetMode(if alarm then "Alarm" else "Normal")
+	end
+	clearRollMarks()
+	services.NightClock.Release(ROLL_HOLD)
+	local who = if #missed > 0 then table.concat(missed, ", ") else "không ai"
+	print(`[EventDirector] Hết điểm danh ({why}); bị phạt: {who}`)
+end
+
+local function rollTick(current: RollCall)
+	while rollCall == current and current.state == "Active" do
+		if allTasksDone() then
+			endRollCall(false, "đã xong hết task")
+			return
+		end
+		local required = rollRequired()
+		local spot, count = rollAssign(required)
+		for _, p in services.NightDirector.Players() do
+			p:SetAttribute("RollCallSpot", spot[p])
+		end
+		setNight("RollCallCount", count)
+		setNight("RollCallTotal", #required)
+		if #required > 0 and count >= #required then
+			endRollCall(false, "đủ người")
+			return
+		end
+		if workspace:GetServerTimeNow() >= current.endsAt then
+			endRollCall(true, "hết giờ")
+			return
+		end
+		task.wait(ROLL_TICK)
+	end
+end
+
+local function startRollCall()
+	local current = rollCall
+	if current == nil or (current.state ~= "Waiting" and current.state ~= "Pending") then
+		return
+	end
+	if #rollSlots() == 0 then
+		warn("[EventDirector] Không có ô điểm danh (tag EventStation, Event = RollCall) trên map: bỏ qua điểm danh")
+		current.state = "Done"
+		services.NightClock.Release(ROLL_HOLD)
+		return
+	end
+	current.state = "Active"
+	current.endsAt = workspace:GetServerTimeNow() + ROLL.Seconds
+	services.NightClock.Hold(ROLL_HOLD)
+	services.MonsterAI.SetMode("Suppressed")
+	setNight("RollCallDoneAt", nil)
+	setNight("RollCallBy", current.endsAt)
+	print(`[EventDirector] Điểm danh: {ROLL.Seconds} giây, {#rollRequired()} người`)
+	task.spawn(rollTick, current)
+end
+
+startPendingRollCall = function()
+	local current = rollCall
+	if current and current.state == "Pending" then
+		startRollCall()
+	end
+end
+
+-- Tới mốc điểm danh
+local function onRollMark()
+	local current = rollCall
+	if current == nil or current.state ~= "Waiting" then
+		return
+	end
+	if allTasksDone() then
+		current.state = "Done"
+		print("[EventDirector] Tới giờ điểm danh nhưng đã xong hết task: bỏ qua")
+		return
+	end
+	services.NightClock.Hold(ROLL_HOLD)
+	local power = outage
+	if power and (power.state == "Warning" or power.state == "Out") then
+		current.state = "Pending"
+		print("[EventDirector] Tới giờ điểm danh lúc đang cúp điện: chờ sửa xong")
+		return
+	end
+	startRollCall()
+end
+
+-- Vào ca: thêm mốc điểm danh cho đồng hồ
+local function scheduleRollCall()
+	if rollCall then
+		endRollCall(false, "sang ca mới")
+	end
+	rollCall = nil
+	clearRollMarks()
+	setNight("RollCallDoneAt", nil)
+	for _, p in services.NightDirector.Players() do
+		p:SetAttribute("RollCallMissedAt", nil)
+	end
+	local night = services.NightDirector.Night()
+	local mark = ROLL.MinuteByNight[night]
+	if mark == nil then
+		return
+	end
+	rollCall = { night = night, mark = mark, state = "Waiting", endsAt = 0 }
+	services.NightClock.AddMark(mark)
+	print(`[EventDirector] Đêm {night}: điểm danh lúc {mark // 60}h{string.format("%02d", mark % 60)}`)
+end
+
+local function rollCallCommand(_p: Player, action: string?)
+	local current = rollCall
+	if current == nil then
+		print("[Debug] Đêm này không có điểm danh (Config.RollCall.MinuteByNight)")
+		return
+	end
+	if action == "now" then
+		if current.state == "Waiting" then
+			current.state = "Pending"
+			services.NightClock.Hold(ROLL_HOLD)
+			startRollCall()
+		end
+	elseif action == "end" then
+		endRollCall(true, "lệnh debug")
+	end
+	local left = math.max(0, math.ceil(current.endsAt - workspace:GetServerTimeNow()))
+	print(`[Debug] Điểm danh: {current.state} · mốc {current.mark} phút · {#rollSlots()} ô · còn {left} giây`)
+end
+
 -- Lệnh debug
 
 local function outageCommand(_p: Player, action: string?)
@@ -294,11 +592,16 @@ function EventDirector.Start()
 	end
 	registerStations()
 	services.DebugService.Register("outage", outageCommand)
+	services.DebugService.Register("rollcall", rollCallCommand)
 
 	services.NightClock.MarkReached:Connect(function(minute: number)
 		local current = outage
 		if current and current.state == "Waiting" and minute == current.mark then
 			announce()
+		end
+		local roll = rollCall
+		if roll and roll.state == "Waiting" and minute == roll.mark then
+			onRollMark()
 		end
 	end)
 
@@ -309,10 +612,14 @@ function EventDirector.Start()
 		nightState:GetAttributeChangedSignal("Phase"):Connect(function()
 			if nightState and nightState:GetAttribute("Phase") == "Night" then
 				task.defer(schedule) -- NightDirector gọi NightClock.Reset ngay sau khi đặt Phase: thêm mốc sau đó
+				task.defer(scheduleRollCall)
+			else
+				endRollCall(false, "hết pha Night") -- vào boss, hết đêm: huỷ điểm danh đang dở, không phạt
 			end
 		end)
 		if nightState:GetAttribute("Phase") == "Night" then
 			task.defer(schedule)
+			task.defer(scheduleRollCall)
 		end
 	end
 end

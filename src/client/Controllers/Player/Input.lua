@@ -42,7 +42,7 @@ local BINDINGS: { [Action]: { Enum.KeyCode } } = {
 	MinigameHit = { Enum.KeyCode.Space }, -- bấm trong mini game (Canh nhịp); HUD tắt nhảy khi đang chơi
 	MinigameExit = { Enum.KeyCode.Q }, -- thoát mini game, giữ tiến độ
 	CursorToggle = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl }, -- bấm Ctrl để thả / khoá chuột
-	Map = { Enum.KeyCode.M, Enum.KeyCode.Tab }, -- bấm M hoặc Tab mở / gập sơ đồ (Presentation/Minimap); Ctrl trái → Tab 02/12
+	Map = { Enum.KeyCode.Tab }, -- bấm M hoặc Tab mở / gập sơ đồ (Presentation/Minimap); Ctrl trái → Tab 02/12
 }
 
 -- Phím khi sổ tay nhiệm vụ đang mở (Presentation/Notebook, sổ một trang nên Q/E chỉ bị chặn). Context này ưu tiên cao hơn và Sink, nên Q/E/J không tới

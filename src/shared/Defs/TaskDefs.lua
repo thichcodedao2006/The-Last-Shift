@@ -109,7 +109,7 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Hold", Text = "Pick the main door lock", Minigame = "MG8", Lockpick = true },
 			{ Type = "Pickup", Text = "Take the control room key", TakesKey = true, Hold = 0.5 },
 			{ Type = "Hold", Text = "Open the control room", NeedsKey = true, Hold = 1 },
-			{ Type = "Hold", Text = "Shut down the electrical cabinet", Rhythm = 18, Noise = 40 },
+			{ Type = "Hold", Text = "Shut down the electrical cabinet", Minigame = "MG13", Noise = 40 }, -- node cần Kieu = "MG13"
 			{ Type = "Hold", Text = "Collect the microphones", Hold = 0.5 },
 		},
 	},
@@ -168,22 +168,22 @@ local Tasks: { [string]: TaskTemplate } = {
 	-- Đêm 2 · Tắt bếp, nhà ăn 21 (GDD v0.6 4.3.7 "Bếp quên tắt", làm gọn 13/12: bỏ nồi trào).
 	-- Lửa dưới bếp và hơi nồi là vật tag ChiaHienThi, ChayKhiDangLamNode (KeyRackService): xong bước thì tắt
 	TatBep = {
-		Name = "Tắt bếp",
+		Name = "Shut off the kitchen",
 		Kind = "Chain",
 		Steps = {
-			{ Type = "Repeat", Text = "Vặn tắt bếp", Minigame = "MG1" },
-			{ Type = "Hold", Text = "Đậy nồi", Hold = 1 },
-			{ Type = "Hold", Text = "Khoá van gas tổng", Hold = 1.5 },
+			{ Type = "Repeat", Text = "Turn off the burners", Minigame = "MG1" },
+			{ Type = "Hold", Text = "Cover the pot", Hold = 1 },
+			{ Type = "Hold", Text = "Close the main gas valve", Hold = 1.5 },
 		},
 	},
 	-- Đêm 2 · Tắt quạt, KTX 16, 18, 28 (GDD v0.6 4.3.7 "Tắt quạt, gấp chăn", làm gọn 13/12: bỏ gấp chăn).
 	-- Quạt tag ChiaHienThi, ImKhiXongNode: tắt xong thì im. Node đóng cửa có KhoaCuaKhiXong (DoorService)
 	TatQuat = {
-		Name = "Tắt quạt phòng ngủ",
+		Name = "Turn off the fans",
 		Kind = "Chain",
 		Steps = {
-			{ Type = "Repeat", Text = "Tắt quạt", Hold = 0.6 }, -- khớp tiếng công tắc 0,57 giây
-			{ Type = "Repeat", Text = "Đóng cửa phòng", Hold = 1 },
+			{ Type = "Repeat", Text = "Switch off the fan", Hold = 0.6 }, -- khớp tiếng công tắc 0,57 giây
+			{ Type = "Repeat", Text = "Close the room door", Hold = 1 },
 		},
 	},
 	-- Đêm 2, 3 · Làm sạch bia súng, trường bắn 36 (đổi từ "Thu bia" trong GDD, 15/12): lau từng bia tại chỗ
@@ -215,17 +215,19 @@ local Templates: { [string]: Template } = {
 	KiemKe = { Title = "Storehouse count", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "27" } }, -- Đêm 2 · B
 	SoatHoSo = { Title = "Records check", Main = true, Steps = { 1, 2, 1, 1, 1 }, Buildings = { "30" } }, -- Đêm 2 · C
 	DonPhong = { Title = "Platoon 9 room", Main = true, Steps = { 4, 3, 1, 1 }, Buildings = { "25" } }, -- Đêm 2 · D
-	TatBep = { Title = "Tắt bếp", Main = true, Steps = { 2, 1, 1 }, Buildings = { "21" } }, -- Đêm 2
-	TatQuat = { Title = "Tắt quạt", Main = true, Steps = { 3, 3 }, Buildings = { "16", "18", "28" } }, -- Đêm 2
-	LauBia = { Title = "Clean the targets", Main = false, Steps = { 3 }, Buildings = { "36" } }, -- Đêm 2, 3
+	TatBep = { Title = "Shut off the kitchen", Main = true, Steps = { 2, 1, 1 }, Buildings = { "21" } }, -- Đêm 2 (Tiến)
+	TatQuat = { Title = "Turn off the fans", Main = true, Steps = { 3, 3 }, Buildings = { "16", "18", "28" } }, -- Đêm 2 (Tiến)
+	LauBia = { Title = "Clean the targets", Main = false, Steps = { 3 }, Buildings = { "36" } }, -- Đêm 2 (Sang)
 }
 
 -- Mẫu được phép bốc theo đêm (Đêm 3 chưa thiết kế bước).
 -- Đêm 2 dùng lại KhoaVoi (KTX B2 17, nhóm KhoaVoi_17)
 local NightTemplates: { [number]: { string } } = {
 	[1] = { "ThuChiaXe", "KhoaVoi", "DonLop", "TatDenPha", "DongKhoi", "CatHoSo", "TatLoa" },
+
 	[2] = { "DoRadio", "KiemKe", "SoatHoSo", "DonPhong", "KhoaVoi", "DonLop", "TatBep", "TatQuat", "LauBia" },
-	[3] = { "LauBia" },
+
+	[3] = {},
 }
 
 -- Tên toà hiện trên HUD, tra theo mã toà (Attribute Building). Toà chưa có tên thì HUD ghi "Toà <mã>"
