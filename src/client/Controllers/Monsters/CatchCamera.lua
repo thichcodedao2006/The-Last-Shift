@@ -40,6 +40,72 @@ local function zoomShot(monster: Model): CFrame?
 	return CFrame.lookAt(face + forward.Unit * ZOOM_DISTANCE, face)
 end
 
+-- Quái có xương mặt (bone "headfront", rig Guard/Intruder art mới): camera đặt NGAY TRƯỚC mặt THẬT của quái
+-- (theo xương, chạy theo animation từng khung) và nhìn thẳng vào mặt, nên lúc nào cũng thấy mặt (Nam 20/12).
+-- - Không dùng hộp bao: MeshPart có xương không chạy theo animation, clip hù cúi thì mặt tụt khỏi khung.
+-- - Không đặt ở mắt người bị bắt: quái to (Intruder sâu ~4,6 stud) bắt ở cự ly ≤ 3,5 thì mắt nằm lọt trong thân nó.
+-- - Hướng đặt camera = hướng mặt đang quay (xương đầu → headfront), không nằm ngang: lúc hù Intruder gù, mặt
+--   úp xuống ~40°, đứng ngang trước mặt chỉ thấy đỉnh tấm bạt. Camera thấp hơn mặt, nhìn hất lên.
+-- Khoảng cách theo cỡ quái; có tường/sàn chắn thì kéo camera lại gần mặt.
+-- camera cách mặt = 0,35 × chiều cao quái (Guard 8,7 → 3,0; Intruder 9,8 → 3,4): xa hơn tầm vươn tay trong clip hù
+-- (tay Intruder vươn tới ~2,6 trước thân) để móng không quét qua camera
+local FACE_DISTANCE_PER_HEIGHT = 0.35
+local FACE_DISTANCE_MIN, FACE_DISTANCE_MAX = 2.2, 3.5
+local faceBones: { [Model]: Bone } = {}
+local faceDirs: { [Model]: Vector3 } = {} -- hướng mặt đã làm mượt (khỏi giật theo từng khung anim)
+local function faceShot(monster: Model): CFrame?
+	local root = monster.PrimaryPart
+	local bone = faceBones[monster]
+	if bone == nil or bone.Parent == nil then
+		local found = monster:FindFirstChild("headfront", true)
+		bone = if found and found:IsA("Bone") then found else nil
+		if bone then
+			faceBones[monster] = bone
+		end
+	end
+	if monster.Parent == nil or root == nil or bone == nil then
+		return nil
+	end
+	local forward = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	if forward.Magnitude < 0.01 then
+		return nil
+	end
+	forward = forward.Unit
+	local face = bone.TransformedWorldCFrame.Position
+	local dir = forward
+	local headBone = bone.Parent
+	if headBone and headBone:IsA("Bone") then
+		local d = face - headBone.TransformedWorldCFrame.Position
+		if d.Magnitude > 0.01 and d.Unit:Dot(forward) > 0.2 then
+			dir = d.Unit
+		end
+	end
+	local last = faceDirs[monster]
+	if last then
+		dir = last:Lerp(dir, 0.25).Unit
+	end
+	faceDirs[monster] = dir
+	local _, size = monster:GetBoundingBox()
+	local distance = math.clamp(size.Y * FACE_DISTANCE_PER_HEIGHT, FACE_DISTANCE_MIN, FACE_DISTANCE_MAX)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { monster, player.Character :: Instance }
+	-- Không lùi quá chỗ người bị bắt đang đứng: khoảng giữa mặt quái và người chắc chắn trống (quái vừa đi tới đó),
+	-- còn sau lưng người có thể là tường/biển. Raycast không đủ: nhiều part tắt CanQuery (vd biển "BẢO VỆ"
+	-- nhà 41) nên tia đi xuyên, camera chui vào trong biển (Nam báo 20/12 16:03).
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		local along = (head.Position - face):Dot(dir)
+		distance = math.min(distance, math.max(along, 0.8))
+	end
+	local hit = workspace:Raycast(face, dir * distance, params)
+	if hit then
+		distance = math.max(0.8, (hit.Position - face).Magnitude - 0.3)
+	end
+	return CFrame.lookAt(face + dir * distance, face)
+end
+
 -- Quái hù từ xa (attribute HuTuXa, vd Shade: clip Hù lao ~8,7 stud vào người): camera giữ ở mắt người bị bắt,
 -- quay nhìn thẳng mặt quái lúc bắt (đứng yên), để cú lao đâm thẳng vào màn hình (Nam 20/12)
 local function eyeShot(monster: Model): CFrame?
@@ -105,6 +171,7 @@ local function stopMoving()
 end
 
 local function play(monster: Model, seconds: number)
+	faceDirs[monster] = nil
 	playing += 1
 	local token = playing
 	-- Âm hù theo loại quái (AudioDefs.Monsters[Kind].CatchStinger)
@@ -121,7 +188,7 @@ local function play(monster: Model, seconds: number)
 	local fixed = if monster:GetAttribute("HuTuXa") == true then eyeShot(monster) else nil
 	RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
 	RunService:BindToRenderStep(RENDER_STEP_NAME, RENDER_PRIORITY, function()
-		local shot = fixed or zoomShot(monster)
+		local shot = fixed or faceShot(monster) or zoomShot(monster)
 		if shot == nil then
 			return
 		end

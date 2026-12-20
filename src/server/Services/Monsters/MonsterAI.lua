@@ -1121,6 +1121,25 @@ local function catch(monster: Monster, p: Player)
 		root.Anchored = true
 		local here = monster.root.Position
 		local face = Vector3.new(catchPos.X, here.Y, catchPos.Z)
+		-- (20/12) Quái có attribute CatchStandoff (stud): lùi ra cách người bị bắt đúng chừng đó (không lùi xuyên tường).
+		-- Clip hù của Guard/Intruder chồm mặt tới trước, CatchCamera đặt camera giữa mặt quái và người: cần chỗ trống
+		local standoff = monster.model:GetAttribute("CatchStandoff")
+		local away = Vector3.new(here.X - catchPos.X, 0, here.Z - catchPos.Z)
+		if typeof(standoff) == "number" and away.Magnitude > 0.05 and away.Magnitude < standoff then
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { monster.model, p.Character :: Instance }
+			local from = Vector3.new(catchPos.X, here.Y, catchPos.Z)
+			local want = standoff
+			local hit = workspace:Raycast(from, away.Unit * (standoff + 1.5), params)
+			if hit then
+				want = math.min(standoff, (hit.Position - from).Magnitude - 1.5)
+			end
+			if want > away.Magnitude then
+				here = from + away.Unit * want
+				monster.root.AssemblyLinearVelocity = Vector3.zero
+			end
+		end
 		if (face - here).Magnitude > 0.1 then
 			monster.root.CFrame = CFrame.lookAt(here, face)
 		end
