@@ -749,7 +749,7 @@ Config.Minimap = {
 -- Trận boss Shade (Nam · Services/Night/BossService). Số gốc theo bản thiết kế của Sang ("Trận boss Shade kho 27"),
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
 Config.Boss = {
-	FightSeconds = 300,             -- ✻ đồng hồ trận 5:00 (3:00 → 5:00, Nam 19/12)
+	FightSeconds = 240,             -- ✻ đồng hồ trận 4:00 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12)
 	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
 	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
 	TickSeconds = 0.1,
@@ -757,8 +757,11 @@ Config.Boss = {
 	LightRadius = 22,               -- ✻ stud: bán kính vùng sáng mỗi đèn (ngang), Shade không vào
 
 	UniformsPerPlayer = 3,          -- mỗi người phải mang đủ bấy nhiêu bộ (4 người: 12 bộ)
-	CarrySpeed = { 0.85, 0.70, 0.55 }, -- hệ số tốc độ (đi lẫn chạy) khi mang 1 / 2 / 3 bộ (Nam chốt 17/12)
-	DropRadius = 4,                 -- stud: gục thì các bộ đang mang rơi quanh chỗ gục trong bán kính này
+	-- ✻ hệ số tốc độ người chơi (đi lẫn chạy) suốt trận khi mang 0 / 1 / 2 / 3 bộ (góp ý 20/12: nhanh hơn cho hợp cỡ map,
+	-- mang nặng bớt chậm; cũ { 1, 0.85, 0.70, 0.55 })
+	CarrySpeed = { 1.1, 1.05, 1.0, 0.95 },
+	DropOnDown = 1,                 -- ✻ gục thì rơi bấy nhiêu bộ tại chỗ, số còn lại về chỗ cũ (góp ý 20/12, chỉnh lại cho 2+ người)
+	DropRadius = 4,                 -- stud: bộ rơi tại chỗ nằm quanh chỗ gục trong bán kính này
 	PickHoldSeconds = 1,            -- ✻ giữ E nhặt 1 bộ
 	PickRange = 8,
 	ExtraOnFloor = 1,               -- ✻ gói trên sàn = số bộ cả nhóm còn thiếu + 1
@@ -780,21 +783,29 @@ Config.Boss = {
 	CutOffSeconds = 30,             -- ✻ tắt, cầu dao khoá
 	WarnBlinkPerSecond = 1.6,       -- đèn sắp bị cắt chớp chậm
 	CutCount = { 2, 2, 3, 4 },      -- ✻ số đèn bị cắt mỗi đợt (sảnh gấp đôi, 11 đèn có cầu dao)
-	SwitchHoldSeconds = { 9, 12, 15, 15 }, -- ✻ giữ E ở cầu dao
+	-- Vùng sáng (góp ý 20/12, thay cầu dao bật tắt): mỗi đèn có cầu dao là một vùng, thanh tiến độ 0–1. Giữ E vặn
+	-- thì thanh lên; thả ra thì thanh tụt chậm. Thanh từ ZoneLitAt trở lên thì vùng sáng. Đợt cắt đèn: vùng tắt ngay,
+	-- thanh tụt về 0 trong ZoneCutDrainSeconds. Thắng = mọi người đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
+	SwitchHoldSeconds = { 9, 12, 15, 15 }, -- ✻ giây vặn thanh từ 0 lên đầy
+	ZonesToWin = { 3, 4, 5, 6 },    -- ✻ số vùng phải sáng cùng lúc để mở cổng
+	ZoneLitAt = 0.7,                -- thanh từ mức này trở lên thì vùng có đèn
+	ZoneDrainSeconds = 150,         -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây (đầy → tắt ≈ 45 giây)
+	ZoneCutDrainSeconds = 5,        -- ✻ đợt cắt đèn: thanh về 0 trong bấy nhiêu giây
 	SelfReviveSeconds = { 15, 20, 30, 30 }, -- ✻ nằm bò tự đứng dậy sau bấy nhiêu giây
 	DarkPointSpacing = 6,           -- stud: lưới điểm lượn của Shade trên sàn sảnh boss
-	ShadeChaseBase = 11,            -- ✻ đuổi = 11 + 1,5 × số người
-	ShadeChasePerPlayer = 1.5,
 	ShadeWanderRatio = 0.55,        -- ✻ lượn = 55% tốc độ đuổi
 	ShadeSightRange = 20,           -- ✻ thấy người trong tối trong bấy nhiêu stud thì đuổi
 
-	-- Shade mạnh dần (Nam chốt 17/12)
-	ShadePhaseAt = { 1 / 3, 2 / 3 }, -- cả nhóm mang đủ chừng này phần số bộ thì Shade lên nấc 1, 2 (chỉ lên)
-	ShadePhaseSpeed = { 1, 1.12, 1.25 }, -- ✻ hệ số tốc độ Shade ở nấc 0 / 1 / 2 (Config.Shade<n>_<nấc>)
-	ShadeEscapeSpeedMult = 0.85,    -- ✻ cổng mở: Shade xuyên vật, không sợ sáng, tốc độ = đuổi nấc 0 × hệ số này
+	-- Shade nhanh theo số bộ cả nhóm đang mang (góp ý 20/12). Nấc = số bộ đang mang × 3 / số bộ cần (solo: nấc = số bộ),
+	-- lên xuống theo số bộ; nấc 3 = cổng mở (mọi người đủ bộ). Tốc độ đuổi nấc k = RunSpeed × CarrySpeed[k] × ShadeVsRun[k]:
+	-- nấc 0 chậm hơn người chơi, nấc 1 bằng, nấc 3 nhanh hơn (Config.Shade_<nấc>)
+	ShadeVsRun = { 0.88, 1.0, 1.04, 1.08 }, -- ✻
 	ShadeEscapeRetreatSeconds = 8,  -- ✻ cổng mở: bắt xong thì lang thang bấy nhiêu giây rồi mới đuổi tiếp
 	ShadeEscapeRoamAway = 35,       -- stud: lúc lang thang ưu tiên điểm cách người chơi ít nhất chừng này
-	ShadeCatchRange = 3.5,          -- stud: lúc cổng mở (Shade tự lái) tới gần bấy nhiêu là bắt
+	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao
+	-- ~8,7 stud tới trước, nên tầm 11 thì mặt Shade dừng cách mắt người bị bắt ~2 stud (vừa khung hình)
+	ShadeScareRange = 11,           -- ✻
+	ShadeCatchRange = 11,           -- stud: lúc cổng mở (Shade tự lái) tới gần bấy nhiêu là bắt (= ShadeScareRange; cũ 3,5)
 	ShadeEatSeconds = 4,            -- ✻ Shade đứng ở mép vùng sáng một đèn bấy nhiêu giây thì đèn bị ăn…
 	ShadeEatEdge = 4,               -- ✻ …"mép" = từ LightRadius - 1 tới LightRadius + bấy nhiêu stud
 	ShadeEatFlickerSeconds = 1.5,   -- đèn chập bấy nhiêu giây rồi tắt (gạt cầu dao lúc này thì cứu được)
@@ -812,15 +823,20 @@ Config.Boss = {
 	CutFlashlightFlicks = 3,        -- đợt cắt đèn: đèn pin cả nhóm chập bấy nhiêu lần liền (mỗi lần Flashlight.FlickSeconds)
 }
 
--- Shade<n>_<nấc>: loại quái MonsterAI cho trận boss (n = số người vào trận 1–4, nấc 0–2 theo tiến độ).
--- MonsterAI đọc qua tuning như Guard.
-local function shadeFor(players: number, speedMult: number)
+-- Tốc độ đuổi của Shade ở nấc 0–3 (BossService tính lại nấc 3 lúc cổng mở cùng công thức)
+local function shadeChaseSpeed(level: number): number
 	local boss = Config.Boss
-	local chase = (boss.ShadeChaseBase + boss.ShadeChasePerPlayer * players) * speedMult
+	return Config.Stamina.RunSpeed * boss.CarrySpeed[level + 1] * boss.ShadeVsRun[level + 1]
+end
+
+-- Shade_<nấc>: loại quái MonsterAI cho trận boss (nấc 0–2 theo tiến độ). MonsterAI đọc qua tuning như Guard.
+local function shadeFor(level: number)
+	local boss = Config.Boss
+	local chase = shadeChaseSpeed(level)
 	return {
-		PatrolSpeed = math.floor(chase * boss.ShadeWanderRatio * 10 + 0.5) / 10, -- nấc 0: 6,9 / 7,7 / 8,5 / 9,4
+		PatrolSpeed = math.floor(chase * boss.ShadeWanderRatio * 10 + 0.5) / 10,
 		ChaseStartSpeed = chase,  -- không tăng tốc dần
-		ChaseSpeed = chase,       -- nấc 0: 12,5 / 14 / 15,5 / 17
+		ChaseSpeed = chase,       -- nấc 0 / 1 / 2: 19,4 / 21 / 20,8 (người chơi chạy 22 / 21 / 20)
 		AlertSeconds = 0.3,
 		SightRange = boss.ShadeSightRange,
 		SightAngle = 220,
@@ -828,15 +844,14 @@ local function shadeFor(players: number, speedMult: number)
 		LoseTrackSeconds = 3,
 		LoseQuietSeconds = 2,     -- ✻ mất dấu (người vào vùng sáng): đứng 2 giây rồi lượn tiếp
 		CatchQuietSeconds = 5,
+		CatchRange = boss.ShadeScareRange, -- hù từ xa (MonsterAI đọc qua tuning)
 		AgentRadius = 1,
 		AgentHeight = 6.5,
 		PatrolAgentRadius = 1.5,
 	}
 end
-for players = 1, 4 do
-	for level, mult in Config.Boss.ShadePhaseSpeed do
-		(Config :: any)[`Shade{players}_{level - 1}`] = shadeFor(players, mult)
-	end
+for level = 0, #Config.Boss.ShadeVsRun - 2 do
+	(Config :: any)[`Shade_{level}`] = shadeFor(level)
 end
 -- Không cho phép service ghi vào config (chỉ đọc)
 local function deepFreeze<T>(t: T): T

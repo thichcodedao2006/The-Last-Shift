@@ -11,6 +11,10 @@
 -- Attribute BaseSpeed (stud/giây) trên Walk/Run/Chase là tốc độ mà clip được làm, để chỉnh tốc độ phát cho
 -- chân không trượt (mặc định Walk = PatrolSpeed, Run và Chase = ChaseSpeed). BaseSpeed càng nhỏ, bước càng nhanh.
 -- Animation phải được upload dưới chủ sở hữu game (group SE370_4), nếu không sẽ không chạy.
+-- Attribute DoiGocCuoi (Vector3, stud, hệ toạ độ HumanoidRootPart: -Z là phía trước) trên Scare: clip có dời thân
+-- (Shade_Hu lao ~8,7 stud). Hết cảnh bắt thì dời HumanoidRootPart đúng đoạn đó và tắt clip ngay, thân đứng y
+-- chỗ cuối cú lao thay vì giật ngược về chỗ cũ (Nam 20/12)
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -22,6 +26,9 @@ local FADE = 0.2                    -- giây chuyển giữa 2 animation
 local IDLE_BELOW = 1                -- stud/giây: chậm hơn thì coi như đứng yên
 local MIN_RATE, MAX_RATE = 0.5, 1.6 -- giới hạn tốc độ phát của Walk/Run/Chase
 local HOLD_BEFORE_END = 0.1         -- giây: clip không lặp dừng ở đây để giữ khung cuối
+-- giây: tắt dần clip Scare khi hết cảnh bắt. Clip Scare của Shade dời hông ~2 stud, tắt nhanh thì thân bật ngược
+-- về chỗ cũ (góp ý 20/12: "model bị giật ra sau khi hù")
+local SCARE_FADE_OUT = 0.8
 
 -- Tên clip → lặp hay không, độ ưu tiên
 local CLIPS: { [string]: { looped: boolean, priority: Enum.AnimationPriority } } = {
@@ -72,6 +79,7 @@ type Rig = {
 	tracks: { [string]: AnimationTrack },
 	baseSpeed: { [string]: number },
 	current: string?,
+	scareShift: Vector3?,
 }
 
 local services: { [string]: any } = {}
@@ -111,6 +119,10 @@ local function load(model: Model): Rig?
 					then base
 					elseif name == "Walk" then m.PatrolSpeed
 					else m.ChaseSpeed
+				local shift = animation:GetAttribute("DoiGocCuoi")
+				if name == "Scare" and typeof(shift) == "Vector3" then
+					rig.scareShift = shift
+				end
 			else
 				warn(`[MonsterAnimation] {model.Name}: không nạp được {name} ({animation.AnimationId})`)
 			end
@@ -158,6 +170,34 @@ local function pick(rig: Rig, model: Model, speed: number): string?
 	return if t.Chase then "Chase" elseif t.Run then "Run" else nil
 end
 
+-- Dời HumanoidRootPart theo đoạn thân đã lao trong clip (chỉ ngang), không xuyên tường
+local function applyShift(model: Model, shift: Vector3)
+	local root = model:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		return
+	end
+	local move = root.CFrame:VectorToWorldSpace(Vector3.new(shift.X, 0, shift.Z))
+	move = Vector3.new(move.X, 0, move.Z)
+	local length = move.Magnitude
+	if length < 0.05 then
+		return
+	end
+	local ignore: { Instance } = { model }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	local hit = workspace:Raycast(root.Position, move, params)
+	if hit then
+		length = math.max(0, (hit.Position - root.Position).Magnitude - 1)
+	end
+	root.CFrame = root.CFrame + move.Unit * length
+end
+
 local function update()
 	for _, model in services.MonsterAI.All() do
 		if model.Parent ~= workspace then
@@ -191,7 +231,12 @@ local function update()
 		local restart = name ~= nil and name == current and CLIPS[name].looped and not rig.tracks[name].IsPlaying
 		if name ~= current or restart then
 			if current and current ~= name then
-				rig.tracks[current]:Stop(FADE)
+				if current == "Scare" and rig.scareShift then
+					rig.tracks[current]:Stop(0)
+					applyShift(model, rig.scareShift)
+				else
+					rig.tracks[current]:Stop(if current == "Scare" then SCARE_FADE_OUT else FADE)
+				end
 			end
 			if name then
 				rig.tracks[name]:Play(FADE, 1, 1) -- tốc độ 1: xóa AdjustSpeed(0) của lần giữ khung trước
