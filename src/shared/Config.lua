@@ -784,18 +784,18 @@ Config.Boss = {
 	HauntSafeFromSpawn = 20,        -- stud: không chọn cụm đồ gần chỗ đứng đầu trận
 
 	CutFirstWarnSeconds = 20,       -- ✻ đợt cắt đèn đầu báo lúc 0:20 trận…
-	CutIntervalSeconds = 50,        -- ✻ …rồi mỗi 50 giây một đợt (đợt phải tắt xong trước khi hết giờ)
+	CutIntervalSeconds = 70,        -- ✻ …rồi mỗi 70 giây (50 → 70, cân bằng 21/12: 3 đợt thay 4, báo không chồng nhau) một đợt (đợt phải tắt xong trước khi hết giờ)
 	CutWarnSeconds = 60,            -- ✻ báo trước
-	CutOffSeconds = 30,             -- ✻ tắt, cầu dao khoá
+	CutOffSeconds = 15,             -- ✻ tắt, cầu dao khoá (30 → 15, cân bằng 21/12)
 	WarnBlinkPerSecond = 1.6,       -- đèn sắp bị cắt chớp chậm
 	CutCount = { 2, 2, 3, 4 },      -- ✻ số đèn bị cắt mỗi đợt (sảnh gấp đôi, 11 đèn có cầu dao)
 	-- Vùng sáng (góp ý 20/12, thay cầu dao bật tắt): mỗi đèn có cầu dao là một vùng, thanh tiến độ 0–1. Giữ E vặn
 	-- thì thanh lên; thả ra thì thanh tụt chậm. Thanh từ ZoneLitAt trở lên thì vùng sáng. Đợt cắt đèn: vùng tắt ngay,
 	-- thanh tụt về 0 trong ZoneCutDrainSeconds. Thắng = mọi người đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
-	SwitchHoldSeconds = { 9, 12, 15, 15 }, -- ✻ giây vặn thanh từ 0 lên đầy
+	SwitchHoldSeconds = { 6, 8, 10, 10 }, -- ✻ giây vặn thanh từ 0 lên đầy (cũ { 9, 12, 15, 15 }, cân bằng 21/12)
 	ZonesToWin = { 3, 4, 5, 6 },    -- ✻ số vùng phải sáng cùng lúc để mở cổng
 	ZoneLitAt = 0.7,                -- thanh từ mức này trở lên thì vùng có đèn
-	ZoneDrainSeconds = 150,         -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây (đầy → tắt ≈ 45 giây)
+	ZoneDrainSeconds = 240,         -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây (đầy → tắt ≈ 72 giây; cũ 150)
 	ZoneCutDrainSeconds = 5,        -- ✻ đợt cắt đèn: thanh về 0 trong bấy nhiêu giây
 	SelfReviveSeconds = { 15, 20, 30, 30 }, -- ✻ nằm bò tự đứng dậy sau bấy nhiêu giây
 	DarkPointSpacing = 6,           -- stud: lưới điểm lượn của Shade trên sàn sảnh boss
