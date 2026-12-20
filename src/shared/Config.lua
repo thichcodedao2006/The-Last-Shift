@@ -755,7 +755,7 @@ Config.Minimap = {
 -- Trận boss Shade (Nam · Services/Night/BossService). Số gốc theo bản thiết kế của Sang ("Trận boss Shade kho 27"),
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
 Config.Boss = {
-	FightSeconds = 240,             -- ✻ đồng hồ trận 4:00 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12)
+	FightSeconds = 270,             -- ✻ đồng hồ trận 4:30 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12; 4:00 → 4:30, 21/12)
 	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
 	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
 	TickSeconds = 0.1,
@@ -806,7 +806,7 @@ Config.Boss = {
 	-- Shade nhanh theo số bộ cả nhóm đang mang (góp ý 20/12). Nấc = số bộ đang mang × 3 / số bộ cần (solo: nấc = số bộ),
 	-- lên xuống theo số bộ; nấc 3 = cổng mở (mọi người đủ bộ). Tốc độ đuổi nấc k = RunSpeed × CarrySpeed[k] × ShadeVsRun[k]:
 	-- nấc 0 chậm hơn người chơi, nấc 1 bằng, nấc 3 nhanh hơn (Config.Shade_<nấc>)
-	ShadeVsRun = { 0.88, 1.0, 1.04, 1.08 }, -- ✻
+	ShadeVsRun = { 0.91, 1.03, 1.07, 1.11 }, -- ✻ (cũ { 0.88, 1.0, 1.04, 1.08 }, +0,03 ngày 21/12)
 	ShadeEscapeRetreatSeconds = 8,  -- ✻ cổng mở: bắt xong thì lang thang bấy nhiêu giây rồi mới đuổi tiếp
 	ShadeEscapeRoamAway = 35,       -- stud: lúc lang thang ưu tiên điểm cách người chơi ít nhất chừng này
 	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao
@@ -844,7 +844,7 @@ local function shadeFor(level: number)
 	return {
 		PatrolSpeed = math.floor(chase * boss.ShadeWanderRatio * 10 + 0.5) / 10,
 		ChaseStartSpeed = chase,  -- không tăng tốc dần
-		ChaseSpeed = chase,       -- nấc 0 / 1 / 2: 19,4 / 21 / 20,8 (người chơi chạy 22 / 21 / 20)
+		ChaseSpeed = chase,       -- nấc 0 / 1 / 2: 20 / 21,6 / 21,4 (người chơi chạy 22 / 21 / 20)
 		AlertSeconds = 0.3,
 		SightRange = boss.ShadeSightRange,
 		SightAngle = 220,
