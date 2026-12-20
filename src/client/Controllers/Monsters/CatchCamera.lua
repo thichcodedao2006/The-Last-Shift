@@ -128,6 +128,94 @@ local function eyeShot(monster: Model): CFrame?
 	return CFrame.lookAt(head.Position, face)
 end
 
+-- Ánh sáng hắt lên mặt lúc hù (quái có attribute AnhSangHu = Color3, vd Shade đỏ; Nam 20/12).
+-- Chỉ chạy ở client người bị bắt: 1 part vô hình dưới Camera mang SpotLight rọi vào mặt THẬT của quái
+-- (xương headfront, bám theo clip Hù từng khung) từ phía camera, hơi thấp để hắt ngược lên kiểu phim kinh dị,
+-- thêm PointLight nhỏ sát mặt cho cảm giác mặt tự phát sáng. Bật loé nhanh, chập chờn, tắt dần cuối cảnh.
+local GLOW_STEP_NAME = "CatchGlow"
+local GLOW_RISE = 0.08 -- giây bật lên
+local GLOW_FADE = 0.4 -- giây tắt dần cuối
+local GLOW_FROM_FACE = 1.6 -- đèn đặt trước mặt bấy nhiêu stud (về phía camera)
+local GLOW_BELOW = 0.9 -- và thấp hơn mặt bấy nhiêu stud
+local glowPart: BasePart? = nil
+local function stopGlow()
+	RunService:UnbindFromRenderStep(GLOW_STEP_NAME)
+	if glowPart then
+		glowPart:Destroy()
+		glowPart = nil
+	end
+end
+local function startGlow(monster: Model, seconds: number, token: number)
+	stopGlow()
+	local color = monster:GetAttribute("AnhSangHu")
+	if typeof(color) ~= "Color3" then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local part = Instance.new("Part")
+	part.Name = "AnhSangHu"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Transparency = 1
+	part.Size = Vector3.new(0.2, 0.2, 0.2)
+	local spot = Instance.new("SpotLight")
+	spot.Color = color
+	spot.Face = Enum.NormalId.Front
+	spot.Angle = 55
+	spot.Range = 5.5 -- ngắn: dồn sáng vào mặt, không hắt vòng đỏ to lên tường sau lưng
+	spot.Shadows = false
+	spot.Brightness = 0
+	spot.Parent = part
+	local point = Instance.new("PointLight")
+	point.Color = color
+	point.Range = 3.5
+	point.Shadows = false
+	point.Brightness = 0
+	point.Parent = part
+	part.Parent = camera
+	glowPart = part
+	local peakSpot = tonumber(monster:GetAttribute("AnhSangHuDoSang")) or 8
+	local started = os.clock()
+	RunService:BindToRenderStep(GLOW_STEP_NAME, RENDER_PRIORITY + 1, function()
+		local t = os.clock() - started
+		if token ~= playing or t > seconds or monster.Parent == nil then
+			stopGlow()
+			return
+		end
+		local bone = faceBones[monster]
+		if bone == nil or bone.Parent == nil then
+			local found = monster:FindFirstChild("headfront", true)
+			bone = if found and found:IsA("Bone") then found else nil
+			if bone then
+				faceBones[monster] = bone
+			end
+		end
+		local face: Vector3
+		if bone then
+			face = bone.TransformedWorldCFrame.Position
+		else
+			local cf, size = monster:GetBoundingBox()
+			face = cf.Position + Vector3.new(0, size.Y / 2 - FACE_BELOW_TOP, 0)
+		end
+		local toCam = camera.CFrame.Position - face
+		local flat = Vector3.new(toCam.X, 0, toCam.Z)
+		if flat.Magnitude < 0.05 then
+			return
+		end
+		local away = math.min(GLOW_FROM_FACE, flat.Magnitude * 0.6) -- mặt lao sát camera thì kéo đèn lại
+		local pos = face + flat.Unit * away - Vector3.new(0, GLOW_BELOW, 0)
+		part.CFrame = CFrame.lookAt(pos, face)
+		local level = math.clamp(t / GLOW_RISE, 0, 1) * math.clamp((seconds - t) / GLOW_FADE, 0, 1)
+		local flicker = 0.8 + 0.2 * math.noise(t * 9, token) + (if math.random() < 0.04 then -0.35 else 0)
+		level *= math.clamp(flicker, 0.3, 1.1)
+		spot.Brightness = peakSpot * level
+		point.Brightness = peakSpot * 0.35 * level
+	end)
+end
+
 -- Bật/tắt điều khiển di chuyển của PlayerModule mặc định (nếu có)
 local function setControls(enabled: boolean)
 	-- Không chờ: place này không phải lúc nào cũng có PlayerModule (WaitForChild sẽ treo cả cảnh bị bắt).
@@ -186,6 +274,7 @@ local function play(monster: Model, seconds: number)
 	local started = os.clock()
 	local from = camera.CFrame
 	local fixed = if monster:GetAttribute("HuTuXa") == true then eyeShot(monster) else nil
+	startGlow(monster, seconds, token)
 	RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
 	RunService:BindToRenderStep(RENDER_STEP_NAME, RENDER_PRIORITY, function()
 		local shot = fixed or faceShot(monster) or zoomShot(monster)
@@ -223,6 +312,7 @@ function CatchCamera.Start()
 	player.CharacterRemoving:Connect(function()
 		playing += 1
 		RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
+		stopGlow()
 		setControls(true)
 	end)
 end
