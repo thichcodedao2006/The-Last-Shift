@@ -23,8 +23,8 @@
 --       · Đèn pin: đang bật đèn pin ở chỗ tối thì Shade thấy từ xa (FlashlightBaitRange) và dí ngay; Shade lại gần
 --         thì đèn pin chập chờn; rọi thẳng vào Shade BeamSeconds thì Shade khựng BeamStunSeconds nhưng mất sanity,
 --         hết khựng Shade lao vào người đó. Đợt cắt đèn làm đèn pin cả nhóm chập vài giây.
---       · Cổng mở: Shade không sợ sáng nữa và đi xuyên vật (BossService tự lái, MonsterAI.SetHeld), lao thẳng tới
---         người gần nhất; vẫn bị đèn pin làm khựng.
+--       · Cổng mở: Shade lên nấc cuối (Shade_3), không sợ sáng nữa, dí như quái thường (tìm đường, tường che tầm
+--         nhìn); vẫn bị đèn pin làm khựng.
 --   - Đồ bị ám: mỗi lượt chọn Config.Boss.HauntCount cụm đồ (Model có Attribute BossHauntable). Người chơi NHÌN vào
 --     cụm đó (trong HauntViewRange stud, lệch hướng nhìn tối đa HauntLookAngle độ, không bị che; hướng nhìn lấy từ
 --     FlashlightService.Look như gương bị ám của ScareService) thì nó rung lắc kèm tiếng lạch cạch (không thông báo).
@@ -40,7 +40,6 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -49,7 +48,7 @@ local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 
 local LOOT_TAG = "BossLoot"
 local SWITCH_TAG = "BossSwitch"
-local SHADE_TEMPLATE = "Shade" -- ServerStorage/Monsters/Shade: model mẫu, clone thành Shade_0..Shade_2
+local SHADE_TEMPLATE = "Shade" -- ServerStorage/Monsters/Shade: model mẫu, clone thành Shade_0..Shade_3
 local DOOR_LAMP = "Cua"
 local SPEED_ID = "boss_carry"
 local LAMP_OFF_COLOR = Color3.fromRGB(40, 38, 34)
@@ -121,11 +120,7 @@ local cuts: { Cut } = {}
 local shade: Model? = nil
 local shadeKind = "Shade_0"
 local phase = 0 -- nấc Shade trong lượt: 0, 1, 2 (theo số bộ đang mang); cổng mở là nấc 3
-local escapeConn: RBXScriptConnection? = nil -- lái Shade xuyên vật lúc cổng mở
 local stunUntil = 0 -- Shade đang khựng (đèn pin) tới mốc này (os.clock)
-local escapePauseUntil = 0 -- Shade vừa bắt người lúc cổng mở: đứng lại tới mốc này
-local escapeRoamUntil = 0 -- cổng mở, vừa bắt xong: lang thang (không đuổi) tới mốc này
-local escapeRoamGoal: Vector3? = nil -- điểm đang lang thang tới lúc cổng mở
 local beamTime: { [Player]: number } = {} -- giây đã rọi đèn pin liên tục vào Shade
 local beamReadyAt: { [Player]: number } = {}
 local baitReadyAt: { [Player]: number } = {}
@@ -184,7 +179,7 @@ local function placeForScare(model: Model, p: Player)
 	local pos = Vector3.new(target.Position.X, here.Y, target.Position.Z) + dir * want
 	-- (21/12) Neo gốc Shade suốt cảnh hù: vị trí/hướng vừa đặt đi sang máy người chơi theo đường thuộc tính, tới TRƯỚC
 	-- Fx "Caught" (không như vật lý thường, lag thì tới sau), và không bị Humanoid xoay lệch giữa chừng. Clip Hù lao
-	-- theo hướng gốc Shade, CatchCamera khoá camera theo đúng hướng đó. Cổng mở thì gốc vốn đã neo (startEscapeDrive).
+	-- theo hướng gốc Shade, CatchCamera khoá camera theo đúng hướng đó.
 	local wasAnchored = root.Anchored
 	root.Anchored = true
 	root.CFrame = CFrame.lookAt(pos, Vector3.new(target.Position.X, here.Y, target.Position.Z))
@@ -193,8 +188,8 @@ local function placeForScare(model: Model, p: Player)
 		scareHoldToken += 1
 		local my = scareHoldToken
 		task.delay(Config.Monster.CatchScareSeconds, function()
-			-- Lần hù sau hoặc lái lúc cổng mở đã giữ neo thì để yên
-			if my == scareHoldToken and escapeConn == nil and root.Parent then
+			-- Lần hù sau đã giữ neo thì để yên
+			if my == scareHoldToken and root.Parent then
 				root.Anchored = false
 				-- Neo xong thì quyền vật lý về tự động: trả lại cho server như MonsterAI đặt lúc sinh quái
 				pcall(function()
@@ -770,6 +765,17 @@ local function setup()
 		ensureShadeKind(kind)
 		services.MonsterAI.SetBehavior(kind, behavior)
 	end
+	-- Nấc cuối (cổng mở): không sợ sáng, dí người trong trận ở bất cứ đâu (vẫn phải thấy được)
+	local top = kindFor(#B.ShadeVsRun - 1)
+	ensureShadeKind(top)
+	services.MonsterAI.SetBehavior(top, {
+		roam = behavior.roam,
+		mayChase = function(_m: Model, p: Player): boolean
+			return fighting and inFight[p] == true
+		end,
+		rejoinPoints = behavior.rejoinPoints,
+		onCatch = behavior.onCatch,
+	})
 
 	services.InteractionService.Register(LOOT_TAG, {
 		HoldSeconds = B.PickHoldSeconds,
@@ -921,13 +927,6 @@ local function resetLamps()
 	end
 end
 
-local function stopEscapeDrive()
-	if escapeConn then
-		escapeConn:Disconnect()
-		escapeConn = nil
-	end
-end
-
 local function spawnShade(at: CFrame?)
 	if shade and shade.Parent then
 		shade:Destroy()
@@ -1047,147 +1046,6 @@ local function updatePhase()
 	print(`[BossService] Shade {if up then "lên" else "xuống"} nấc {phase} ({shadeKind})`)
 end
 
--- Bắt người lúc cổng mở (Shade tự lái): hù camera như MonsterAI rồi gục
-local function escapeCatch(p: Player)
-	local model = shade
-	local root = rootOf(p)
-	if model == nil or root == nil then
-		return
-	end
-	escapePauseUntil = os.clock() + Config.Monster.CatchScareSeconds + 1
-	escapeRoamUntil = escapePauseUntil + B.ShadeEscapeRetreatSeconds -- bắt xong thì bỏ đi lang thang, không đứng canh
-	escapeRoamGoal = nil
-	root.AssemblyLinearVelocity = Vector3.zero
-	root.Anchored = true
-	placeForScare(model, p)
-	-- AIState Catch: MonsterAnimation phát Hù (Shade đang bị giữ, MonsterAI không tự ghi)
-	local before = model:GetAttribute("AIState")
-	model:SetAttribute("AIState", "Catch")
-	local shadeRootPart = model:FindFirstChild("HumanoidRootPart")
-	local scareRoot = if shadeRootPart and shadeRootPart:IsA("BasePart") then shadeRootPart.CFrame else nil
-	-- Gửi kèm CFrame gốc Shade lúc hù: máy người chơi đặt Shade về đúng chỗ này nếu vị trí chưa kịp sang (lag)
-	Net.FireClient("Fx", p, "Caught", model, Config.Monster.CatchScareSeconds, scareRoot)
-	local my = token
-	task.delay(Config.Monster.CatchScareSeconds, function()
-		if model.Parent and model:GetAttribute("AIState") == "Catch" then
-			model:SetAttribute("AIState", if before == "Catch" then "Chase" else before)
-		end
-		if root.Parent then
-			root.Anchored = false
-		end
-		if token == my and fighting and inFight[p] then
-			local current = services.PlayerState.Get(p)
-			if current == "Alive" or current == "Hiding" then
-				services.PlayerState.Request(p, "Downed", "boss_shade")
-			end
-		end
-	end)
-end
-
--- Cổng mở: chọn điểm lang thang xa người chơi (nhất là người đang gục) để Shade không đứng canh
-local function pickEscapeRoam(here: Vector3): Vector3?
-	if #darkPoints == 0 then
-		return nil
-	end
-	local bodies = {}
-	for _, p in roster do
-		local r = rootOf(p)
-		if r then
-			table.insert(bodies, flat(r.Position))
-		end
-	end
-	local best, bestScore = nil, -math.huge
-	for _ = 1, 24 do
-		local point = darkPoints[math.random(#darkPoints)]
-		if (flat(point) - flat(here)).Magnitude > 12 then
-			local away = math.huge
-			for _, b in bodies do
-				away = math.min(away, (flat(point) - b).Magnitude)
-			end
-			local score = math.min(away, B.ShadeEscapeRoamAway) + math.random() * 4
-			if score > bestScore then
-				best, bestScore = point, score
-			end
-		end
-	end
-	return best
-end
-
--- Cổng mở: Shade không sợ sáng, đi xuyên vật, lao thẳng tới người gần nhất
-local function startEscapeDrive()
-	local model = shade
-	local root = shadeRoot()
-	if model == nil or root == nil then
-		return
-	end
-	services.MonsterAI.SetHeld(model, true)
-	for _, part in model:GetDescendants() do
-		if part:IsA("BasePart") then
-			part.CanCollide = false
-		end
-	end
-	root.Anchored = true
-	local top = #B.ShadeVsRun -- nấc 3: cổng mở (cùng công thức Config.Shade_<nấc>)
-	local speed = Config.Stamina.RunSpeed * B.CarrySpeed[top] * B.ShadeVsRun[top]
-	stopEscapeDrive()
-	escapeConn = RunService.Heartbeat:Connect(function(dt)
-		if not fighting or shade ~= model or model.Parent == nil then
-			stopEscapeDrive()
-			return
-		end
-		local clock = os.clock()
-		if clock < stunUntil or clock < escapePauseUntil then
-			return
-		end
-		local here = root.Position
-		local target: Player? = nil
-		local best = math.huge
-		for _, p in roster do
-			local r = rootOf(p)
-			if r and services.PlayerState.Get(p) == "Alive" and not services.KnockdownService.IsImmune(p) then
-				local d = (flat(r.Position) - flat(here)).Magnitude
-				if d < best then
-					target, best = p, d
-				end
-			end
-		end
-		if target == nil or clock < escapeRoamUntil then
-			-- Không còn ai bắt được (cả nhóm gục / miễn nhiễm) hoặc vừa bắt xong: lang thang, tránh xa người gục
-			local goal = escapeRoamGoal
-			if goal == nil or (flat(goal) - flat(here)).Magnitude < 2 then
-				goal = pickEscapeRoam(here)
-				escapeRoamGoal = goal
-			end
-			if goal == nil then
-				return
-			end
-			local offset = flat(goal) - flat(here)
-			local dist = offset.Magnitude
-			if dist < 0.05 then
-				escapeRoamGoal = nil
-				return
-			end
-			local roamDir = offset.Unit
-			local roamPos = here + roamDir * math.min(speed * B.ShadeWanderRatio * dt, dist)
-			root.CFrame = CFrame.lookAt(roamPos, roamPos + roamDir)
-			return
-		end
-		escapeRoamGoal = nil
-		local targetRoot = rootOf(target) :: BasePart
-		if best <= B.ShadeCatchRange then
-			escapeCatch(target)
-			return
-		end
-		local dir = (flat(targetRoot.Position) - flat(here)).Unit
-		local step = math.min(speed * dt, best)
-		local nextPos = here + dir * step
-		-- lái bằng HumanoidRootPart (đã neo; các part khác nối Motor6D đi theo). Không dùng PivotTo với vị trí của
-		-- root: pivot model lệch root, mỗi frame sẽ trôi lên một đoạn
-		root.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
-	end)
-	print("[BossService] cổng mở: Shade xuyên vật, không sợ sáng")
-end
-
 -- Thanh tiến độ các vùng: đang vặn thì lên, bị cắt thì về 0 nhanh, còn lại tụt chậm. Đèn sáng khi thanh >= ZoneLitAt
 local function tickZones(dt: number)
 	local clock = os.clock()
@@ -1296,15 +1154,13 @@ local function tickFlashlights(t: number, dt: number)
 				beamReadyAt[p] = clock + B.BeamCooldown
 				stunUntil = clock + B.BeamStunSeconds
 				services.SanityService.Change(p, -B.BeamSanityLoss, "boss_beam")
-				if not escapeOpen then
-					services.MonsterAI.Stun(model, B.BeamStunSeconds)
-					local my = token
-					task.delay(B.BeamStunSeconds, function()
-						if token == my and fighting and shade == model and model.Parent then
-							services.MonsterAI.Hunt(model, p, true) -- nhớ mặt: lao vào người vừa rọi
-						end
-					end)
-				end
+				services.MonsterAI.Stun(model, B.BeamStunSeconds)
+				local my = token
+				task.delay(B.BeamStunSeconds, function()
+					if token == my and fighting and shade == model and model.Parent then
+						services.MonsterAI.Hunt(model, p, true) -- nhớ mặt: lao vào người vừa rọi
+					end
+				end)
 				print(`[BossService] {p.Name} rọi đèn pin vào Shade: khựng {B.BeamStunSeconds}s`)
 			end
 		else
@@ -1395,7 +1251,9 @@ local function tick()
 		setGatesOpen(true)
 		state:SetAttribute("ShadePhaseAt", now())
 		print("[BossService] mọi người đủ quân trang, đủ vùng sáng: mở cổng Bắc, Nam")
-		startEscapeDrive()
+		-- Nấc cuối: Shade không sợ sáng, vẫn dí như quái thường (tìm đường, tường che tầm nhìn)
+		phase = #B.ShadeVsRun - 1
+		spawnShade(if shade and shade.Parent then shade:GetPivot() else nil)
 	end
 	publish()
 end
@@ -1414,7 +1272,6 @@ local function loop(my: number)
 				state:SetAttribute("Phase", "Retry")
 				state:SetAttribute("RetryAt", now() + B.RetryDelaySeconds)
 				print(`[BossService] thua lượt {attempt}, đánh lại sau {B.RetryDelaySeconds} giây`)
-				stopEscapeDrive()
 				if shade and shade.Parent then
 					shade:Destroy()
 				end
@@ -1437,12 +1294,8 @@ runAttempt = function(n: number)
 	local my = token
 	attempt = n
 	escapeOpen = false
-	stopEscapeDrive()
 	phase = 0
 	stunUntil = 0
-	escapePauseUntil = 0
-	escapeRoamUntil = 0
-	escapeRoamGoal = nil
 	cutFlickAt = 0
 	table.clear(crankAt)
 	table.clear(beamTime)
@@ -1557,7 +1410,6 @@ function BossService._Finish(won: boolean, reason: string)
 	end
 	fighting = false
 	token += 1
-	stopEscapeDrive()
 	if shade and shade.Parent then
 		shade:Destroy()
 	end
