@@ -152,7 +152,7 @@ local Sounds: { [string]: Sound } = {
 	Hu_ThiThamGan = { Asset = "rbxassetid://76384325816555", Volume = 0.8, MinDistance = 1, MaxDistance = 10 }, -- thì thầm "quay lại đi" khi người chơi không quay lại, 1–2 giây
 	Hu_ThoHienMa = { Asset = "rbxassetid://81943713325254", Volume = 1, Group = "Music" }, -- 2D: tiếng hù khi ma hiện ở cảnh thở sau gáy (cả sau lưng và trước mặt); trống thì dùng Hu_Stinger, rồi Stinger_Chase
 	-- 2D: tiếng hù lúc bị quái bắt (CatchCamera, AudioDefs.Monsters[Kind].CatchStinger). File của group SE370_4 (21/12)
-	Hu_GuardBat = { Asset = "rbxassetid://86923070342123", Volume = 1, Group = "Music" }, -- Guard_jumpscare.mp3, 2 giây
+	Hu_GuardBat = { Asset = "rbxassetid://86923070342123", Volume = 0.75, Group = "Music" }, -- Guard_jumpscare.mp3, 2 giây (1 → 0,75, 21/12: hơi to)
 	Hu_IntruderBat = { Asset = "rbxassetid://94605518378854", Volume = 1, Group = "Music" }, -- Intruder_jumpscare.wav, 4,3 giây
 	Hu_BuocTheo = { Asset = "rbxassetid://74248045236792", Volume = 0.55, PitchMin = 0.82, PitchMax = 0.9, MinDistance = 3, MaxDistance = 25 }, -- bước chân đi theo sau lưng; tạm dùng file Buoc_Gach hạ pitch, có file riêng thì thay
 	-- Ma hiện
