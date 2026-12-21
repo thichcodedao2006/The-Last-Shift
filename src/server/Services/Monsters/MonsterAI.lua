@@ -1154,7 +1154,9 @@ local function catch(monster: Monster, p: Player)
 		behavior.onCatch(monster.model, p, catchPos)
 	end
 	local seconds = Config.Monster.CatchScareSeconds
-	Net.FireClient("Fx", p, "Caught", monster.model, seconds)
+	-- Gửi kèm CFrame gốc quái sau khi đặt (onCatch có thể dời, vd Shade lùi ra hù từ xa): CatchCamera dùng để khớp
+	-- hướng camera với hướng clip hù khi vị trí quái sang máy người chơi trễ (lag, 21/12)
+	Net.FireClient("Fx", p, "Caught", monster.model, seconds, monster.root.CFrame)
 	task.delay(seconds, function()
 		scaring[p] = nil
 		if root and root.Parent then
