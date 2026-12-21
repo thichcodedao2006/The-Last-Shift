@@ -14,6 +14,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 
 local SHOW_SECONDS = 3
@@ -76,6 +77,9 @@ end
 -- Khoá đêm --------------------------------------------------------------------------
 
 local function refreshLockWalls(unlocked: number)
+	if Config.Dev.UnlockAllNights then
+		unlocked = MAX_OPEN_NIGHT -- khớp PadService: tạm mở hết cho mentor test
+	end
 	local lobby = workspace:FindFirstChild("Lobby")
 	local area = lobby and lobby:FindFirstChild("KhuDem")
 	if area == nil then
@@ -174,6 +178,9 @@ end
 
 local function openNights(): { number }
 	local unlocked = player:GetAttribute("UnlockedNight")
+	if Config.Dev.UnlockAllNights and typeof(unlocked) == "number" then
+		unlocked = MAX_OPEN_NIGHT
+	end
 	local list = {}
 	if typeof(unlocked) == "number" then
 		for night = 1, math.min(unlocked, MAX_OPEN_NIGHT) do

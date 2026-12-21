@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Places = require(ReplicatedStorage.Shared.Places)
 local PlayerData = require(ReplicatedStorage.Shared.PlayerData)
@@ -212,6 +213,11 @@ local function collectPads()
 	print(`[PadService] {#pads} ô lên xe`)
 end
 
+-- Đêm cao nhất người này được lên; Config.Dev.UnlockAllNights bật thì mở hết (tạm cho mentor test)
+local function unlockedOf(data: any): number
+	return if Config.Dev.UnlockAllNights then MAX_OPEN_NIGHT else data.UnlockedNight
+end
+
 -- Lên xe -------------------------------------------------------------------------
 
 local function tryJoin(p: Player, pad: Pad)
@@ -219,7 +225,7 @@ local function tryJoin(p: Player, pad: Pad)
 	if data == nil then
 		notice(p, "Loading your data, try again in a few seconds.")
 		pushOut(p, pad)
-	elseif pad.night > MAX_OPEN_NIGHT or data.UnlockedNight < pad.night then
+	elseif pad.night > MAX_OPEN_NIGHT or unlockedOf(data) < pad.night then
 		-- Tường Blocker đã chặn ở phía client; lọt vào được (lag, hack) thì chỉ không nhận lên xe, không đẩy ra
 		return
 	elseif pad.launching then
@@ -358,7 +364,7 @@ local function quickJoin(p: Player, night: number, size: number)
 		notice(p, "Loading your data, try again in a few seconds.", true)
 		return
 	end
-	if night < 1 or night > MAX_OPEN_NIGHT or night > data.UnlockedNight then
+	if night < 1 or night > MAX_OPEN_NIGHT or night > unlockedOf(data) then
 		return
 	end
 	local character = p.Character

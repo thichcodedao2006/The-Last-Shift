@@ -718,6 +718,7 @@ Config.Night = {
 Config.Dev = {
 	Night = 1,
 	Players = 2,
+	UnlockAllNights = true, -- tạm cho mentor test: sảnh mở mọi đêm đang làm xong (tới MAX_OPEN_NIGHT); tắt lại sau
 	TasksMinOverride = nil :: number?, -- ép số task tối thiểu khi test; nil thì theo Config.Task.MinByNight
 	TaskCount = nil :: number?,        -- ép số task bốc khi test (lấy N task đầu); nil thì đủ quota
 	TaskSeed = nil :: number?,         -- ép seed bốc task để chạy lại đúng một ván (seed in trong Output)
