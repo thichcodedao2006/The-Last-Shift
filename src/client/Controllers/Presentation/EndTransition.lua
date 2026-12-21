@@ -142,6 +142,24 @@ local function payOf(userId: number): string
 	return if type(pay) == "number" then `+{pay}` else "-"
 end
 
+-- Dòng lương ngắn của mình: "Pay: 7 tasks x $40 = $280 + $100 bonus = $380" (PayrollService ghi LastPay*)
+local function payBreakdown(): string?
+	local me = Players.LocalPlayer
+	local total = me:GetAttribute("LastPay")
+	if type(total) ~= "number" then
+		return nil
+	end
+	local count = tonumber(me:GetAttribute("LastPayTaskCount")) or 0
+	local taskPay = tonumber(me:GetAttribute("LastPayTasks")) or 0
+	local bonus = tonumber(me:GetAttribute("LastPayBonus")) or 0
+	local per = if count > 0 then math.floor(taskPay / count + 0.5) else 0
+	local text = `Pay: {count} tasks x ${per} = ${taskPay}`
+	if bonus > 0 then
+		text ..= ` + ${bonus} bonus`
+	end
+	return `{text} = ${total}`
+end
+
 local function buildSummary(frame: Instance, s: { [string]: any }, top: number): { TextLabel }
 	local old = frame:FindFirstChild("Summary")
 	if old then
@@ -233,6 +251,11 @@ local function buildSummary(frame: Instance, s: { [string]: any }, top: number):
 		line("* missed the roll call", LOOK.DimColor, LOOK.HeadSize)
 	end
 	gap()
+	local payText = payBreakdown()
+	if payText then
+		line(payText, LOOK.WonColor, LOOK.SubSize)
+		gap()
+	end
 	line(nextShiftText(tonumber(s.night) or 1, s.won == true), LOOK.TitleColor, LOOK.SubSize)
 	local server = if type(s.server) == "string" and s.server ~= "" then ` · server {s.server}` else ""
 	line(`Shift {s.night or "?"} · {s.date or ""}{server}`, LOOK.DimColor, LOOK.HeadSize)

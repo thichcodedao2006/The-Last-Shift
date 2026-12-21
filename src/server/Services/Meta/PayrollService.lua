@@ -37,6 +37,7 @@ local function onEnded(result: Types.NightResult)
 		PlayerData.Update(p, function(data)
 			data.Money += pay
 		end)
+		p:SetAttribute("LastPayTaskCount", math.max(0, result.TasksDone))
 		p:SetAttribute("LastPayTasks", taskPay)
 		p:SetAttribute("LastPayBonus", bonus)
 		p:SetAttribute("LastPay", pay)
