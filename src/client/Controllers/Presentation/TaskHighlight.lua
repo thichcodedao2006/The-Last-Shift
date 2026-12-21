@@ -5,11 +5,15 @@
 --   nên chỉ node làm được ngay mới có viền; node của bước sau trong chuỗi chưa sáng.
 --   Roblox chỉ vẽ tối đa 31 Highlight cùng lúc (Interaction dùng 1 cho viền trắng), nên giữ một bộ
 --   Highlight cố định và gán cho các node gần nhân vật nhất, tính lại mỗi RefreshSeconds.
+--   Node có Attribute VienXuyenTuong = true (vật nằm khuất trong phòng, vd cửa phòng máy, micro Hội trường)
+--   thì viền thấy xuyên tường khi nhân vật trong Config.TaskHighlight.SeeThroughRange; ngoài bán kính đó như node thường.
 --   Chỉ đổi trên client, không gửi gì lên server.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
 
 local TaskHighlight = {}
 
@@ -75,6 +79,7 @@ local function refresh()
 
 	-- Nhiều node có thể chung một vật: mỗi vật chỉ một Highlight
 	local adornees: { Instance } = {}
+	local seeThrough: { [Instance]: true } = {} -- vật được viền xuyên tường
 	local seen: { [Instance]: true } = {}
 	-- Bảng giao việc có viền (trừ lúc bị tắt tương tác, hoặc mình đang cầm việc chưa xong: viền vàng lúc đó chỉ
 	-- dành cho chỗ cần làm), đặt trước để không bị node khác chiếm chỗ
@@ -103,12 +108,20 @@ local function refresh()
 		if visual and not seen[visual] then
 			seen[visual] = true
 			table.insert(adornees, visual)
+			if entry.node:GetAttribute("VienXuyenTuong") == true
+				and entry.distance <= Config.TaskHighlight.SeeThroughRange then
+				seeThrough[visual] = true
+			end
 		end
 	end
 	for index, highlight in pool do
 		local adornee = adornees[index]
 		if highlight.Adornee ~= adornee then
 			highlight.Adornee = adornee
+		end
+		local depth = if adornee and seeThrough[adornee] then Enum.HighlightDepthMode.AlwaysOnTop else LOOK.DepthMode
+		if highlight.DepthMode ~= depth then
+			highlight.DepthMode = depth
 		end
 	end
 end
