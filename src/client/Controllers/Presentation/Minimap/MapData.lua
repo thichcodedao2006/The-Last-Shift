@@ -41,7 +41,7 @@ MapData.Buildings = {
 	["41"] = { x = -530, z = 84.9, w = 71.6, h = 47 }, -- Nhà bảo vệ 41 · khối Building
 	["42"] = { x = 22.5, z = -308.5, w = 26.5, h = 22 }, -- Trạm gác 42 · đo lại theo ảnh sơ đồ (Claude 15/12: khối Building cũ lệch ~5 stud so với hình toà trên ảnh)
 	["43"] = { x = -625.2, z = -131.5, w = 21, h = 21 }, -- Sân ném 43 · hộp bao TaskNode (ngoài trời)
-	["44"] = { x = -463, z = 120, w = 248.9, h = 280.8 }, -- Bãi xe 44 · hộp bao TaskNode (ngoài trời)
+	["44"] = { x = -301, z = 122.8, w = 91.3, h = 28.4 }, -- Nhà để xe 44 · đo lại theo GreyBox 44_NhaDeXe.KetCau (21/12: hộp bao TaskNode cũ to gấp mấy lần, phủ cả cổng chính)
 } :: { [string]: Rect }
 
 -- Khu an toàn (SafeZone)

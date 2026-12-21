@@ -9,13 +9,18 @@
 --      camera không nhận chuyển động nào để dồn; hết thời gian thì trả lại độ nhạy cũ.
 --   2. Lưới an toàn: trong cùng khoảng đó giữ hướng camera như lúc mở UI (ghi đè sau camera Roblox, trước khi
 --      vẽ frame). Bước 1 chặn được thì bước này không đổi gì nên không thấy camera bị kéo về.
+-- Hết đêm (thắng / thua): NightState.Phase hoặc BossState.Phase = "Ended" thì tự thả chuột để bấm màn tổng kết,
+-- và phím Ctrl không khoá lại được nữa (21/12).
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Cursor = {}
 
 local RELOCK_HOLD_SECONDS = 0.15
+local ENDED_REASON = "NightEnded"
+local END_STATES = { "NightState", "BossState" } -- ReplicatedStorage.<tên>, Attribute Phase = "Ended" là hết đêm
 
 local player = Players.LocalPlayer
 local reasons: { [string]: boolean } = {}
@@ -62,9 +67,23 @@ function Cursor.Start()
 	-- Ctrl: người chơi tự thả / khoá chuột
 	if input then
 		input.Pressed:Connect(function(action: string)
-			if action == "CursorToggle" then
+			if action == "CursorToggle" and not reasons[ENDED_REASON] then
 				Cursor.Set("CtrlToggle", not reasons.CtrlToggle)
 			end
+		end)
+	end
+	-- Thắng / thua: thả chuột luôn, bỏ trạng thái Ctrl
+	for _, stateName in END_STATES do
+		task.spawn(function()
+			local state = ReplicatedStorage:WaitForChild(stateName, math.huge)
+			local function check()
+				if state:GetAttribute("Phase") == "Ended" then
+					reasons.CtrlToggle = nil
+					Cursor.Set(ENDED_REASON, true)
+				end
+			end
+			state:GetAttributeChangedSignal("Phase"):Connect(check)
+			check()
 		end)
 	end
 	-- Chạy ngay sau camera của Roblox (camera đặt LockCenter ở priority Camera)
