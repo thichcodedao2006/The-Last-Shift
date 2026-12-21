@@ -16,7 +16,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Places = require(ReplicatedStorage.Shared.Places)
 local PlayerData = require(ReplicatedStorage.Shared.PlayerData)
 
-local COUNTDOWN_SECONDS = 10
+local COUNTDOWN_SECONDS = 3 -- đủ người thì 3 giây là đi
 local POLL_SECONDS = 0.2
 local PAD_HEIGHT = 10 -- tính là đứng trên ô nếu cao hơn mặt ô không quá bấy nhiêu stud
 local PUSH_OUT_DISTANCE = 4 -- bị từ chối thì đẩy ra sau ô bấy nhiêu stud
