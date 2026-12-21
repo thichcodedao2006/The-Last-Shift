@@ -8,6 +8,7 @@
 --   Stamina · thanh con suốt ở mép dưới
 --   Teammates · avatar đồng đội dưới thanh Sanity, viền theo sanity, đếm ngược khi ngất
 --   Hotbar  · ô đèn pin + 2 ô vật phẩm giữa mép dưới
+--   MouseHint · "Press [Ctrl] to unlock the mouse" góc dưới phải (chỉ máy có bàn phím + chuột)
 -- Task không còn nằm trên HUD: xem trong sổ giao ca (controller Presentation/Notebook, phím J).
 -- Mỗi phần có LOOK riêng ở đầu file (thông số hình ảnh) và các hàm Build(ctx), Start(ctx)?, Render(dt, now), Rescale(fit)?.
 -- Rojo dựng thư mục có init.lua thành một ModuleScript tên HUD, các file khác là con của nó,
@@ -33,6 +34,7 @@ local PARTS: { Part } = {
 	require(script.Stamina) :: any,
 	require(script.Teammates) :: any,
 	require(script.Hotbar) :: any,
+	require(script.MouseHint) :: any,
 }
 
 local HUD = {}
