@@ -811,13 +811,10 @@ Config.Boss = {
 	-- lên xuống theo số bộ; nấc 3 = cổng mở (mọi người đủ bộ). Tốc độ đuổi nấc k = RunSpeed × CarrySpeed[k] × ShadeVsRun[k]:
 	-- nấc 0 chậm hơn người chơi, nấc 1 bằng, nấc 3 nhanh hơn (Config.Shade_<nấc>)
 	ShadeVsRun = { 0.91, 1.03, 1.07, 1.11 }, -- ✻ (cũ { 0.88, 1.0, 1.04, 1.08 }, +0,03 ngày 21/12)
-	ShadeEscapeRetreatSeconds = 8,  -- ✻ cổng mở: bắt xong thì lang thang bấy nhiêu giây rồi mới đuổi tiếp
-	ShadeEscapeRoamAway = 35,       -- stud: lúc lang thang ưu tiên điểm cách người chơi ít nhất chừng này
 	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao
 	-- ~10 stud tới trước (Shade phóng to ×1,15 ngày 20/12, cao 7,5; trước là 8,7), nên tầm 12 thì mặt Shade dừng
 	-- cách mắt người bị bắt ~2 stud (vừa khung hình)
 	ShadeScareRange = 12,           -- ✻
-	ShadeCatchRange = 12,           -- stud: lúc cổng mở (Shade tự lái) tới gần bấy nhiêu là bắt (= ShadeScareRange; cũ 3,5)
 	ShadeEatSeconds = 4,            -- ✻ Shade đứng ở mép vùng sáng một đèn bấy nhiêu giây thì đèn bị ăn…
 	ShadeEatEdge = 4,               -- ✻ …"mép" = từ LightRadius - 1 tới LightRadius + bấy nhiêu stud
 	ShadeEatFlickerSeconds = 1.5,   -- đèn chập bấy nhiêu giây rồi tắt (gạt cầu dao lúc này thì cứu được)
@@ -835,13 +832,13 @@ Config.Boss = {
 	CutFlashlightFlicks = 3,        -- đợt cắt đèn: đèn pin cả nhóm chập bấy nhiêu lần liền (mỗi lần Flashlight.FlickSeconds)
 }
 
--- Tốc độ đuổi của Shade ở nấc 0–3 (BossService tính lại nấc 3 lúc cổng mở cùng công thức)
+-- Tốc độ đuổi của Shade ở nấc 0–3
 local function shadeChaseSpeed(level: number): number
 	local boss = Config.Boss
 	return Config.Stamina.RunSpeed * boss.CarrySpeed[level + 1] * boss.ShadeVsRun[level + 1]
 end
 
--- Shade_<nấc>: loại quái MonsterAI cho trận boss (nấc 0–2 theo tiến độ). MonsterAI đọc qua tuning như Guard.
+-- Shade_<nấc>: loại quái MonsterAI cho trận boss (nấc 0–2 theo tiến độ, 3 lúc cổng mở). MonsterAI đọc qua tuning như Guard.
 local function shadeFor(level: number)
 	local boss = Config.Boss
 	local chase = shadeChaseSpeed(level)
@@ -863,7 +860,7 @@ local function shadeFor(level: number)
 		PatrolAgentRadius = 1.5,
 	}
 end
-for level = 0, #Config.Boss.ShadeVsRun - 2 do
+for level = 0, #Config.Boss.ShadeVsRun - 1 do
 	(Config :: any)[`Shade_{level}`] = shadeFor(level)
 end
 -- Không cho phép service ghi vào config (chỉ đọc)

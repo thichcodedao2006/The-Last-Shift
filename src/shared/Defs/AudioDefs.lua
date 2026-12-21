@@ -189,7 +189,7 @@ local Monsters: { [string]: MonsterAudio } = {
 	},
 }
 -- Shade (trận boss, loại Shade_<nấc>): bị bắt thì nghe tiếng hù (góp ý 20/12: thiếu âm jumpscare)
-for level = 0, 2 do
+for level = 0, 3 do
 	Monsters[`Shade_{level}`] = { CatchStinger = "Hu_ThoHienMa" }
 end
 
