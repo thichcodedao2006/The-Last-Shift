@@ -731,6 +731,10 @@ Config.Interaction = {
 	MinigameSendDelay = 0.1,     -- client tạm: gửi "Done" trễ hơn mốc tối thiểu bấy nhiêu giây
 }
 
+Config.TaskHighlight = {
+	SeeThroughRange = 40, -- stud: node có Attribute VienXuyenTuong = true thì viền vàng thấy xuyên tường trong bán kính này
+}
+
 Config.Door = {
 	HoldSeconds = 0,          -- (0,5 → 0, Thành 02/12) bấm E là đóng/mở, không cần giữ
 	SwingDegrees = 90,        -- góc mở cửa bản lề
