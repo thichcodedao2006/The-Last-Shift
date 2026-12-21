@@ -136,10 +136,26 @@ local LOOK = {
 	},
 	-- Sương phủ vùng khoá của đêm
 	Fog = {
-		Color = Color3.fromRGB(6, 9, 8),
-		Transparency = 0.04,
+		-- Lớp nền xám che hẳn toà, nhãn bên dưới; trên đó 2 lớp mây xám (ảnh lặp) trôi chậm ngược chiều nhau
+		Color = Color3.fromRGB(46, 52, 50), -- nền tối hơn, mây nhạt hơn: sương mỏng, đỡ loá
+		Transparency = 0.1,
+		Image = "rbxassetid://83167416027958", -- minimap_fog.png 512×512 (mây trắng, nền trong suốt, lặp liền mép); "" thì chỉ còn nền xám
+		CloudColor = Color3.fromRGB(120, 128, 125),
+		CloudTransparency = 0.62, -- cao = mây mỏng hơn
+		TileSize = 520, -- cỡ một ô mây trên sơ đồ (stud); to = mây lớn, ít lộ ảnh lặp
+		Drift = { Vector2.new(7, 2), Vector2.new(-4, -3) }, -- stud/giây của từng lớp mây
 		RowStep = 6, -- stud: độ mịn mép đa giác theo chiều dọc (nhỏ = mịn hơn, nhiều khung hơn)
 		EdgeColor = Color3.fromRGB(40, 48, 44), -- vạch mờ dọc mép vùng mở
+		EdgeLine = false, -- true: vẽ vạch cứng dọc mép (cũ); false: chỉ mép mềm bên dưới
+		-- Mép mềm: dải xám nhạt dần tràn vào vùng mở + các cụm mây tròn xếp dọc mép cho ranh giới lượn sóng
+		Feather = 60, -- stud: bề rộng dải nhạt dần
+		EdgeCloudMix = 0.3, -- dải nhạt dần pha bấy nhiêu màu mây để khớp với phần sương có mây
+		PuffImage = "rbxassetid://118474924888958", -- minimap_fog_puff.png 256×256 (cụm mây trắng tròn, mép mờ); "" thì chỉ có dải nhạt dần
+		PuffGap = 30, -- stud giữa hai cụm mây dọc mép
+		PuffSize = Vector2.new(70, 130), -- đường kính cụm mây ngẫu nhiên trong khoảng này
+		PuffJitter = 14, -- stud: lệch ngẫu nhiên vuông góc mép
+		PuffTransparency = 0.55, -- cụm mây cùng màu mây (CloudColor), mờ như mây bên trong
+		PuffBreath = 0.06, -- cụm mây phồng xẹp nhẹ (tỉ lệ cỡ)
 	},
 	Demo = true,
 }
@@ -205,6 +221,9 @@ local downedVisuals: { [string]: DownedVisual } = {}
 local demoDowned: { DownedInfo }? = nil
 local demoNight: number? = nil -- /sodo dem: xem như đêm này
 local fogNight: number? = -1 -- đêm đang vẽ sương (-1 = chưa vẽ)
+-- Ảnh mây trong từng khối sương: phủ cả sơ đồ, đặt theo gốc sơ đồ nên các khối nối liền; trôi theo thời gian
+local fogClouds: { { image: ImageLabel, x0: number, y0: number, drift: Vector2 } } = {}
+local fogPuffs: { { image: ImageLabel, size: number, phase: number } } = {}
 local buttonStroke: UIStroke
 local alertBadge: Frame
 local alertRing: Frame
@@ -1082,6 +1101,8 @@ local function syncFog()
 	fogNight = night
 	local layer = layers.Fog
 	layer:ClearAllChildren()
+	table.clear(fogClouds)
+	table.clear(fogPuffs)
 	local polys = openPolygons(night)
 	if polys == nil then
 		return
@@ -1093,6 +1114,18 @@ local function syncFog()
 		local f = frame("Fog", layer, Vector2.new(b.x0, b.y0), Vector2.new(b.x1 - b.x0, b.y1 - b.y0))
 		f.BackgroundTransparency = look.Transparency
 		f.BackgroundColor3 = look.Color
+		if look.Image ~= "" then
+			f.ClipsDescendants = true
+			local tile = look.TileSize
+			for _, drift in look.Drift do
+				local cloud = image("Cloud", f, look.Image, Vector2.new(F.width + tile * 2, F.height + tile * 2))
+				cloud.ScaleType = Enum.ScaleType.Tile
+				cloud.TileSize = UDim2.fromOffset(tile, tile)
+				cloud.ImageColor3 = look.CloudColor
+				cloud.ImageTransparency = look.CloudTransparency
+				table.insert(fogClouds, { image = cloud, x0 = b.x0, y0 = b.y0, drift = drift })
+			end
+		end
 	end
 	local y = 0
 	while y < F.height do
@@ -1130,13 +1163,70 @@ local function syncFog()
 	for _, b in open do
 		flush(b)
 	end
-	-- vạch mép vùng mở cho dễ thấy ranh giới
+	-- Mép mềm: với mỗi cạnh nằm trong sơ đồ, một dải xám nhạt dần về phía vùng mở và một hàng cụm mây
+	local function insideOpen(pt: Vector2): boolean
+		for _, points in polys do
+			local inside = false
+			local n = #points
+			for i = 1, n do
+				local a, b = points[i], points[i % n + 1]
+				if (a.Y > pt.Y) ~= (b.Y > pt.Y) and pt.X < a.X + (pt.Y - a.Y) / (b.Y - a.Y) * (b.X - a.X) then
+					inside = not inside
+				end
+			end
+			if inside then
+				return true
+			end
+		end
+		return false
+	end
+	local rng = Random.new(night * 7919)
 	for _, points in polys do
 		local n = #points
 		for i = 1, n do
 			local a, b = points[i], points[i % n + 1]
 			local len = (b - a).Magnitude
-			if len > 0 then
+			local mid = (a + b) / 2
+			local onMap = mid.X > 1 and mid.X < F.width - 1 and mid.Y > 1 and mid.Y < F.height - 1
+			if len > 0 and onMap then
+				local dir = (b - a) / len
+				local normal = Vector2.new(-dir.Y, dir.X) -- trục Y cục bộ của khung xoay theo cạnh
+				local openSide = if insideOpen(mid + normal * 2) then normal else -normal
+				local angle = math.deg(math.atan2(dir.Y, dir.X))
+				-- dải nhạt dần: đậm ở mép, trong suốt hẳn sau Feather stud phía vùng mở
+				local strip = frame("Feather", layer, nil, Vector2.new(len + look.Feather, look.Feather))
+				strip.AnchorPoint = Vector2.new(0.5, 0.5)
+				local c = mid + openSide * (look.Feather / 2)
+				strip.Position = UDim2.fromOffset(c.X, c.Y)
+				strip.Rotation = angle
+				strip.BackgroundTransparency = 0
+				strip.BackgroundColor3 = look.Color:Lerp(look.CloudColor, look.EdgeCloudMix)
+				local g = Instance.new("UIGradient")
+				g.Rotation = if openSide == normal then 90 else -90
+				g.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, look.Transparency),
+					NumberSequenceKeypoint.new(0.45, 0.6),
+					NumberSequenceKeypoint.new(1, 1),
+				})
+				g.Parent = strip
+				-- cụm mây dọc mép
+				if look.PuffImage ~= "" then
+					local count = math.max(1, math.floor(len / look.PuffGap))
+					for k = 0, count do
+						local size = look.PuffSize.X + rng:NextNumber() * (look.PuffSize.Y - look.PuffSize.X)
+						local along = a + dir * (len * k / count)
+						local p = along + openSide * ((rng:NextNumber() * 2 - 1) * look.PuffJitter)
+						local puff = image("Puff", layer, look.PuffImage, Vector2.new(size, size))
+						puff.AnchorPoint = Vector2.new(0.5, 0.5)
+						puff.Position = UDim2.fromOffset(p.X, p.Y)
+						puff.ScaleType = Enum.ScaleType.Stretch
+						puff.ImageColor3 = look.CloudColor
+						puff.ImageTransparency = look.PuffTransparency
+						table.insert(fogPuffs, { image = puff, size = size, phase = rng:NextNumber() * math.pi * 2 })
+					end
+				end
+			end
+			if look.EdgeLine and len > 0 then
 				local edge = frame("Edge", layer, nil, Vector2.new(len, 2))
 				edge.AnchorPoint = Vector2.new(0.5, 0.5)
 				edge.Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2)
@@ -1149,6 +1239,19 @@ local function syncFog()
 end
 
 local function render(now: number)
+	syncFog() -- phủ sương vùng khoá của đêm hiện tại (Defs/NightAreas)
+	-- mây trôi: lệch theo thời gian, quay vòng trong một ô để ảnh lặp không lộ mép
+	local tile = LOOK.Fog.TileSize
+	for _, c in fogClouds do
+		local ox = (now * c.drift.X) % tile
+		local oy = (now * c.drift.Y) % tile
+		c.image.Position = UDim2.fromOffset(-c.x0 - tile + ox, -c.y0 - tile + oy)
+	end
+	local breath = LOOK.Fog.PuffBreath
+	for _, puff in fogPuffs do
+		local d = puff.size * (1 + breath * math.sin(now * 0.8 + puff.phase))
+		puff.image.Size = UDim2.fromOffset(d, d)
+	end
 	syncIntruders()
 	syncTask()
 	syncDowned(now)
