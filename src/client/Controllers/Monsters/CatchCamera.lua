@@ -108,24 +108,52 @@ end
 
 -- Quái hù từ xa (attribute HuTuXa, vd Shade: clip Hù lao ~8,7 stud vào người): camera giữ ở mắt người bị bắt,
 -- quay nhìn thẳng mặt quái lúc bắt (đứng yên), để cú lao đâm thẳng vào màn hình (Nam 20/12)
-local function eyeShot(monster: Model): CFrame?
-	local character = player.Character
-	local head = character and character:FindFirstChild("Head")
-	if monster.Parent == nil or head == nil or not head:IsA("BasePart") then
+-- (21/12) Lag thì cú lao và camera lệch hướng nhau: Fx "Caught" (RemoteEvent) tới trước khi vị trí/hướng mới của quái
+-- (server vừa đặt lại lúc bắt) kịp sang máy này, nên trước đây camera khoá theo chỗ CŨ, còn clip Hù lại lao theo
+-- hướng MỚI. Giờ: (1) server gửi kèm CFrame gốc của quái trong Fx, máy này đặt quái về đúng chỗ đó ngay
+-- (eyeSnap); (2) điểm nhìn lưu theo toạ độ của gốc quái và tính lại mỗi khung (eyeShot), nên nếu gốc quái
+-- trên máy này còn nhảy thì camera vẫn bám theo, cú lao và hướng nhìn luôn cùng một hướng.
+local SNAP_DISTANCE = 0.5 -- gốc quái lệch chỗ server gửi quá bấy nhiêu stud (hoặc quá SNAP_ANGLE độ) thì đặt lại
+local SNAP_ANGLE = 5
+local EYE_FOLLOW = 12 -- sau khi quay xong, camera bám điểm nhìn mới nhanh cỡ này (1/giây, mượt khi quái còn nhảy)
+local function eyeSnap(monster: Model, serverRoot: CFrame?)
+	local root = monster.PrimaryPart
+	if root == nil or serverRoot == nil then
+		return
+	end
+	local off = (root.Position - serverRoot.Position).Magnitude
+	local dot = math.clamp(root.CFrame.LookVector:Dot(serverRoot.LookVector), -1, 1)
+	if off > SNAP_DISTANCE or math.deg(math.acos(dot)) > SNAP_ANGLE then
+		-- Server neo gốc quái suốt cảnh hù (BossService.placeForScare), nên đặt ở đây giữ được tới khi server đổi
+		root.CFrame = serverRoot
+	end
+end
+-- Điểm nhìn (mặt quái sau cú lao) tính theo toạ độ của gốc quái
+local function eyeTarget(monster: Model): Vector3?
+	local root = monster.PrimaryPart
+	if monster.Parent == nil or root == nil then
 		return nil
 	end
 	local cframe, size = monster:GetBoundingBox()
 	local face = cframe.Position + Vector3.new(0, size.Y / 2 - FACE_BELOW_TOP, 0)
 	-- Nhìn vào chỗ mặt quái sẽ dừng sau cú lao (Animations.Scare, attribute DoiGocCuoi): mặt lao tới vào giữa màn hình
-	local root = monster.PrimaryPart
 	local folder = monster:FindFirstChild("Animations")
 	local scare = folder and folder:FindFirstChild("Scare")
 	local shift = scare and scare:GetAttribute("DoiGocCuoi")
-	if root and typeof(shift) == "Vector3" then
+	if typeof(shift) == "Vector3" then
 		local move = root.CFrame:VectorToWorldSpace(Vector3.new(shift.X, 0, shift.Z))
 		face += Vector3.new(move.X, 0, move.Z)
 	end
-	return CFrame.lookAt(head.Position, face)
+	return root.CFrame:PointToObjectSpace(face)
+end
+local function eyeShot(monster: Model, target: Vector3): CFrame?
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	local root = monster.PrimaryPart
+	if monster.Parent == nil or root == nil or head == nil or not head:IsA("BasePart") then
+		return nil
+	end
+	return CFrame.lookAt(head.Position, root.CFrame:PointToWorldSpace(target))
 end
 
 -- Ánh sáng hắt lên mặt lúc hù (quái có attribute AnhSangHu = Color3, vd Shade đỏ; Nam 20/12).
@@ -258,7 +286,7 @@ local function stopMoving()
 	humanoid:ChangeState(Enum.HumanoidStateType.Running) -- Animate nghe Running(0) thì chơi idle
 end
 
-local function play(monster: Model, seconds: number)
+local function play(monster: Model, seconds: number, serverRoot: CFrame?)
 	faceDirs[monster] = nil
 	playing += 1
 	local token = playing
@@ -273,15 +301,26 @@ local function play(monster: Model, seconds: number)
 	local camera = workspace.CurrentCamera
 	local started = os.clock()
 	local from = camera.CFrame
-	local fixed = if monster:GetAttribute("HuTuXa") == true then eyeShot(monster) else nil
+	local fromAfar = monster:GetAttribute("HuTuXa") == true
+	local target: Vector3? = nil
+	if fromAfar then
+		eyeSnap(monster, serverRoot)
+		target = eyeTarget(monster)
+	end
 	startGlow(monster, seconds, token)
 	RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
-	RunService:BindToRenderStep(RENDER_STEP_NAME, RENDER_PRIORITY, function()
-		local shot = fixed or faceShot(monster) or zoomShot(monster)
+	RunService:BindToRenderStep(RENDER_STEP_NAME, RENDER_PRIORITY, function(dt: number)
+		local shot = if target then eyeShot(monster, target) else (faceShot(monster) or zoomShot(monster))
 		if shot == nil then
 			return
 		end
-		local alpha = math.clamp((os.clock() - started) / TURN_SECONDS, 0, 1)
+		local t = (os.clock() - started) / TURN_SECONDS
+		if target and t >= 1 then
+			-- Đã quay xong: bám điểm nhìn (đứng yên nếu quái không nhảy), mượt nếu gốc quái còn bị kéo về chỗ server
+			camera.CFrame = camera.CFrame:Lerp(shot, 1 - math.exp(-EYE_FOLLOW * dt))
+			return
+		end
+		local alpha = math.clamp(t, 0, 1)
 		alpha = 1 - (1 - alpha) ^ 2 -- chậm dần cuối
 		camera.CFrame = from:Lerp(shot, alpha)
 	end)
@@ -303,11 +342,15 @@ function CatchCamera.Start()
 			controllers.Audio.WarmStinger(spec.CatchStinger) -- nạp sẵn để lần hù đầu không trễ
 		end
 	end
-	Net.OnClient("Fx", function(kind: any, monster: any, seconds: any)
+	Net.OnClient("Fx", function(kind: any, monster: any, seconds: any, serverRoot: any)
 		if kind ~= "Caught" or typeof(monster) ~= "Instance" or not monster:IsA("Model") then
 			return
 		end
-		play(monster, if typeof(seconds) == "number" then seconds else 3)
+		play(
+			monster,
+			if typeof(seconds) == "number" then seconds else 3,
+			if typeof(serverRoot) == "CFrame" then serverRoot else nil
+		)
 	end)
 	player.CharacterRemoving:Connect(function()
 		playing += 1

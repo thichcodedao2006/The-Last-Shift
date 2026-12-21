@@ -151,6 +151,9 @@ local Sounds: { [string]: Sound } = {
 	Hu_ThoSauGay = { Asset = "rbxassetid://106550982483270", Volume = 0.9, Looping = true, MinDistance = 1, MaxDistance = 8 }, -- thở chậm sát tai, 3–4 giây, lặp được; khác tiếng khò khè của Intruder
 	Hu_ThiThamGan = { Asset = "rbxassetid://76384325816555", Volume = 0.8, MinDistance = 1, MaxDistance = 10 }, -- thì thầm "quay lại đi" khi người chơi không quay lại, 1–2 giây
 	Hu_ThoHienMa = { Asset = "rbxassetid://81943713325254", Volume = 1, Group = "Music" }, -- 2D: tiếng hù khi ma hiện ở cảnh thở sau gáy (cả sau lưng và trước mặt); trống thì dùng Hu_Stinger, rồi Stinger_Chase
+	-- 2D: tiếng hù lúc bị quái bắt (CatchCamera, AudioDefs.Monsters[Kind].CatchStinger). File của group SE370_4 (21/12)
+	Hu_GuardBat = { Asset = "rbxassetid://86923070342123", Volume = 1, Group = "Music" }, -- Guard_jumpscare.mp3, 2 giây
+	Hu_IntruderBat = { Asset = "rbxassetid://94605518378854", Volume = 1, Group = "Music" }, -- Intruder_jumpscare.wav, 4,3 giây
 	Hu_BuocTheo = { Asset = "rbxassetid://74248045236792", Volume = 0.55, PitchMin = 0.82, PitchMax = 0.9, MinDistance = 3, MaxDistance = 25 }, -- bước chân đi theo sau lưng; tạm dùng file Buoc_Gach hạ pitch, có file riêng thì thay
 	-- Ma hiện
 	Hu_Stinger = { Asset = "", Volume = 1, Group = "Music" }, -- 2D: tiếng đập khi ma hiện, 1–1,5 giây, cắt sạch khoảng lặng đầu file; trống thì dùng tạm Stinger_Chase
@@ -177,10 +180,12 @@ local Monsters: { [string]: MonsterAudio } = {
 			Catch = "Guard_Catch", -- bắt được: âm cuối (Loop.Chase tự tắt vì Catch không có âm lặp)
 		},
 		ChaseStinger = "Stinger_Chase",
+		CatchStinger = "Hu_GuardBat", -- (21/12) bị Guard bắt: tiếng hù
 		LoopAfterTasks = { Chase = 2 }, -- (Thành 17/12) tiếng gừ lúc dí chỉ có từ khi xong 2 task
 	},
 	Intruder = {
 		ChaseStinger = "Stinger_Chase", -- (Thành 02/12) bị Intruder dí cũng nghe cảnh báo, chung file với Guard
+		CatchStinger = "Hu_IntruderBat", -- (21/12) bị Intruder bắt: tiếng hù
 	},
 }
 -- Shade (trận boss, loại Shade_<nấc>): bị bắt thì nghe tiếng hù (góp ý 20/12: thiếu âm jumpscare)

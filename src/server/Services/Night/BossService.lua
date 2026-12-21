@@ -151,6 +151,8 @@ local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
 end
 
+local scareHoldToken = 0 -- tăng mỗi lần placeForScare neo gốc Shade; lần cũ hết giờ thì không gỡ neo của lần mới
+
 -- Hù từ xa (Nam 20/12): lúc bắt, đặt Shade cách người đúng ShadeScareRange (lùi ra nếu đang gần hơn, không lùi
 -- xuyên tường), quay mặt về người đó. Clip Hù lao ~8,7 stud nên mặt Shade dừng ngay trước mắt người bị bắt
 local function placeForScare(model: Model, p: Player)
@@ -180,8 +182,27 @@ local function placeForScare(model: Model, p: Player)
 		want = current
 	end
 	local pos = Vector3.new(target.Position.X, here.Y, target.Position.Z) + dir * want
+	-- (21/12) Neo gốc Shade suốt cảnh hù: vị trí/hướng vừa đặt đi sang máy người chơi theo đường thuộc tính, tới TRƯỚC
+	-- Fx "Caught" (không như vật lý thường, lag thì tới sau), và không bị Humanoid xoay lệch giữa chừng. Clip Hù lao
+	-- theo hướng gốc Shade, CatchCamera khoá camera theo đúng hướng đó. Cổng mở thì gốc vốn đã neo (startEscapeDrive).
+	local wasAnchored = root.Anchored
+	root.Anchored = true
 	root.CFrame = CFrame.lookAt(pos, Vector3.new(target.Position.X, here.Y, target.Position.Z))
 	root.AssemblyLinearVelocity = Vector3.zero
+	if not wasAnchored then
+		scareHoldToken += 1
+		local my = scareHoldToken
+		task.delay(Config.Monster.CatchScareSeconds, function()
+			-- Lần hù sau hoặc lái lúc cổng mở đã giữ neo thì để yên
+			if my == scareHoldToken and escapeConn == nil and root.Parent then
+				root.Anchored = false
+				-- Neo xong thì quyền vật lý về tự động: trả lại cho server như MonsterAI đặt lúc sinh quái
+				pcall(function()
+					root:SetNetworkOwner(nil)
+				end)
+			end
+		end)
+	end
 end
 
 -- Loại quái Shade theo nấc (Config.Shade_<nấc>)
@@ -1042,7 +1063,10 @@ local function escapeCatch(p: Player)
 	-- AIState Catch: MonsterAnimation phát Hù (Shade đang bị giữ, MonsterAI không tự ghi)
 	local before = model:GetAttribute("AIState")
 	model:SetAttribute("AIState", "Catch")
-	Net.FireClient("Fx", p, "Caught", model, Config.Monster.CatchScareSeconds)
+	local shadeRootPart = model:FindFirstChild("HumanoidRootPart")
+	local scareRoot = if shadeRootPart and shadeRootPart:IsA("BasePart") then shadeRootPart.CFrame else nil
+	-- Gửi kèm CFrame gốc Shade lúc hù: máy người chơi đặt Shade về đúng chỗ này nếu vị trí chưa kịp sang (lag)
+	Net.FireClient("Fx", p, "Caught", model, Config.Monster.CatchScareSeconds, scareRoot)
 	local my = token
 	task.delay(Config.Monster.CatchScareSeconds, function()
 		if model.Parent and model:GetAttribute("AIState") == "Catch" then
