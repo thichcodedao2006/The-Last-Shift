@@ -33,7 +33,12 @@ local OLIVE = Color3.fromRGB(184, 200, 132)
 local OUTLINE = Color3.fromRGB(214, 226, 170)
 local TOP_Y = 54 -- dưới đồng hồ đêm (HUD/Clock: y 7, cao 42)
 local TOP_Y_DOWNED = 136 -- dưới lời nhắc nằm bò (HUD/Clock.DownedHint: y 98, cao 31)
-local BOTTOM_Y = -122 -- mép dưới khối dưới: ngay trên thanh túi đồ (HUD/Hotbar: cách đáy 42, cao 76)
+local BOTTOM_Y = -122 -- mép dưới khối dưới: ngay trên thanh túi đồ (HUD/Hotbar: cách đáy 42, cao 76), px thiết kế
+-- Co giãn theo màn hình giống HUD/init.updateScale (21/12): trước đây số px cố định nên màn to (game thật toàn màn
+-- hình) thanh túi đồ phóng to đè lên chữ "Uniforms · Lights · Attempt", còn khung Studio nhỏ thì không thấy lỗi.
+local DESIGN_SIZE = Vector2.new(1920, 1080) -- HUD/Util.DesignSize
+local MIN_SCALE, MAX_SCALE = 0.5, 1.4 -- HUD/Hotbar LOOK.MinScale, HUD/Util.MaxScale
+local HOTBAR_SCALE = 1.5 -- HUD/Hotbar LOOK.Scale: thanh túi đồ phóng thêm bấy nhiêu lần
 
 local BAR_RANGE = 60 -- stud: thanh vùng sáng trên cầu dao hiện trong tầm này
 
@@ -267,6 +272,31 @@ function BossHUD.Start()
 	local banner = line(middle, "Banner", 48, 40)
 	moveTo(banner, 0)
 
+	-- Co giãn: chữ theo tỉ lệ màn hình, khối dưới bám mép trên thanh túi đồ (đã phóng HOTBAR_SCALE)
+	local fit = 1
+	for _, g in { top, bottom, middle } do
+		local s = Instance.new("UIScale")
+		s.Name = "FitScale"
+		s.Parent = g
+	end
+	local function rescale()
+		local camera = workspace.CurrentCamera
+		if camera == nil then
+			return
+		end
+		local view = camera.ViewportSize
+		fit = math.clamp(math.min(view.X / DESIGN_SIZE.X, view.Y / DESIGN_SIZE.Y), MIN_SCALE, MAX_SCALE)
+		for _, g in { top, bottom, middle } do
+			(g:FindFirstChild("FitScale") :: UIScale).Scale = fit
+		end
+		bottom.Position = UDim2.new(0.5, 0, 1, BOTTOM_Y * fit * HOTBAR_SCALE)
+	end
+	rescale()
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	end
+
 	-- Lời nhắc nằm bò của HUD/Clock, vòng giữ E: các controller khác có thể dựng sau controller này, tìm lại tới khi thấy
 	local downedHint: GuiObject? = nil
 	local interactPrompt: GuiObject? = nil
@@ -308,7 +338,7 @@ function BossHUD.Start()
 		end
 		refreshRefs()
 		local downed = downedHint ~= nil and downedHint.Visible
-		top.Position = UDim2.new(0.5, 0, 0, if downed then TOP_Y_DOWNED else TOP_Y)
+		top.Position = UDim2.new(0.5, 0, 0, (if downed then TOP_Y_DOWNED else TOP_Y) * fit)
 		bottom.Visible = not (interactPrompt ~= nil and interactPrompt.Visible)
 
 		if phase == "Ended" then

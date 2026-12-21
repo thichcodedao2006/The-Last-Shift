@@ -1,6 +1,6 @@
 --!strict
 -- Ô lên xe ở lobby (Workspace/Lobby/KhuDem/Dem1..3/O_*). Mỗi ô có attribute Dem và SoNguoi.
--- Đủ SoNguoi người thì đếm ngược COUNTDOWN_SECONDS rồi teleport cả nhóm vào một server riêng của place Map.
+-- Đủ SoNguoi người thì đếm ngược COUNTDOWN_SECONDS rồi teleport cả nhóm sang place của đêm (NIGHT_PLACE).
 -- Có người bước ra trong lúc đếm thì hủy đếm. Đêm chưa mở (PlayerData.UnlockedNight) thì không cho lên.
 -- Teleport data gửi đúng dạng NightDirector bên Map đọc: { Night, Players }.
 -- Quick Join (Remote QuickJoin: night, size): người chơi chọn đêm và số người (size 0 = nhanh nhất), server chọn ô
@@ -27,6 +27,17 @@ local MAX_OPEN_NIGHT = 2 -- Đêm 3 đang làm: ô Đêm 3 báo Coming soon, k�
 local QUICK_JOIN_SPREAD = 2.5 -- Quick Join đặt người cách nhau bấy nhiêu stud trên ô, tránh chồng lên nhau
 local BOARD_IDLE = Color3.fromRGB(255, 204, 0) -- dòng giữa bảng (WAITING) màu vàng, cùng vàng với HUD
 local BOARD_ACTIVE = Color3.fromRGB(255, 204, 0) -- dòng giữa khi đếm ngược / GO!: cũng vàng
+-- Place đêm mà xe đi tới (21/12: Đêm 2 sang "Bản demo 02"). Place cùng universe lobby thì ReserveServer cho nhóm;
+-- place universe khác (demo) không giữ được server riêng nên cả nhóm vào server public. Cần bật
+-- Game Settings > Security > Allow Third Party Teleports ở lobby (và ở demo để về lobby).
+local NIGHT_PLACE: { [number]: number } = {
+	[1] = Places.Map,
+	[2] = Places.Map_Night2, -- 21/12: demo_02 publish đè vào Map_Night2 (cùng universe lobby)
+}
+local SAME_UNIVERSE: { [number]: boolean } = {
+	[Places.Map] = true,
+	[Places.Map_Night2] = true,
+}
 
 type Pad = {
 	part: BasePart,
@@ -241,9 +252,11 @@ local function teleportGroup(group: { Player }, night: number): (boolean, string
 			return true
 		end
 		local ok, err = pcall(function()
-			local placeId = if night >= 2 then Places.Map_Night2 else Places.Map -- Đêm 2 là place riêng (demo02)
+			local placeId = NIGHT_PLACE[night] or Places.Map
 			local options = Instance.new("TeleportOptions")
-			options.ReservedServerAccessCode = TeleportService:ReserveServer(placeId)
+			if SAME_UNIVERSE[placeId] then
+				options.ReservedServerAccessCode = TeleportService:ReserveServer(placeId)
+			end
 			options:SetTeleportData({ Night = night, Players = #present })
 			TeleportService:TeleportAsync(placeId, present, options)
 		end)
