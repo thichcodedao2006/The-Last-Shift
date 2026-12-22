@@ -529,6 +529,46 @@ Config.Intruder = {
 	RedOutlineRange = 80,      -- stud: client vẽ viền đỏ quanh tòa có Intruder trong tầm này
 }
 
+-- Bé gái khóc trong góc phòng (Sinh 22/12; Monsters/CryingGirlService + client Monsters/CryingGirlFx).
+-- Mỗi lúc cả server có một bé, mỗi người chỉ bị vồ một lần mỗi đêm. Bấm E thì bé nín; người bấm quay đi là bé hiện trước mặt và vồ, chỉ người đó thấy.
+Config.CryingGirl = {
+	Enabled = true,
+	SanityLoss = 5,             -- như Config.Scare.SanityLoss
+	StartGraceSeconds = 60,     -- vào đêm bấy nhiêu giây mới có bé
+	RespawnSeconds = 120,       -- hù xong (hoặc bé biến mất) bấy nhiêu giây mới có bé ở phòng khác
+	RetrySeconds = 5,           -- không tìm được góc phù hợp thì bấy nhiêu giây sau thử lại
+	StaySeconds = 150,          -- không ai lại gần (NearRange) trong bấy nhiêu giây thì đổi phòng
+	NearRange = 40,             -- stud
+	MinPlayerRange = 35,        -- stud: bé chỉ hiện cách mọi người chơi ít nhất bấy nhiêu và ngoài tầm nhìn
+	MaxPlayerRange = 160,       -- … và trong tầm này của ít nhất một người, để có cơ hội gặp
+	UnlockChance = 0.5,         -- tỉ lệ bé chuyển vào phòng vừa được mở khoá
+	UnlockRange = 45,           -- stud: điểm trong phòng cách cửa vừa mở khoá tối đa bấy nhiêu
+	UnlockMinPlayerRange = 10,  -- stud: phòng vừa mở khoá thì được hiện gần người chơi hơn
+
+	-- Tìm góc phòng quanh điểm IntruderPoint (Kieu = Phong)
+	CornerReach = 30,           -- stud: tường xa nhất tính từ điểm trong phòng
+	CornerGap = 1.35,           -- stud: từ tâm bé tới mỗi mặt tường
+	CornerOpen = 5,             -- stud: phía trước bé phải trống ít nhất bấy nhiêu
+
+	InteractRange = 8,          -- stud: tới gần bấy nhiêu thì bấm E được
+	TurnDegrees = 70,           -- quay khỏi bé quá bấy nhiêu độ là bị vồ ngay
+	QuietMaxSeconds = 120,      -- nín rồi mà người bấm không quay đi: bấy nhiêu giây thì bé biến mất
+
+	-- Phía client
+	Line = "Hey... are you okay, little girl?",
+	LineSeconds = 3.5,
+	LineFadeSeconds = 0.4,
+	QuietBlendSeconds = 0.7,    -- từ gục khóc sang ngẩng lên
+	LungeSeconds = 0.16,        -- lao từ LungeFrom tới LungeTo stud trước camera (không có nhịp chuẩn bị)
+	LungeFrom = 6,
+	LungeTo = 1.35,
+	HoldSeconds = 1,            -- bám trước mặt bấy nhiêu giây rồi tắt phụt
+	ShakeDegrees = 2.5,
+	BlackSeconds = 0.12,        -- màn hình đen bấy nhiêu giây lúc tan, rồi sáng dần trong BlackFadeSeconds
+	BlackFadeSeconds = 0.6,
+	DrawRange = 120,            -- stud: xa hơn thì không cử động model cho nhẹ máy
+}
+
 -- Cảnh hù ngẫu nhiên (Thành 02/12, bản thử; Monsters/ScareService + client Monsters/ScareFx).
 -- Chỉ người bị hù thấy quái (dựng ở client), trừ SanityLoss. Model: ReplicatedStorage/ScareModels/<Model>.
 Config.Scare = {
