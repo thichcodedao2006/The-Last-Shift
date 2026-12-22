@@ -111,6 +111,7 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player (place Lobby) | `PadNight`, `PadCount`, `PadCapacity`, `PadDepartAt` | đêm của ô đang đứng, số người trên ô, sức chứa, giờ server xuất phát (nil khi chưa đếm ngược); cả 4 là nil khi không đứng trên ô | Meta (`PadService`) | HUD lobby (`NoticeController` ẩn nút Quick Join khi đang trên ô) |
 | Ô lên xe trong `Lobby/KhuDem` (BasePart có `Dem`, `SoNguoi`) | `Members`, `Launching` | số người đang đứng, true/false | Meta (`PadService`) | HUD lobby (bảng Quick Join hiện số người chờ) |
 | Ô lên xe trong `Lobby/KhuDem` | `Dem`, `SoNguoi`, `CarNumber` | đêm 1–3, sức chứa 1–4, số xe in trên bảng ô | Builder (đặt tay trong place Lobby) | Meta (`PadService`), HUD lobby |
+| Player | `CryGirlDone` | true khi đêm nay đã bị bé gái khóc vồ, nil nếu chưa | Quái vật (`CryingGirlService`) | `CryingGirlFx` (không hiện bé nữa) |
 | Part vô hình tag `CryGirl` (code tự tạo trong Workspace, Builder không gắn) | `Mood`, `Caller` | `"Cry"` hoặc `"Quiet"`; `UserId` người vừa bấm E, nil khi chưa ai bấm | Quái vật (`CryingGirlService`) | `CryingGirlFx` (dựng model, tiếng khóc, câu thoại, cú vồ) |
 `NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
 

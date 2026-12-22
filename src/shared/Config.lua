@@ -530,7 +530,7 @@ Config.Intruder = {
 }
 
 -- Bé gái khóc trong góc phòng (Sinh 22/12; Monsters/CryingGirlService + client Monsters/CryingGirlFx).
--- Mỗi lúc cả server có một bé. Bấm E thì bé nín; người bấm quay đi là bé hiện trước mặt và vồ, chỉ người đó thấy.
+-- Mỗi lúc cả server có một bé, mỗi người chỉ bị vồ một lần mỗi đêm. Bấm E thì bé nín; người bấm quay đi là bé hiện trước mặt và vồ, chỉ người đó thấy.
 Config.CryingGirl = {
 	Enabled = true,
 	SanityLoss = 5,             -- như Config.Scare.SanityLoss

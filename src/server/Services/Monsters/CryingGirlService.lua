@@ -3,10 +3,12 @@
 --   Trong đêm, mỗi lúc cả server có một bé ngồi khóc ở góc một phòng ngẫu nhiên (điểm IntruderPoint, Kieu = "Phong"),
 --   ngoài tầm nhìn của mọi người. Cửa vừa được mở khoá thì bé có thể chuyển vào phòng đó.
 --   Bấm E một lần: Mood "Cry" → "Quiet", Caller = người bấm. Người đó quay đi quá TurnDegrees là bị vồ: trừ SanityLoss.
+--   Mỗi người chỉ bị vồ một lần mỗi đêm (Attribute CryGirlDone); bị rồi thì đêm đó không thấy, không nghe bé nữa.
 --   Người bấm bị dí, gục, chết hoặc thoát thì bé biến mất, không hù.
 -- Server chỉ đặt một Part vô hình tag CryGirl; model, tiếng khóc, câu thoại và cú vồ do client Monsters/CryingGirlFx lo.
--- Lệnh debug: /debug girl → gọi bé tới góc phòng gần nhất | /debug girl off → cho biến mất | /debug girl info
+-- Lệnh debug: /debug girl → gọi bé tới góc phòng gần nhất (người gõ được bị vồ lại) | /debug girl off → cho biến mất | /debug girl info
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -15,6 +17,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local CryingGirlService = {}
 
 local TAG = "CryGirl"
+local DONE = "CryGirlDone" -- trên Player: đêm nay đã bị vồ
 local POINT_TAG = "IntruderPoint"
 local DOOR_TAG = "Door"
 local TICK_SECONDS = 0.1
@@ -34,6 +37,7 @@ local nextAt = 0
 local nearAt = 0 -- lần cuối có người ở gần
 local quietAt = 0
 local doorLocked: { [Instance]: boolean } = {}
+local scared: { [number]: boolean } = {} -- UserId đã bị vồ trong đêm (thoát ra vào lại vẫn tính)
 
 local function rootOf(p: Player): BasePart?
 	local character = p.Character
@@ -48,6 +52,28 @@ end
 
 local function canBeScared(p: Player): boolean
 	return p.Parent ~= nil and p:GetAttribute("State") == "Alive" and not isChased(p)
+end
+
+local function setScared(p: Player, value: boolean)
+	scared[p.UserId] = if value then true else nil
+	p:SetAttribute(DONE, if value then true else nil)
+end
+
+local function resetScared()
+	table.clear(scared)
+	for _, p in Players:GetPlayers() do
+		p:SetAttribute(DONE, nil)
+	end
+end
+
+-- Còn ai chưa bị vồ đêm nay không
+local function anyoneLeft(): boolean
+	for _, p in services.NightDirector.Players() do
+		if not scared[p.UserId] and p:GetAttribute("State") ~= "Dead" then
+			return true
+		end
+	end
+	return false
 end
 
 local function flat(v: Vector3): Vector3?
@@ -184,7 +210,7 @@ local function randomSpot(): CFrame?
 		local near = false
 		for _, p in services.NightDirector.Players() do
 			local root = rootOf(p)
-			if root and canBeScared(p) and (root.Position - point.Position).Magnitude <= c.MaxPlayerRange then
+			if root and not scared[p.UserId] and canBeScared(p) and (root.Position - point.Position).Magnitude <= c.MaxPlayerRange then
 				near = true
 				break
 			end
@@ -279,6 +305,7 @@ local function stepQuiet(part: Part, now: number)
 	if turnedAway(p, part) then
 		Net.FireClient("Fx", p, "CryGirl", part)
 		clear(c.RespawnSeconds)
+		setScared(p, true)
 		services.SanityService.Change(p, -c.SanityLoss, "scare")
 	end
 end
@@ -287,7 +314,7 @@ local function stepCry(part: Part, now: number)
 	local c = Config.CryingGirl
 	for _, p in services.NightDirector.Players() do
 		local root = rootOf(p)
-		if root and (root.Position - part.Position).Magnitude <= c.NearRange then
+		if root and not scared[p.UserId] and (root.Position - part.Position).Magnitude <= c.NearRange then
 			nearAt = now
 			return
 		end
@@ -310,8 +337,15 @@ local function step()
 	if nightStarted == nil then
 		nightStarted = now
 		nextAt = now + c.StartGraceSeconds
+		resetScared()
 	end
 	local part = anchor
+	if not anyoneLeft() then
+		if part then
+			clear(0)
+		end
+		return
+	end
 	if part == nil then
 		if now >= nextAt then
 			nextAt = now + c.RetrySeconds
@@ -335,8 +369,8 @@ local function onDoorChanged(door: Instance, state: string)
 	if not was or state == "Locked" or nightStarted == nil or os.clock() - nightStarted < c.StartGraceSeconds then
 		return
 	end
-	if anchor == nil and os.clock() < nextAt then
-		return -- vừa hù xong
+	if not anyoneLeft() or (anchor == nil and os.clock() < nextAt) then
+		return -- ai cũng bị vồ rồi, hoặc vừa hù xong
 	end
 	if anchor and (caller ~= nil or os.clock() - nearAt < 1) then
 		return -- đang có người ở cạnh bé
@@ -365,6 +399,7 @@ local function debugCommand(p: Player, action: string?)
 	if spot == nil then
 		error("Không tìm được góc phòng trống nào")
 	end
+	setScared(p, false)
 	spawnAt(spot)
 	print(`[CryingGirl] Bé ở {spot.Position}`)
 end
@@ -382,10 +417,15 @@ function CryingGirlService.Start()
 			return true
 		end,
 		CanUse = function(p: Player, target: Instance): boolean
-			return target:GetAttribute("Mood") == "Cry" and not isChased(p)
+			return target:GetAttribute("Mood") == "Cry" and not scared[p.UserId] and not isChased(p)
 		end,
 		OnComplete = onCall,
 	})
+	Players.PlayerAdded:Connect(function(p)
+		if scared[p.UserId] then
+			p:SetAttribute(DONE, true)
+		end
+	end)
 	for _, door in CollectionService:GetTagged(DOOR_TAG) do
 		if door:GetAttribute("Locked") == true then
 			doorLocked[door] = true

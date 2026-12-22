@@ -4,6 +4,7 @@
 --   Mood "Cry": ngồi gục đầu nấc, tiếng khóc 3D. Mood "Quiet": nín, ngẩng lên; người bấm E (Caller) thấy câu thoại.
 --   Người bấm quay camera khỏi bé quá TurnDegrees: bé hiện ngay trước mặt và vồ, không có nhịp chuẩn bị. Góc quay
 --   tính tại máy này để không trễ mạng; server tự kiểm lại để trừ sanity và gửi Fx "CryGirl" nếu máy này bỏ lỡ.
+-- Đêm đó đã bị vồ (Attribute CryGirlDone trên Player) thì máy này không dựng bé, không phát tiếng, không hiện nút E.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,6 +19,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local CryingGirlFx = {}
 
 local TAG = "CryGirl"
+local DONE = "CryGirlDone"
 local CRY_SOUND = "Hu_BeKhoc"
 local SCARE_SOUND = "Hu_ThoHienMa"
 local FLIP = CFrame.Angles(0, math.pi, 0) -- hệ của bé nhìn về +Z, CFrame của Roblox nhìn về -Z
@@ -197,6 +199,10 @@ local function addSeat(anchor: Instance)
 	if not anchor:IsA("BasePart") or not anchor:IsDescendantOf(workspace) or seats[anchor] or lunged[anchor] then
 		return
 	end
+	if player:GetAttribute(DONE) then
+		anchor:SetAttribute("InteractDisabled", true) -- chỉ máy này: ẩn nút E, người khác vẫn bấm được
+		return
+	end
 	local girl = build()
 	if girl == nil then
 		return
@@ -352,6 +358,19 @@ function CryingGirlFx.Start()
 	for _, anchor in CollectionService:GetTagged(TAG) do
 		addSeat(anchor)
 	end
+	player:GetAttributeChangedSignal(DONE):Connect(function()
+		for _, anchor in CollectionService:GetTagged(TAG) do
+			if player:GetAttribute(DONE) then
+				removeSeat(anchor)
+				anchor:SetAttribute("InteractDisabled", true)
+			else -- đêm mới hoặc lệnh debug
+				if anchor:GetAttribute("Mood") == "Cry" then
+					anchor:SetAttribute("InteractDisabled", nil)
+				end
+				addSeat(anchor)
+			end
+		end
+	end)
 	CollectionService:GetInstanceAddedSignal(TAG):Connect(addSeat)
 	CollectionService:GetInstanceRemovedSignal(TAG):Connect(removeSeat)
 	RunService.RenderStepped:Connect(render)
