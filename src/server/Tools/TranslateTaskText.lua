@@ -63,15 +63,15 @@ local PHRASES: { { string } } = {
 	{ "Đếm thùng gian A", "Count crates in hall A" },
 	{ "Đếm thùng gian B", "Count crates in hall B" },
 	{ "Đếm thùng", "Count the crates" },
-	{ "Xếp thùng TĐ9 lên kệ", "Shelve the Platoon 9 crates" },
+	{ "Xếp thùng TĐ9 lên kệ", "Shelve the Squad 9 crates" },
 	{ "Lấy chìa kho 30", "Take the storehouse 30 key" },
 	{ "Soát sổ cấp phát", "Check the issue log" },
 	{ "Kéo chuông báo động", "Pull the alarm bell" },
 	{ "Tắt quạt", "Turn off the fans" },
 	{ "Gấp chăn", "Fold the blankets" },
 	{ "Bật lại cầu dao tầng 2", "Reset the floor 2 breaker" },
-	{ "Đóng phòng TĐ9", "Close the Platoon 9 room" },
-	{ "Đóng phòng trung đội 9", "Close the Platoon 9 room" },
+	{ "Đóng phòng TĐ9", "Close the Squad 9 room" },
+	{ "Đóng phòng trung đội 9", "Close the Squad 9 room" },
 	{ "Lau bia", "Wipe the target" },
 	{ "Làm sạch bia", "Wipe the target" },
 }
@@ -93,7 +93,7 @@ local WORDS: { { string } } = {
 	{ "kho", "Storeroom" },
 	{ "lớp", "Classroom" },
 	{ "cửa", "Door" },
-	{ "TĐ", "Platoon " },
+	{ "TĐ", "Squad " },
 	{ "và", "and" },
 	{ "số", "No." },
 }
@@ -170,7 +170,7 @@ local function translateWords(s: string): (string, boolean)
 			folded = fold(rest)
 		end
 	end
-	local text = string.gsub(table.concat(out, " "), "Platoon  ", "Platoon ")
+	local text = string.gsub(table.concat(out, " "), "Squad  ", "Squad ")
 	return text, isVietnamese(text)
 end
 
