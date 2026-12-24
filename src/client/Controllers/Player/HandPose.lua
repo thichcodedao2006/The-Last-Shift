@@ -98,7 +98,7 @@ function HandPose.Start()
 			local state = p:GetAttribute("State")
 			local free = (state == nil or state == "Alive") and not busyAnimating(character)
 			local wantLeft = free and character:GetAttribute("CamDenPin") == true
-			local wantRight = free and character:GetAttribute("HeldItem") ~= nil
+			local wantRight = free and (character:GetAttribute("HeldItem") ~= nil or p:GetAttribute("CarryBall") == true)
 			local b = blends[character]
 			if b == nil then
 				b = { left = 0, right = 0 }

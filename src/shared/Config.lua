@@ -569,6 +569,38 @@ Config.CryingGirl = {
 	DrawRange = 120,            -- stud: xa hơn thì không cử động model cho nhẹ máy
 }
 
+-- Quả bóng rổ tự nảy, cầm và ném được (Sinh 25/12; World/BasketballService + client Player/Basketball)
+Config.Basketball = {
+	Nights = { [2] = true } :: { [number]: boolean }, -- đêm bóng tự nảy; cầm và ném thì đêm nào cũng được
+	HauntRange = 45,            -- stud: đi ngang trong tầm này thì bóng đang nằm im tự nảy
+	HauntMinRange = 8,          -- stud: đứng sát bóng rồi thì không tự nảy
+	CooldownSeconds = 60,       -- hai lần tự nảy cách nhau ít nhất bấy nhiêu giây
+	ResetRange = 75,            -- stud: mọi người đi xa bóng và xa sân hơn mức này thì bóng về chỗ cũ, chờ lượt sau
+	Tosses = 4,                 -- số lượt chuyền qua lại mỗi lần tự nảy
+	TossSeconds = 1.6,          -- sau bấy nhiêu giây, lần chạm đất kế tiếp thì bóng bị chuyền ngược lại
+	TossDistance = 16,          -- stud: hai đầu đường chuyền
+	TossHeight = 6,             -- stud: độ cao cú chuyền
+	FirstHop = 0.5,             -- cú chạm đất đầu tiên ở phần này của quãng đường, phần còn lại bóng nảy tiếp tới
+
+	PickupRange = 8,            -- stud
+	HoldOffset = CFrame.new(0, -0.35, -0.35), -- bóng so với điểm cầm RightGripAttachment
+	ReleaseDistance = 2.5,      -- stud: bóng rời tay ở trước mặt
+	ThrowSpeed = 60,            -- stud/giây
+	ThrowLift = 22,             -- cộng thêm hướng lên cho bay vòng cung
+	Spin = 12,                  -- rad/giây
+
+	Density = 0.3,
+	Friction = 0.6,
+	Elasticity = 0.8,           -- độ nảy
+	RollDrag = 0.35,            -- mỗi giây mất khoảng bấy nhiêu phần tốc độ ngang
+	FallDepth = 25,             -- stud: rơi thấp hơn chỗ cũ bấy nhiêu thì đưa về
+
+	MinImpact = 12,             -- stud/giây: va nhẹ hơn thì không kêu
+	LoudImpact = 80,            -- va từ mức này là to nhất
+	BounceGapSeconds = 0.07,
+	HearRange = 90,             -- stud, bằng MaxDistance của Mot_BongNay
+}
+
 -- Cảnh hù ngẫu nhiên (Thành 02/12, bản thử; Monsters/ScareService + client Monsters/ScareFx).
 -- Chỉ người bị hù thấy quái (dựng ở client), trừ SanityLoss. Model: ReplicatedStorage/ScareModels/<Model>.
 Config.Scare = {
