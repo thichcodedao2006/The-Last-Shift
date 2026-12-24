@@ -30,6 +30,7 @@ type Sound = AudioDefs.Sound
 export type Handle = {
 	Stop: (self: Handle, fade: number?) -> (),
 	SetVolume: (self: Handle, scale: number) -> (), -- hệ số nhân thêm, 1 = đúng như AudioDefs
+	Seek: (self: Handle, position: number) -> (), -- tua tới giây này của file
 	IsPlaying: (self: Handle) -> boolean,
 }
 
@@ -181,6 +182,12 @@ local function makeHandle(entry: Live, root: Instance): Handle
 		entry.scale = math.max(scale, 0)
 		if live[entry] then
 			entry.player.Volume = volumeOf(entry)
+		end
+	end
+	-- Tua tới giây `position` của file (âm lặp nạp sẵn, cần kêu đúng lúc: BoardScrawlFx)
+	function handle.Seek(_self: any, position: number)
+		if entry.player:IsDescendantOf(game) then
+			entry.player.TimePosition = position
 		end
 	end
 	function handle.IsPlaying(_self: any): boolean

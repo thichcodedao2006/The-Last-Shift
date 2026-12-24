@@ -618,6 +618,40 @@ Config.Basketball = {
 	LureMaxSeconds = 60,        -- đứng nhìn mãi thì bóng thôi nhử, lần ném sau lại bị
 }
 
+-- Chữ "DIE !!!" trên bảng (Sinh 25/12; Monsters/BoardScareService + client Monsters/BoardScrawlFx).
+-- Xoá xong bảng của task Tidy the classroom thì đèn phòng nhấp nháy liên tục và chữ nguệch ngoạc tự hiện trên bảng.
+Config.BoardScare = {
+	Enabled = true,
+	Nights = { [1] = true } :: { [number]: boolean },
+	SwitchStep = 3,             -- bước tắt đèn trong TaskDefs DonLop: tắt đèn phòng xong thì đèn thôi nhấp nháy
+	NoSwitchSeconds = 30,       -- phòng không có công tắc (hoặc đã tắt đèn trước): nhấp nháy bấy nhiêu giây
+	-- Đèn tính là của phòng khi ở trước mặt bảng, trong khung này (stud, tính từ tâm bảng)
+	RoomDepth = 30,
+	RoomHalfWidth = 10,
+	RoomHeight = 12,
+
+	Text = "DIE !!!",           -- chữ mới thì thêm nét vào GLYPHS của BoardScrawlFx
+	Color = Color3.fromRGB(190, 14, 14),
+	WriteDelaySeconds = 1.2,    -- đèn nhấp nháy bấy nhiêu giây rồi chữ mới bắt đầu hiện
+	-- Viết từng nét: mỗi nét tô qua tô lại Passes lượt, kèm một tiếng phấn rít (Bang_PhanRit, Bang_PhanViet)
+	StrokeSpeed = 8,            -- tốc độ kéo phấn, chiều cao chữ mỗi giây (nhỏ hơn thì viết chậm hơn)
+	StrokeMinSeconds = 0.2,     -- nét ngắn (dấu chấm) cũng kéo ít nhất bấy nhiêu giây
+	StrokePause = 0.1,          -- nhấc phấn giữa hai nét
+	LetterPause = 0.1,          -- nghỉ thêm giữa hai chữ
+	ScreechStart = 0.45,        -- giây: tua qua đầu file tiếng rít (nhỏ dần lên) để nét nào cũng rít ngay
+	ScreechVoices = 4,          -- số tiếng rít khác nhau, thay phiên theo nét
+	SoundFade = 0.08,           -- hết nét thì tiếng tắt trong bấy nhiêu giây
+	FillWidth = 0.9,            -- phần bề ngang, bề cao mặt bảng dành cho chữ
+	FillHeight = 0.8,
+	SurfaceGap = 0.04,          -- stud: chữ cách mặt bảng
+	Thickness = 0.032,          -- bề dày nét, theo chiều cao chữ
+	Jitter = 0.022,             -- độ run của nét, theo chiều cao chữ
+	PassDrift = 0.045,          -- mỗi lượt tô lệch nhau tối đa bấy nhiêu, theo chiều cao chữ
+	Passes = 3,                 -- số lượt tô mỗi nét
+	LetterTilt = 9,             -- độ: mỗi chữ nghiêng ngẫu nhiên tối đa bấy nhiêu
+	LightInfluence = 0.45,      -- 1: đèn tắt thì chữ tối hẳn; 0: luôn rõ
+}
+
 -- Cảnh hù ngẫu nhiên (Thành 02/12, bản thử; Monsters/ScareService + client Monsters/ScareFx).
 -- Chỉ người bị hù thấy quái (dựng ở client), trừ SanityLoss. Model: ReplicatedStorage/ScareModels/<Model>.
 Config.Scare = {
