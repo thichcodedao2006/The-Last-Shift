@@ -593,12 +593,29 @@ Config.Basketball = {
 	Friction = 0.6,
 	Elasticity = 0.8,           -- độ nảy
 	RollDrag = 0.35,            -- mỗi giây mất khoảng bấy nhiêu phần tốc độ ngang
-	FallDepth = 25,             -- stud: rơi thấp hơn chỗ cũ bấy nhiêu thì đưa về
+	FallDepth = 10,             -- stud: rơi thấp hơn chỗ cũ bấy nhiêu thì đưa về
 
 	MinImpact = 12,             -- stud/giây: va nhẹ hơn thì không kêu
 	LoudImpact = 80,            -- va từ mức này là to nhất
 	BounceGapSeconds = 0.07,
 	HearRange = 90,             -- stud, bằng MaxDistance của Mot_BongNay
+
+	-- Nhử: ném lần thứ LureThrows trong đêm thì bóng bị kéo ra xa, đuổi theo hoặc quay lưng thì bị ma hù (mỗi đêm 1 lần)
+	LureThrows = 3,
+	LureLandSeconds = 4,        -- quá bấy nhiêu giây chưa chạm đất thì cũng bắt đầu kéo
+	LureDelaySeconds = 1,       -- chạm đất rồi khựng lại bấy nhiêu giây trước khi bị kéo
+	LureGrip = 5,               -- càng lớn thì khựng lại và đổi hướng càng gấp
+	LurePullSeconds = 1.5,      -- tự trôi ra trước, trong lúc này chưa hù
+	LurePullSpeed = 10,         -- stud/giây
+	LureKeepRange = 18,         -- stud: người chơi lại gần hơn mức này thì bóng chạy tiếp
+	LureSpeedPerStud = 3,       -- gần thêm 1 stud thì bóng nhanh thêm bấy nhiêu stud/giây
+	LureMaxSpeed = 30,
+	LureLookAhead = 14,         -- stud: nhìn trước để né tường, hàng rào
+	LureChase = 24,             -- stud: đuổi theo được bấy nhiêu thì ma nhảy ra
+	LureCatchRange = 4,         -- stud: dồn được bóng vào góc thì cũng bị hù
+	LureTurnDegrees = 100,      -- quay mặt lệch khỏi bóng quá bấy nhiêu độ là bị hù
+	LureGhostDistance = 9,      -- stud: ma bắt đầu lao tới từ đây, trước mặt người chơi
+	LureMaxSeconds = 60,        -- đứng nhìn mãi thì bóng thôi nhử, lần ném sau lại bị
 }
 
 -- Cảnh hù ngẫu nhiên (Thành 02/12, bản thử; Monsters/ScareService + client Monsters/ScareFx).
