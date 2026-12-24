@@ -56,6 +56,9 @@ function Items.Start()
 	Input.Pressed:Connect(function(action)
 		if action == "Item1" or action == "Item2" then
 			local slot = if action == "Item1" then 1 else 2
+			if player:GetAttribute("CarryBall") == true then
+				Net.Fire("BallAction", false) -- tay phải đang cầm bóng rổ: thả bóng rồi mới cầm đồ
+			end
 			select(if selected == slot then nil else slot)
 		elseif action == "UseItem" then
 			local slot = selected
@@ -78,6 +81,13 @@ function Items.Start()
 			end
 		end)
 	end
+
+	-- Nhặt bóng rổ (World/BasketballService): tay phải cầm bóng nên cất món đang cầm
+	player:GetAttributeChangedSignal("CarryBall"):Connect(function()
+		if player:GetAttribute("CarryBall") == true then
+			select(nil)
+		end
+	end)
 
 	-- Hồi sinh thì bỏ chọn cho khớp HUD
 	player.CharacterAdded:Connect(function()

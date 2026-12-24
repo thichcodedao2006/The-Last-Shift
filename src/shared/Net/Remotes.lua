@@ -25,6 +25,7 @@ local Remotes: { [string]: RemoteSpec } = {
 	ClaimTask = { kind = "RemoteEvent", args = { "string" }, perSecond = 4 },          -- mã task chọn trên bảng giao ca
 	MapOpen = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 8 },           -- đang giữ M xem sơ đồ: server cho đi chậm
 	HideCheck = { kind = "RemoteEvent", args = { "number", "string" }, perSecond = 4 },  -- canh vạch khi núp tủ: mã lượt, "Done" | "Fail"
+	BallAction = { kind = "RemoteEvent", args = { "boolean" }, perSecond = 4 },         -- đang cầm bóng rổ: true = ném, false = thả
 	-- src/shared/Net/Remotes.lua — thêm 1 dòng vào nhóm "client → server" (ví dụ ngay dưới dòng MapOpen).
 	-- Đã dán bản cũ (args = {}) thì sửa thành dòng này:
 	QuickJoin = { kind = "RemoteEvent", args = { "number", "number" }, perSecond = 1 }, -- lobby: đêm, số người (0 = nhanh nhất)

@@ -12,7 +12,7 @@ Mỗi cụm công bố 3 thứ: hàm API, signal phát ra và Attribute mình gh
 | K2 Thế giới | `WorldService.ZoneOf(pos)`, `Tagged(tag)`, `IsSafe(pos)` · `LightingService.IsLit(pos)`, `IsPowered(zone)`, `SetPower(zone, on)`, `Flicker(pos, radius, sec)`, `AddLight(pos, radius, sec)`, `SetRedLights(building, on)` · `DoorService.Close(door)`, `IsClosed(door)`, `Breach(door, sec)`, `Unlock(door)` · `NoiseService.Emit(pos, radius, source)` | `NoiseService.Heard(pos, radius, source)` · `DoorService.Changed(door, state)` · `LightingService.PowerChanged(zone, on)` |
 | K3 Người chơi | `InteractionService.Register(tag, spec)` · `MovementService.SetCrawl(p, on)`, `AddSpeed(p, id, mult, sec)`, `AddStamina(p, amount)`, `SetNoSprint(p, reason, on)` · `FlashlightService.IsOn(p)`, `Look(p)`, `Flick(p)`, `Recharge(p)` · `HidingService.IsHidden(p)`, `SpotKind(p)`, `Eject(p)` · `ItemService.Give(p, id)`, `Has(p, id)`, `Consume(p, id)`, `SpawnNight(night)` · `RoleService.Stat(p, name)` | `HidingService.Changed(p, hidden)` · `ItemService.Used(p, id, pos)` · `PingService.Pinged(p, kind, pos)` |
 | K4 Luật của đêm | `PlayerState.Get(p)`, `Request(p, state, reason)` · `NightClock.Now()`, `Advance(min)`, `Hold(reason)`, `Release(reason)`, `AddMark(min)`, `LockedMinutes()` · `TaskService.Progress()`, `SkipKeyStep(p, pos, range)` · `SanityService.Change(p, delta, reason)`, `Get(p)` · `KnockdownService.Revive(p, by, how)`, `IsImmune(p)` · `NightDirector.Night()`, `Players()` | `NightClock.HourChanged`, `MarkReached`, `Locked`, `Alarm`, `Dawn` · `TaskService.StepDone`, `TaskDone(taskId, finisher, helpers)` · `EventDirector.Started`, `Ended(id, ok)` (chưa có stub, C4 tuần 11) · `SanityService.Died` · `KnockdownService.Downed`, `Revived` · `PlayerState.Changed(p, old, new)` · `NightDirector.Ended(result)` |
-| K5 Quái vật | `MonsterAI.Spawn(kind, zone)`, `SetMode(mode)`, `Stun(monster, sec)` · `Detection.Multiplier(monster, p)` · `ShadeAI.GazeOf(p)` (chưa có stub, D3 tuần 10) | `MonsterAI.ChaseStarted(monster, p)`, `ChaseEnded(monster)`, `Caught(monster, p)` |
+| K5 Quái vật | `MonsterAI.Spawn(kind, zone)`, `SetMode(mode)`, `Stun(monster, sec)` · `Detection.Multiplier(monster, p)` · `ShadeAI.GazeOf(p)` (chưa có stub, D3 tuần 10) · `ScareService.Hold(p, sec)`, `Lunge(p, spot)`, `Release(p)` | `MonsterAI.ChaseStarted(monster, p)`, `ChaseEnded(monster)`, `Caught(monster, p)` |
 | K6 Meta & dữ liệu | `DataService.Get(p)`, `AddSalary(p, n, why)`, `AddXP(p, n)`, `Unlock(p, kind, id)`, `MarkNightWon(p, night)` · `PartyService.JoinData(p)`, `ReturnToLobby(players, summary)` · `PayrollService.Compute(result)` | `DataService.Loaded(p)` |
 | K7 Trình bày | Không có API phía server; chỉ đọc Attribute và nghe Remote `Fx`, `Announce` | — |
 
@@ -71,6 +71,7 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K5 | `MonsterAI.Spawn(kind, zone)` | trả về `Model` của con quái, hoặc nil |
 | K5 | `MonsterAI.SetMode(mode)` | `mode: Types.MonsterMode` |
 | K5 | `Detection.Multiplier(monster, p)` | trả về `number`; 1 là bình thường, không vượt `Config.Monster.DetectionCap` |
+| K5 | `ScareService.Hold(p, sec)`, `Lunge(p, spot)`, `Release(p)` | Cảnh hù do cụm khác dàn dựng (`BasketballService`). `Hold` giữ chỗ để cảnh hù khác không chen vào, trả về `false` khi người đó không Alive, đang bị dí hoặc đang có cảnh hù có ma. `Lunge`: ma lao từ `spot: CFrame` vào mặt, chỉ người đó thấy, trừ `Config.Scare.SanityLoss`. `Release` bỏ giữ chỗ |
 
 Kiểu dùng chung giữa các cụm nằm trong `Shared/Types`: `PlayerStateName`, `MonsterMode`, `NightResult`.
 
@@ -112,6 +113,7 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Ô lên xe trong `Lobby/KhuDem` (BasePart có `Dem`, `SoNguoi`) | `Members`, `Launching` | số người đang đứng, true/false | Meta (`PadService`) | HUD lobby (bảng Quick Join hiện số người chờ) |
 | Ô lên xe trong `Lobby/KhuDem` | `Dem`, `SoNguoi`, `CarNumber` | đêm 1–3, sức chứa 1–4, số xe in trên bảng ô | Builder (đặt tay trong place Lobby) | Meta (`PadService`), HUD lobby |
 | Player | `CryGirlDone` | true khi đêm nay đã bị bé gái khóc vồ, nil nếu chưa | Quái vật (`CryingGirlService`) | `CryingGirlFx` (không hiện bé nữa) |
+| Player | `CarryBall` | true khi đang cầm bóng rổ, nil nếu không | Thế giới (`BasketballService`) | `Basketball` (ném, thả), `Items`, `HandPose` |
 | Part vô hình tag `CryGirl` (code tự tạo trong Workspace, Builder không gắn) | `Mood`, `Caller` | `"Cry"` hoặc `"Quiet"`; `UserId` người vừa bấm E, nil khi chưa ai bấm | Quái vật (`CryingGirlService`) | `CryingGirlFx` (dựng model, tiếng khóc, câu thoại, cú vồ) |
 `NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
 
@@ -126,9 +128,10 @@ Mọi Remote khai báo trong `Shared/Net/Remotes`; server chỉ nhận gói đú
 | `Sprint`, `Crouch`, `Flashlight` | client → server | true/false | Người chơi | |
 | `Look` | client → server | LookVector | Người chơi | `UnreliableRemoteEvent`, khoảng 10 lần/giây; không bảo đảm tới nơi hay đúng thứ tự nên chỉ dùng cho hướng nhìn |
 | `UseItem`, `DropItem` | client → server | ô 1 hoặc 2 | Người chơi | |
+| `BallAction` | client → server | true là ném, false là thả | Thế giới (`BasketballService`) | Chỉ nhận khi đang cầm bóng rổ (`CarryBall`) |
 | `Ping` | hai chiều | loại, vị trí | Người chơi | Server gửi lại cho cả nhóm |
 | `LobbyAction` | client → server | `ChooseNight`, `ChooseRole`, `Buy`, `Ready` + giá trị | Meta | Chỉ có ở place Lobby |
-| `Fx` | server → client | loại, tham số | Trình bày nghe | Luật của đêm, Quái vật gửi: jumpscare, chớp, rung. `"ItemNotice", chữ`: ItemService báo dùng đồ không được, Hotbar hiện trên ô đang chọn. `"CryGirl", anchor`: `CryingGirlService` báo người bấm E đã quay đi, `CryingGirlFx` cho bé vồ (nếu client chưa tự vồ) |
+| `Fx` | server → client | loại, tham số | Trình bày nghe | Luật của đêm, Quái vật gửi: jumpscare, chớp, rung. `"ItemNotice", chữ`: ItemService báo dùng đồ không được, Hotbar hiện trên ô đang chọn. `"CryGirl", anchor`: `CryingGirlService` báo người bấm E đã quay đi, `CryingGirlFx` cho bé vồ (nếu client chưa tự vồ). `"BallBounce", ball, strength` (0–1): `BasketballService` báo bóng rổ vừa chạm đất, `Basketball` phát tiếng |
 | `Announce` | server → client | khóa chữ, tham số | Trình bày nghe | Loa báo trước 30 phút, dòng nhắc trên HUD |
 | `QuickJoin` | client → server | night, size (`0` là nhanh nhất, `1`–`4` là sức chứa ô) | Meta (`PadService`) | Chỉ có ở place Lobby. Server tự kiểm đêm đã mở và không vượt `MAX_OPEN_NIGHT`, chọn ô rồi đưa nhân vật lên ô; `perSecond = 1` |
 | `LobbyNotice` | server → client | chuỗi thông báo | HUD lobby nghe | Chỉ có ở place Lobby. Có trong code từ trước nhưng chưa ghi vào bảng; `perSecond = 0` |
