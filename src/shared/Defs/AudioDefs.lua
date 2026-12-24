@@ -157,6 +157,9 @@ local Sounds: { [string]: Sound } = {
 	Hu_BuocTheo = { Asset = "rbxassetid://74248045236792", Volume = 0.55, PitchMin = 0.82, PitchMax = 0.9, MinDistance = 3, MaxDistance = 25 }, -- bước chân đi theo sau lưng; tạm dùng file Buoc_Gach hạ pitch, có file riêng thì thay
 	Hu_BeKhoc = { Asset = "rbxassetid://132435321200321", Volume = 0.9, Looping = true, MinDistance = 4, MaxDistance = 45 }, -- bé gái khóc trong góc phòng (CryingGirlFx): "soft crying girl idle", boogereater5032, Creator Store, 9,3 giây
 	Mot_BongNay = { Asset = "rbxassetid://377958030", Volume = 1, PitchMin = 0.92, PitchMax = 1.05, MinDistance = 6, MaxDistance = 90 }, -- bóng rổ chạm đất (Player/Basketball): "Basketball Bounce", Kloreone, Creator Store
+	-- Chữ "DIE !!!" trên bảng (BoardScrawlFx): mỗi nét phát cả hai; nạp sẵn dạng lặp, im tới khi đặt phấn. ProSoundEffects, Creator Store
+	Bang_PhanRit = { Asset = { "rbxassetid://9125481048", "rbxassetid://9125480141", "rbxassetid://9125480143" }, Volume = 3, Looping = true, PitchMin = 1.05, PitchMax = 1.3, MinDistance = 8, MaxDistance = 60 }, -- "Nails Scratch Metal": móng cào rít chói 4–6 kHz
+	Bang_PhanViet = { Asset = { "rbxassetid://9113781512", "rbxassetid://9113781587" }, Volume = 3, Looping = true, PitchMin = 0.95, PitchMax = 1.1, MinDistance = 6, MaxDistance = 40 }, -- "Chalkboard, Writing": phấn cạ trên bảng
 	-- Ma hiện
 	Hu_Stinger = { Asset = "", Volume = 1, Group = "Music" }, -- 2D: tiếng đập khi ma hiện, 1–1,5 giây, cắt sạch khoảng lặng đầu file; trống thì dùng tạm Stinger_Chase
 	Hu_MaGao = { Asset = "", Volume = 0.9, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 30 }, -- 3D tại ma: gào ngắn, méo, khoảng 1 giây
