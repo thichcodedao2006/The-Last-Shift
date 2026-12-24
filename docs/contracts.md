@@ -115,6 +115,7 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player | `CryGirlDone` | true khi đêm nay đã bị bé gái khóc vồ, nil nếu chưa | Quái vật (`CryingGirlService`) | `CryingGirlFx` (không hiện bé nữa) |
 | Player | `CarryBall` | true khi đang cầm bóng rổ, nil nếu không | Thế giới (`BasketballService`) | `Basketball` (ném, thả), `Items`, `HandPose` |
 | Part vô hình tag `CryGirl` (code tự tạo trong Workspace, Builder không gắn) | `Mood`, `Caller` | `"Cry"` hoặc `"Quiet"`; `UserId` người vừa bấm E, nil khi chưa ai bấm | Quái vật (`CryingGirlService`) | `CryingGirlFx` (dựng model, tiếng khóc, câu thoại, cú vồ) |
+| Part vô hình tag `BoardScrawl` (code tự tạo trong Workspace, Builder không gắn) | `WriteAt` | giờ server bắt đầu viết chữ | Quái vật (`BoardScareService`) | `BoardScrawlFx` (vẽ chữ "DIE !!!" lên bảng) |
 `NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
 
 ## 4.3. Remote
