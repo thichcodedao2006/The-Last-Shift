@@ -634,10 +634,10 @@ Config.BoardScare = {
 	Color = Color3.fromRGB(190, 14, 14),
 	WriteDelaySeconds = 1.2,    -- đèn nhấp nháy bấy nhiêu giây rồi chữ mới bắt đầu hiện
 	-- Viết từng nét: mỗi nét tô qua tô lại Passes lượt, kèm một tiếng phấn rít (Bang_PhanRit, Bang_PhanViet)
-	StrokeSpeed = 4.5,          -- tốc độ kéo phấn, chiều cao chữ mỗi giây (nhỏ hơn thì viết chậm hơn)
-	StrokeMinSeconds = 0.3,     -- nét ngắn (dấu chấm) cũng kéo ít nhất bấy nhiêu giây
-	StrokePause = 0.2,          -- nhấc phấn giữa hai nét
-	LetterPause = 0.2,          -- nghỉ thêm giữa hai chữ
+	StrokeSpeed = 8,            -- tốc độ kéo phấn, chiều cao chữ mỗi giây (nhỏ hơn thì viết chậm hơn)
+	StrokeMinSeconds = 0.2,     -- nét ngắn (dấu chấm) cũng kéo ít nhất bấy nhiêu giây
+	StrokePause = 0.1,          -- nhấc phấn giữa hai nét
+	LetterPause = 0.1,          -- nghỉ thêm giữa hai chữ
 	ScreechStart = 0.45,        -- giây: tua qua đầu file tiếng rít (nhỏ dần lên) để nét nào cũng rít ngay
 	ScreechVoices = 4,          -- số tiếng rít khác nhau, thay phiên theo nét
 	SoundFade = 0.08,           -- hết nét thì tiếng tắt trong bấy nhiêu giây

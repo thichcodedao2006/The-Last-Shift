@@ -158,9 +158,13 @@ local function loadVoices(anchor: BasePart): { any }
 	return voices
 end
 
-local function fadeOut(voice: any)
+-- owner[voice]: nét đang dùng tiếng đó; nét sau đã dùng lại thì thôi không tắt nữa
+local function fadeOut(voice: any, owner: { [any]: number }, index: number)
 	local steps = 4
 	for i = steps - 1, 0, -1 do
+		if owner[voice] ~= index then
+			return
+		end
 		voice:SetVolume(i / steps)
 		task.wait(Config.BoardScare.SoundFade / steps)
 	end
@@ -187,6 +191,7 @@ local function draw(anchor: Instance)
 		local voices = if writeAt + (if #pulls > 0 then pulls[#pulls].to else 0) > workspace:GetServerTimeNow()
 			then loadVoices(anchor)
 			else {}
+		local owner: { [any]: number } = {}
 		for index, pull in pulls do
 			local wait = writeAt + pull.from - workspace:GetServerTimeNow()
 			if wait > 0 then
@@ -205,6 +210,7 @@ local function draw(anchor: Instance)
 					table.insert(playing, screech)
 				end
 				for _, voice in playing do
+					owner[voice] = index
 					voice:SetVolume(1)
 				end
 			end
@@ -224,7 +230,7 @@ local function draw(anchor: Instance)
 				end
 			end
 			for _, voice in playing do
-				task.spawn(fadeOut, voice)
+				task.spawn(fadeOut, voice, owner, index)
 			end
 		end
 		task.wait(c.SoundFade * 2)
