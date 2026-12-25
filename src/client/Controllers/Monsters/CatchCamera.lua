@@ -116,6 +116,7 @@ end
 local SNAP_DISTANCE = 0.5 -- gốc quái lệch chỗ server gửi quá bấy nhiêu stud (hoặc quá SNAP_ANGLE độ) thì đặt lại
 local SNAP_ANGLE = 5
 local EYE_FOLLOW = 12 -- sau khi quay xong, camera bám điểm nhìn mới nhanh cỡ này (1/giây, mượt khi quái còn nhảy)
+local EYE_MIN_REACH = 1.8 -- mặt lao sát hơn bấy nhiêu stud thì độ ngửa tính như đang ở khoảng cách này, camera khỏi hất lên
 local function eyeSnap(monster: Model, serverRoot: CFrame?)
 	local root = monster.PrimaryPart
 	if root == nil or serverRoot == nil then
@@ -146,6 +147,8 @@ local function eyeTarget(monster: Model): Vector3?
 	end
 	return root.CFrame:PointToObjectSpace(face)
 end
+-- (Tiến 25/12) Hướng ngang vẫn theo điểm nhìn trên, còn độ ngửa theo mặt THẬT (xương headfront, từng khung):
+-- đỉnh hộp bao của Shade cao hơn mặt nên trước đây camera ngửa 46–50°, nhìn qua đầu nó
 local function eyeShot(monster: Model, target: Vector3): CFrame?
 	local character = player.Character
 	local head = character and character:FindFirstChild("Head")
@@ -153,7 +156,16 @@ local function eyeShot(monster: Model, target: Vector3): CFrame?
 	if monster.Parent == nil or root == nil or head == nil or not head:IsA("BasePart") then
 		return nil
 	end
-	return CFrame.lookAt(head.Position, root.CFrame:PointToWorldSpace(target))
+	local eye = head.Position
+	local at = root.CFrame:PointToWorldSpace(target)
+	local bone = monster:FindFirstChild("headfront", true)
+	local flat = Vector3.new(at.X - eye.X, 0, at.Z - eye.Z)
+	if bone and bone:IsA("Bone") and flat.Magnitude > 0.05 then
+		local face = bone.TransformedWorldCFrame.Position
+		local reach = math.max((face - eye):Dot(flat.Unit), EYE_MIN_REACH)
+		at = eye + flat.Unit * reach + Vector3.new(0, face.Y - eye.Y, 0)
+	end
+	return CFrame.lookAt(eye, at)
 end
 
 -- Ánh sáng hắt lên mặt lúc hù (quái có attribute AnhSangHu = Color3, vd Shade đỏ; Nam 20/12).
