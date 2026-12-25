@@ -618,6 +618,13 @@ Config.Basketball = {
 	LureMaxSeconds = 60,        -- đứng nhìn mãi thì bóng thôi nhử, lần ném sau lại bị
 }
 
+-- Cái chuông trên quầy kho quân trang, ai cũng bấm được (Sinh 25/12; World/BellService + client Player/Bell)
+Config.Bell = {
+	Nights = { [2] = true } :: { [number]: boolean },
+	Range = 8,                  -- stud
+	GapSeconds = 0.35,          -- hai tiếng chuông cách nhau ít nhất bấy nhiêu giây
+}
+
 -- Chữ "DIE !!!" trên bảng (Sinh 25/12; Monsters/BoardScareService + client Monsters/BoardScrawlFx).
 -- Xoá xong bảng của task Tidy the classroom thì đèn phòng nhấp nháy liên tục và chữ nguệch ngoạc tự hiện trên bảng.
 Config.BoardScare = {
