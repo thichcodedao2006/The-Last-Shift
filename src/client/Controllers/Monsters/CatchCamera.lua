@@ -116,7 +116,8 @@ end
 local SNAP_DISTANCE = 0.5 -- gốc quái lệch chỗ server gửi quá bấy nhiêu stud (hoặc quá SNAP_ANGLE độ) thì đặt lại
 local SNAP_ANGLE = 5
 local EYE_FOLLOW = 12 -- sau khi quay xong, camera bám điểm nhìn mới nhanh cỡ này (1/giây, mượt khi quái còn nhảy)
-local EYE_MIN_REACH = 1.8 -- mặt lao sát hơn bấy nhiêu stud thì độ ngửa tính như đang ở khoảng cách này, camera khỏi hất lên
+local EYE_MIN_REACH = 1.2 -- mặt lao sát hơn bấy nhiêu stud (hoặc qua khỏi mắt) thì tính như còn cách bấy nhiêu, camera khỏi lật
+local EYE_MAX_TILT = 20 -- độ: mặt quái cao hơn mắt người thì camera nâng lên chứ không ngửa quá mức này
 local function eyeSnap(monster: Model, serverRoot: CFrame?)
 	local root = monster.PrimaryPart
 	if root == nil or serverRoot == nil then
@@ -147,8 +148,9 @@ local function eyeTarget(monster: Model): Vector3?
 	end
 	return root.CFrame:PointToObjectSpace(face)
 end
--- (Tiến 25/12) Hướng ngang vẫn theo điểm nhìn trên, còn độ ngửa theo mặt THẬT (xương headfront, từng khung):
--- đỉnh hộp bao của Shade cao hơn mặt nên trước đây camera ngửa 46–50°, nhìn qua đầu nó
+-- (Tiến 25/12) Hướng ngang vẫn theo điểm nhìn trên, còn độ ngửa theo mặt THẬT (xương headfront, từng khung). Sau cú lao
+-- mặt Shade cao hơn mắt người 2 stud mà chỉ cách 1,4 stud, trước đây camera ngửa 46–50° và nhìn qua đầu nó: giờ camera
+-- được nâng lên ngang tầm mặt (như bị nhấc bổng) để ngửa tối đa EYE_MAX_TILT
 local function eyeShot(monster: Model, target: Vector3): CFrame?
 	local character = player.Character
 	local head = character and character:FindFirstChild("Head")
@@ -163,6 +165,8 @@ local function eyeShot(monster: Model, target: Vector3): CFrame?
 	if bone and bone:IsA("Bone") and flat.Magnitude > 0.05 then
 		local face = bone.TransformedWorldCFrame.Position
 		local reach = math.max((face - eye):Dot(flat.Unit), EYE_MIN_REACH)
+		local rise = face.Y - eye.Y - reach * math.tan(math.rad(EYE_MAX_TILT))
+		eye += Vector3.new(0, math.max(rise, 0), 0)
 		at = eye + flat.Unit * reach + Vector3.new(0, face.Y - eye.Y, 0)
 	end
 	return CFrame.lookAt(eye, at)
