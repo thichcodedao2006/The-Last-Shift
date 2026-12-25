@@ -391,9 +391,21 @@ function TaskPicker.Choose(night: number, seed: number, nodes: { Instance }, cou
 		warn(`[TaskPicker] Đêm {night}: bộ gốc thiếu {missing} nhóm trên map, quãng đường gốc tính trên phần còn lại`)
 	end
 	local base = routeLength(hub, baseGroups)
-	-- Số task khác bộ gốc (ít hay nhiều người): quãng đường gốc co giãn theo tỉ lệ số task
-	if count and #baseGroups > 0 and count ~= #baseGroups then
-		base *= count / #baseGroups
+	-- Số task khác bộ gốc (ít hay nhiều người): đường qua các nhóm cố định lần nào cũng phải đi, chỉ phần còn lại co giãn
+	-- theo số task (Tiến 25/12; co giãn cả quãng đường thì chơi một mình hay bốn người không seed nào đạt)
+	if count and count ~= #baseGroups then
+		local rules = Config.Task.RulesByNight[night]
+		local fixed: { string } = rules and rules.Fixed or {}
+		local fixedGroups: { Group } = {}
+		for _, group in baseGroups do
+			if table.find(fixed, group.id) then
+				table.insert(fixedGroups, group)
+			end
+		end
+		if #baseGroups > #fixedGroups then
+			local fixedRoute = routeLength(hub, fixedGroups)
+			base = fixedRoute + (base - fixedRoute) * (count - #fixedGroups) / (#baseGroups - #fixedGroups)
+		end
 	end
 
 	local maxTries: number = Config.Task.Route.MaxTries
