@@ -317,6 +317,8 @@ local function play(monster: Model, seconds: number, serverRoot: CFrame?)
 	local camera = workspace.CurrentCamera
 	local started = os.clock()
 	local from = camera.CFrame
+	-- Camera mặc định kéo vị trí về đầu người mỗi khung: phải nhớ khung vừa đặt, không đọc lại camera.CFrame để bám tiếp
+	local held = from
 	local fromAfar = monster:GetAttribute("HuTuXa") == true
 	local target: Vector3? = nil
 	if fromAfar then
@@ -333,12 +335,14 @@ local function play(monster: Model, seconds: number, serverRoot: CFrame?)
 		local t = (os.clock() - started) / TURN_SECONDS
 		if target and t >= 1 then
 			-- Đã quay xong: bám điểm nhìn (đứng yên nếu quái không nhảy), mượt nếu gốc quái còn bị kéo về chỗ server
-			camera.CFrame = camera.CFrame:Lerp(shot, 1 - math.exp(-EYE_FOLLOW * dt))
+			held = held:Lerp(shot, 1 - math.exp(-EYE_FOLLOW * dt))
+			camera.CFrame = held
 			return
 		end
 		local alpha = math.clamp(t, 0, 1)
 		alpha = 1 - (1 - alpha) ^ 2 -- chậm dần cuối
-		camera.CFrame = from:Lerp(shot, alpha)
+		held = from:Lerp(shot, alpha)
+		camera.CFrame = held
 	end)
 	task.delay(seconds, function()
 		if token == playing then
