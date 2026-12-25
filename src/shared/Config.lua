@@ -46,7 +46,9 @@ Config.Task = {
 	-- Luật bốc riêng từng đêm (Nhóm task Đêm 1, 09/11). Đêm không có ở đây thì chỉ bốc theo quota
 	RulesByNight = {
 		[1] = {
-			Fixed = { "ThuChiaXe_44", "TatLoa_12" }, -- luôn bốc, trừ vào suất của khu chứa nhóm
+			-- Luôn bốc, trừ vào suất của khu chứa nhóm. (Tiến 25/12) 02 và 07 là hai task có manh mối cốt truyện;
+			-- bỏ ThuChiaXe_44 khỏi đây để chơi một mình vẫn còn một task ngẫu nhiên
+			Fixed = { "TatLoa_12", "DonLop_02", "CatHoSo_07" },
 			Zones = { 1, 2 },                       -- chỉ bốc và lấy bù trong các khu này
 			AllowRepeat = true,                     -- thiếu nhóm thì cho lặp mẫu (20/12: cần đủ 11 task cho 4 người)
 			-- Chỉ bốc trong các nhóm này, kể cả khi node trên map còn ghi Dem = 1 (bảng "Được bốc ở Đêm 1").
@@ -555,7 +557,7 @@ Config.CryingGirl = {
 	QuietMaxSeconds = 120,      -- nín rồi mà người bấm không quay đi: bấy nhiêu giây thì bé biến mất
 
 	-- Phía client
-	Line = "Hey... are you okay, little girl?",
+	Line = "Hey... are you okay?",
 	LineSeconds = 3.5,
 	LineFadeSeconds = 0.4,
 	QuietBlendSeconds = 0.7,    -- từ gục khóc sang ngẩng lên
@@ -644,7 +646,8 @@ Config.Bell = {
 	},
 }
 
--- Chữ "DIE !!!" trên bảng (Sinh 25/12; Monsters/BoardScareService + client Monsters/BoardScrawlFx).
+-- Chữ "LIGHTS OFF" trên bảng (Sinh 25/12; Monsters/BoardScareService + client Monsters/BoardScrawlFx).
+-- (Tiến 25/12: "DIE !!!" → "LIGHTS OFF", các bóng ma chỉ ghét ánh đèn. Chữ dài hơn nên viết nhanh hơn, vẫn hơn 6 giây)
 -- Xoá xong bảng của task Tidy the classroom thì đèn phòng nhấp nháy liên tục và chữ nguệch ngoạc tự hiện trên bảng.
 Config.BoardScare = {
 	Enabled = true,
@@ -656,14 +659,14 @@ Config.BoardScare = {
 	RoomHalfWidth = 10,
 	RoomHeight = 12,
 
-	Text = "DIE !!!",           -- chữ mới thì thêm nét vào GLYPHS của BoardScrawlFx
+	Text = "LIGHTS OFF",        -- chữ mới thì thêm nét vào GLYPHS của BoardScrawlFx
 	Color = Color3.fromRGB(190, 14, 14),
 	WriteDelaySeconds = 1.2,    -- đèn nhấp nháy bấy nhiêu giây rồi chữ mới bắt đầu hiện
 	-- Viết từng nét: mỗi nét tô qua tô lại Passes lượt, kèm một tiếng phấn rít (Bang_PhanRit, Bang_PhanViet)
-	StrokeSpeed = 8,            -- tốc độ kéo phấn, chiều cao chữ mỗi giây (nhỏ hơn thì viết chậm hơn)
-	StrokeMinSeconds = 0.2,     -- nét ngắn (dấu chấm) cũng kéo ít nhất bấy nhiêu giây
-	StrokePause = 0.1,          -- nhấc phấn giữa hai nét
-	LetterPause = 0.1,          -- nghỉ thêm giữa hai chữ
+	StrokeSpeed = 14,           -- tốc độ kéo phấn, chiều cao chữ mỗi giây (nhỏ hơn thì viết chậm hơn)
+	StrokeMinSeconds = 0.15,    -- nét ngắn (dấu chấm) cũng kéo ít nhất bấy nhiêu giây
+	StrokePause = 0.08,         -- nhấc phấn giữa hai nét
+	LetterPause = 0.06,         -- nghỉ thêm giữa hai chữ
 	ScreechStart = 0.45,        -- giây: tua qua đầu file tiếng rít (nhỏ dần lên) để nét nào cũng rít ngay
 	ScreechVoices = 4,          -- số tiếng rít khác nhau, thay phiên theo nét
 	SoundFade = 0.08,           -- hết nét thì tiếng tắt trong bấy nhiêu giây
@@ -820,7 +823,7 @@ Config.PowerOut = {
 -- jumpscare và mất sanity. Người đang gục được bỏ qua. Đồng hồ tới mốc lúc đang cúp điện thì chờ sửa xong mới điểm danh.
 Config.RollCall = {
 	MinuteByNight = { [2] = 180 } :: { [number]: number }, -- phút game điểm danh (3h); đêm không có thì không điểm danh
-	Seconds = 60,             -- ✻ giây thật để chạy tới ô điểm danh
+	Seconds = 90,             -- ✻ giây thật để chạy tới ô điểm danh (60 → 90, Tiến 25/12: từ tòa 12 đi bộ mất 60 giây)
 	SanityLoss = 25,          -- ✻ sanity mất khi không đứng vào ô lúc hết giờ
 	ScareDistance = 6,        -- stud: chỗ quái hù hiện ra trước mặt người bị phạt
 	DoneNoticeSeconds = 5,    -- HUD báo kết quả bấy nhiêu giây
@@ -831,6 +834,8 @@ Config.Night = {
 	WaitPlayersSeconds = 30, -- đã có người vào mà chờ quá bấy nhiêu giây chưa đủ thì bắt đầu với số người đang có
 	FullStartSeconds = 5,    -- đủ người thì rút thời gian chờ còn bấy nhiêu giây (HUD đếm ngược)
 	StartDelaySeconds = 0,   -- bốc task xong chờ bấy nhiêu giây (đọc bảng task ở nhà 41) rồi đồng hồ mới chạy, quái mới ra
+	-- (Tiến 25/12) Đêm có số riêng thì thắng StartDelaySeconds. Đêm 1: đủ cho năm câu mở đầu (Config.Story.Intro)
+	StartDelayByNight = { [1] = 26 } :: { [number]: number },
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua
 	MonsterByNight = { [1] = "Guard", [2] = "Guard" } :: { [number]: string },
@@ -900,6 +905,42 @@ Config.Furniture = {
 
 Config.Minimap = {
 	SpeedMult = 0.5, -- đang giữ M xem sơ đồ thì tốc độ nhân bấy nhiêu (Presentation/Minimap, MovementService)
+}
+
+-- Phát cốt truyện Tiểu đội 9 (Tiến 25/12; client Presentation/Story và Presentation/StoryScreen). Câu chữ ở
+-- Defs/StoryDefs. Chỉ hiện chữ và tiếng: không đổi quái, task, đồng hồ hay sanity.
+Config.Story = {
+	Enabled = true,
+	GapSeconds = 0.8,             -- nghỉ giữa hai câu
+	EchoGapSeconds = 20,          -- ✻ hai tiếng vọng của đêm cũ cách nhau ít nhất bấy nhiêu giây
+	QuietAfterChaseSeconds = 4,   -- ✻ đang bị dí thì câu truyện chờ, hết dí bấy nhiêu giây mới nói tiếp
+	PanelWaitSeconds = 45,        -- đang mở sổ, bảng giao ca, mini game thì chờ, lâu nhất bấy nhiêu giây
+	ClueRange = 40,               -- ✻ stud: xong bước có manh mối thì ai trong tầm này thấy chữ
+	LateMinutes = 3,              -- vào muộn hơn phút game này thì không phát lại thẻ đầu đêm và băng chú Tư
+	CardSeconds = 3,              -- thẻ đầu đêm
+	CaughtSeconds = 3,            -- câu khi bị bắt, hiện sau cảnh bắt
+	-- Điểm danh xong bấy nhiêu giây thì loa gọi thêm Lê Hoài An; người vừa bị phạt thì chờ lâu hơn cho qua cảnh hù
+	RollCall = { DelaySeconds = 2, MissedDelaySeconds = 5, NameSeconds = 2, NoAnswerSeconds = 3 },
+	Intro = {
+		Nights = { [1] = true } :: { [number]: boolean }, -- đêm có màn mở đầu; cần StartDelayByNight của đêm đó
+		LineSeconds = 5,
+		FadeSeconds = 0.5,
+		SkipHoldSeconds = 0.8,
+	},
+	-- Màn kết khi thắng boss. Tổng khoảng 29 giây; server chờ thêm ExtraResultSeconds (NightProgress) để bảng tổng kết
+	-- bên dưới vẫn đủ thời gian đọc trước khi về lobby
+	Ending = {
+		DelaySeconds = 0.8,
+		FadeSeconds = 1,
+		CallSeconds = 0.8,        -- gọi tên tới lúc đáp
+		AnswerSeconds = 0.8,      -- đáp xong tới tên kế
+		LastCallSeconds = 3,      -- An chần chừ bấy nhiêu giây rồi mới đáp
+		LastAnswerSeconds = 1.4,
+		DismissSeconds = 4.5,
+		LogSeconds = 5.5,
+		CardSeconds = 2.5,
+		ExtraResultSeconds = 30,
+	},
 }
 
 -- THAY khối Config.Boss + phần Config.Shade… cũ (shadeFor, Config.Shade1..4) trong src/shared/Config.lua bằng khối dưới đây

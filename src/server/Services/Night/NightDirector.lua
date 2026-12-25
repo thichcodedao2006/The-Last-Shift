@@ -684,7 +684,7 @@ local function beginNight()
 	applyZoneBlocks()
 	gatherAtGuardHouse()
 
-	local delay = Config.Night.StartDelaySeconds
+	local delay = Config.Night.StartDelayByNight[night] or Config.Night.StartDelaySeconds
 	if delay > 0 then
 		-- HUD đếm ngược "Bắt đầu sau 3… 2… 1…" theo mốc này (giờ server)
 		nightState:SetAttribute("StartAt", workspace:GetServerTimeNow() + delay)

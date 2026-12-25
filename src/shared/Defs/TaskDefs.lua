@@ -135,7 +135,7 @@ local Tasks: { [string]: TaskTemplate } = {
 			{ Type = "Hold", Text = "Pry open the storehouse door", Rhythm = 20, OpensDoor = true },
 			{ Type = "Hold", Text = "Count crates in hall A", Minigame = "MG12" },
 			{ Type = "Hold", Text = "Count crates in hall B", Minigame = "MG12" },
-			{ Type = "Hold", Text = "Shelve the Platoon 9 crates", Minigame = "MG7" },
+			{ Type = "Hold", Text = "Shelve the Squad 9 crates", Minigame = "MG7" },
 		},
 	},
 	-- Đêm 2 · C ★ Soát hồ sơ quân trang, kho 30 (Task Workflow Đêm 2). Chuỗi có chìa: chìa treo ở tủ chìa trạm gác 42
@@ -155,14 +155,14 @@ local Tasks: { [string]: TaskTemplate } = {
 	-- Đêm 2 · D ★ Dọn phòng TĐ9, KTX 25 tầng 2, mở khi C xong. Người giữ phòng ở trong phòng 203 cho tới khi bị
 	-- chuông kho 30 dụ đi. Bước 4: cửa phòng 203 (node MoDauDem) mở sẵn và khoá đầu đêm, xong thì đóng và khoá.
 	DonPhong = {
-		Name = "Platoon 9 room",
+		Name = "Squad 9 room",
 		Kind = "Chain",
 		After = "SoatHoSo",
 		Steps = {
 			{ Type = "Repeat", Text = "Turn off the fans", Hold = 0.6 },
 			{ Type = "Repeat", Text = "Fold the blankets", Minigame = "MG11" },
 			{ Type = "Hold", Text = "Reset the floor 2 breaker", Rhythm = 20 },
-			{ Type = "Hold", Text = "Close the Platoon 9 room", Hold = 1 },
+			{ Type = "Hold", Text = "Close the Squad 9 room", Hold = 1 },
 		},
 	},
 	-- Đêm 2 · Tắt bếp, nhà ăn 21 (GDD v0.6 4.3.7 "Bếp quên tắt", làm gọn 13/12: bỏ nồi trào).
@@ -214,7 +214,7 @@ local Templates: { [string]: Template } = {
 	DoRadio = { Title = "Radio check", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "21" } }, -- Đêm 2 · A
 	KiemKe = { Title = "Storehouse count", Main = true, Steps = { 1, 1, 1, 1 }, Buildings = { "27" } }, -- Đêm 2 · B
 	SoatHoSo = { Title = "Records check", Main = true, Steps = { 1, 2, 1, 1, 1 }, Buildings = { "30" } }, -- Đêm 2 · C
-	DonPhong = { Title = "Platoon 9 room", Main = true, Steps = { 4, 3, 1, 1 }, Buildings = { "25" } }, -- Đêm 2 · D
+	DonPhong = { Title = "Squad 9 room", Main = true, Steps = { 4, 3, 1, 1 }, Buildings = { "25" } }, -- Đêm 2 · D
 	TatBep = { Title = "Shut off the kitchen", Main = true, Steps = { 2, 1, 1 }, Buildings = { "21" } }, -- Đêm 2 (Tiến)
 	TatQuat = { Title = "Turn off the fans", Main = true, Steps = { 3, 3 }, Buildings = { "16", "18", "28" } }, -- Đêm 2 (Tiến)
 	LauBia = { Title = "Clean the targets", Main = false, Steps = { 3 }, Buildings = { "36" } }, -- Đêm 2 (Sang)

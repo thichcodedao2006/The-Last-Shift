@@ -74,7 +74,7 @@ local LOOK = {
 		Upper = true,
 	},
 	StepSize = 26,
-	RoomSize = 19,
+	RoomSize = 24,
 	RoomIndent = 10, -- dòng "ở …" lùi vào so với chữ bước
 	CountSize = 18,
 	StepTextX = 110,
@@ -92,7 +92,7 @@ local LOOK = {
 	RedInk = Color3.fromRGB(142, 42, 34),
 	DoneTransparency = 0.45,
 	LockedTransparency = 0.55,
-	RoomTransparency = 0.35,
+	RoomTransparency = 0.12,
 	HandFont = Font.new("rbxasset://fonts/families/PatrickHand.json"), -- nét viết tay; thiếu dấu thì đổi font
 	PrintFont = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold),
 	-- Nút R giữa mép phải
@@ -506,8 +506,8 @@ local function renderPage()
 				Text = "at " .. where,
 				TextSize = look.RoomSize,
 				TextTransparency = math.max(fade, look.RoomTransparency),
-				Position = UDim2.fromOffset(stepX + look.RoomIndent, lineY + gap - 25 + look.TextDrop),
-				Size = UDim2.fromOffset(right - stepX - look.RoomIndent, 23),
+				Position = UDim2.fromOffset(stepX + look.RoomIndent, lineY + gap - 28 + look.TextDrop),
+				Size = UDim2.fromOffset(right - stepX - look.RoomIndent, 28),
 			})
 			fit(room, look.RoomSize)
 		end

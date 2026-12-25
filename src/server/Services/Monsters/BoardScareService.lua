@@ -1,5 +1,5 @@
 --!strict
--- Chữ "DIE !!!" trên bảng phấn (K5, Sinh 25/12). Config.BoardScare.
+-- Chữ "LIGHTS OFF" trên bảng phấn (K5, Sinh 25/12). Config.BoardScare.
 --   Xoá xong một bảng của task "Tidy the classroom" (TaskNode MauTask = DonLop, Kieu = MG3) ở đêm có trong Nights:
 --   đèn phòng đó nhấp nháy liên tục, rồi trên bảng tự hiện chữ nguệch ngoạc. Chữ ở lại tới hết đêm.
 --   Đèn thôi nhấp nháy khi công tắc của phòng (TaskNode DonLop cùng Building và Phong, bước tắt đèn) được làm xong;

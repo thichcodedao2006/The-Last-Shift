@@ -656,6 +656,13 @@ local function trigger(h: Haunt, p: Player)
 	end)
 end
 
+-- (Tiến 25/12) Đang bị Shade bắt (MonsterAI neo gốc người đó) thì cụm đồ không hù chen vào: camera bị quay về phía Shade
+-- nên cứ có cụm đồ bị ám sau lưng nó là đủ HauntSeconds, hai con hiện cùng lúc
+local function canHaunt(p: Player): boolean
+	local root = rootOf(p)
+	return services.PlayerState.Get(p) == "Alive" and root ~= nil and not root.Anchored
+end
+
 local function tickHaunts(t: number)
 	for _, h in haunts do
 		if not h.armed then
@@ -663,11 +670,11 @@ local function tickHaunts(t: number)
 		end
 		-- người đang nhìn giữ lượt; không thì người đầu tiên nhìn vào
 		local who: Player? = nil
-		if h.who and h.who.Parent and services.PlayerState.Get(h.who) == "Alive" and looksAt(h.who, h) then
+		if h.who and h.who.Parent and canHaunt(h.who) and looksAt(h.who, h) then
 			who = h.who
 		else
 			for _, p in roster do
-				if services.PlayerState.Get(p) == "Alive" and looksAt(p, h) then
+				if canHaunt(p) and looksAt(p, h) then
 					who = p
 					break
 				end

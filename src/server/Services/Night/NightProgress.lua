@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local PlayerData = require(ReplicatedStorage.Shared.PlayerData)
 local Places = require(ReplicatedStorage.Shared.Places)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -72,7 +73,8 @@ local function onEnded(result: Types.NightResult)
 	end
 	-- TODO PayrollService: cộng lương/XP theo bảng GDD 4.12 tại đây, trước khi về lobby
 
-	task.wait(RESULT_SECONDS)
+	-- Thắng boss: màn kết (Presentation/StoryScreen) che bảng tổng kết một lúc, chờ thêm bấy nhiêu
+	task.wait(RESULT_SECONDS + (if result.Reason == "BossWin" then Config.Story.Ending.ExtraResultSeconds else 0))
 	sendToLobby(services.NightDirector.Players())
 end
 

@@ -58,7 +58,7 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K4 | `TaskService.Active()` | trả về danh sách `{ taskId, building, zone, done }` của task trong ván, để ItemSpawn ưu tiên toà có task và quái tuần tra khu nhiều task |
 | K4 | Bốc task đầu đêm | `TaskPicker.Choose(night, seed, nodes)`: đường 41 → các nhóm → 41 lệch quá `Config.Task.Route.ByNight[đêm].Tolerance` so với bộ gốc thì bốc lại seed kế tiếp (tối đa `MaxTries` lần); seed thật và quãng đường in trong Output. `Config.Task.RulesByNight[đêm].Groups` giới hạn nhóm được bốc trong đêm, không phụ thuộc `Dem` trên node |
 | K4 | Attribute Builder đặt trên `TaskNode` | Tối thiểu `MauTask`, `Nhom`, `Step`, `Building`, `Zone`, `Dem`; nên có `Phong` (tên phòng hiện trong sổ tay, vd `"Phòng GV 1"`). `HoldGiay`, `Kieu`, `NenGiay`, `NoiseRadius`/`On` không bắt buộc: thiếu thì lấy `Hold`, `Minigame`, `Rhythm`, `Noise` của bước trong `Defs/TaskDefs` |
-| K4 | Attribute `TaskId`, `Active`, `Done`, `TienDo` trên `TaskNode` | `TaskService` ghi lúc chạy cho node được bốc; Builder không đặt. `Done` true khi node xong, false khi task lùi bước: Thế giới đọc cùng `MoDauDem` để mở vật đầu đêm và đóng khi xong. `TienDo` 0–100 là tiến độ canh nhịp (node có `NenGiay`) |
+| K4 | Attribute `TaskId`, `Active`, `Done`, `TienDo` trên `TaskNode` | `TaskService` ghi lúc chạy cho node được bốc; Builder không đặt. `Done` true khi node xong, false khi task lùi bước: Thế giới đọc cùng `MoDauDem` để mở vật đầu đêm và đóng khi xong. `Story` đọc để hiện manh mối cốt truyện cho người đứng gần. `TienDo` 0–100 là tiến độ canh nhịp (node có `NenGiay`) |
 | K4 | Tag `TaskStep` | `TaskService` gắn lúc chạy cho `TaskNode` của bước đang mở và đăng ký tag này với `InteractionService`; Builder không gắn tay |
 | K4 | `SanityService.Get(p)` | trả về `number` |
 | K4 | `SanityService.Died` | `(p: Player)` |
@@ -90,9 +90,10 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player | `Role` | mã role | Người chơi | HUD, Screens |
 | Player | `InSafeZone` | true/false | Thế giới | HUD, FX, Sanity |
 | Player | `NoiseLevel` | 0–3 | Thế giới | HUD (biểu tượng ồn) |
-| Player | `ChasedBy`, `ShadeGaze` | mã quái hoặc `""`, 0–1 | Quái vật | Audio, FX |
+| Player | `ChasedBy`, `ShadeGaze` | mã quái hoặc `""`, 0–1 | Quái vật | Audio, FX, phụ đề (`Story`) |
 | Model quái | `AlertUntil` | giờ server lúc hết sững sau khi vừa phát hiện (`Config.Monster.AlertSeconds`), nil khi không sững; ghi trước `AIState = "Chase"` | Quái vật (`MonsterAI`) | Audio (âm đuổi chờ hết sững mới phát) |
-| NightState | `Night`, `Clock` | 1–3, phút game 0–360 | Luật của đêm | HUD, Audio |
+| NightState | `Night`, `Clock` | 1–3, phút game 0–360 | Luật của đêm | HUD, Audio, phụ đề (`Story`) |
+| NightState | `StartAt` | giờ server đồng hồ đêm bắt đầu chạy, nil khi không chờ (`Config.Night.StartDelaySeconds`, `StartDelayByNight`) | Luật của đêm (`NightDirector`) | HUD đếm ngược, màn mở đầu (`StoryScreen`) |
 | NightState | `Locked`, `Alarm` | true/false | Luật của đêm | HUD, Audio, FX |
 | NightState | `TasksDone`, `TasksMin`, `TasksTotal` | số | Luật của đêm | HUD |
 | `NightState.Tasks/<mã task>` (Configuration, mỗi task một con) | `Title`, `Building`, `Main`, `Order`, `Step`, `StepMax`, `Count`, `CountMax`, `Done` | chữ, mã toà, true/false, số thứ tự, bước HUD hiện, số bước, số vật đã xong/cần của bước đó, true/false | Luật của đêm | HUD (bảng task) |
@@ -100,9 +101,9 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | NightState | `Event`, `GateOpenUntil` | mã sự kiện, giờ server | Luật của đêm | HUD, Audio |
 | NightState | `PowerOut`, `DarkZone` | true/false (có khu mất điện), 0–3 (0 là không) | Thế giới | HUD, FX |
 | NightState | `PowerWarnAt`, `PowerFixBy`, `PowerStation`, `PowerFixedAt`, `PowerDead`, `PowerDeadAt` | giờ server, giờ server, "06"/"24", giờ server, true/false, giờ server | Luật của đêm (EventDirector) | HUD, âm, Minimap, Detection |
-| NightState | `RollCallBy`, `RollCallCount`, `RollCallTotal`, `RollCallDoneAt` | giờ server hết hạn điểm danh (nil khi không điểm danh), số người đã có ô, số người phải điểm danh, giờ server lúc xong | Luật của đêm (EventDirector) | HUD (`StartNotice`), `RollCallFx` |
+| NightState | `RollCallBy`, `RollCallCount`, `RollCallTotal`, `RollCallDoneAt` | giờ server hết hạn điểm danh (nil khi không điểm danh), số người đã có ô, số người phải điểm danh, giờ server lúc xong | Luật của đêm (EventDirector) | HUD (`StartNotice`), `RollCallFx`, `Story` (gọi tên "LE HOAI AN") |
 | NightState | `Summary` | chuỗi JSON tổng kết đêm (cả nhóm, cúp điện, điểm danh, từng người), ghi lúc hết đêm, nil lúc vào ca | Luật của đêm (`NightSummary`) | Màn tổng kết (`EndTransition`) |
-| Player | `RollCallSpot`, `RollCallMissedAt` | số ô đang đứng (nil nếu chưa có), giờ server lúc bị phạt vì không điểm danh | Luật của đêm (EventDirector) | HUD (`StartNotice`) |
+| Player | `RollCallSpot`, `RollCallMissedAt` | số ô đang đứng (nil nếu chưa có), giờ server lúc bị phạt vì không điểm danh | Luật của đêm (EventDirector) | HUD (`StartNotice`), `Story` |
 | Ô điểm danh (tag `EventStation`, `Event = "RollCall"`) | `Occupant` | tên người đang đứng ở ô, `""` nếu trống, nil khi không điểm danh | Luật của đêm (EventDirector) | `RollCallFx` (màu vòng) |
 | Player | `MoveMode` | `Walk`, `Slow`, `Run`, `Crawl` | Người chơi | Audio (bước chân), HUD |
 | Player | `InteractId`, `InteractStart`, `InteractEnd` | mã vật hoặc `""`, giờ server | Người chơi | Prompt giữ E |
@@ -115,7 +116,7 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player | `CryGirlDone` | true khi đêm nay đã bị bé gái khóc vồ, nil nếu chưa | Quái vật (`CryingGirlService`) | `CryingGirlFx` (không hiện bé nữa) |
 | Player | `CarryBall` | true khi đang cầm bóng rổ, nil nếu không | Thế giới (`BasketballService`) | `Basketball` (ném, thả), `Items`, `HandPose` |
 | Part vô hình tag `CryGirl` (code tự tạo trong Workspace, Builder không gắn) | `Mood`, `Caller` | `"Cry"` hoặc `"Quiet"`; `UserId` người vừa bấm E, nil khi chưa ai bấm | Quái vật (`CryingGirlService`) | `CryingGirlFx` (dựng model, tiếng khóc, câu thoại, cú vồ) |
-| Part vô hình tag `BoardScrawl` (code tự tạo trong Workspace, Builder không gắn) | `WriteAt` | giờ server bắt đầu viết chữ | Quái vật (`BoardScareService`) | `BoardScrawlFx` (vẽ chữ "DIE !!!" lên bảng) |
+| Part vô hình tag `BoardScrawl` (code tự tạo trong Workspace, Builder không gắn) | `WriteAt` | giờ server bắt đầu viết chữ | Quái vật (`BoardScareService`) | `BoardScrawlFx` (vẽ chữ "LIGHTS OFF" lên bảng) |
 `NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
 
 ## 4.3. Remote

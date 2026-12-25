@@ -43,20 +43,22 @@ local RULES = {
 -- Mảnh phấn: Size là kích thước frame Figma (ảnh 2x). Code đặt mảnh vào ô của bố cục, co nhỏ nếu không vừa.
 -- Group lấy từ tên: title, block, drawing, doodle. Context "la" chỉ xuất hiện từ Đêm 2 (hiện chưa có mảnh nào).
 -- Thêm mảnh mới: thêm một dòng. Kích thước ước theo hướng dẫn vẽ; lệch với Figma thì sửa Size cho đúng.
-type Piece = { Name: string, Image: string, Size: Vector2 }
+-- Mảnh chỉ có chữ (Tiến 25/12, thay chín ảnh chữ tiếng Việt): Text viết bằng LOOK.ChalkFont cỡ TextSize; Size là
+-- khung vừa khít chữ ở cỡ đó, đổi chữ thì đo lại bằng TextService. Có ảnh vẽ tay thì thay Text bằng Image.
+type Piece = { Name: string, Image: string?, Text: string?, TextSize: number?, Size: Vector2 }
 local PIECES: { Piece } = {
-	{ Name = "chalk_title_01_truc", Image = "rbxassetid://96595503036400", Size = Vector2.new(470, 64) },
-	{ Name = "chalk_title_02_hoc", Image = "rbxassetid://88736233811362", Size = Vector2.new(500, 60) },
-	{ Name = "chalk_title_03_hoc", Image = "rbxassetid://72769538003690", Size = Vector2.new(420, 64) },
-	{ Name = "chalk_title_04_any", Image = "rbxassetid://114021307713701", Size = Vector2.new(320, 60) },
-	{ Name = "chalk_block_01_truc", Image = "rbxassetid://90047449484333", Size = Vector2.new(380, 130) },
+	{ Name = "chalk_title_01_truc", Text = "DUTY ROSTER - Week 12", TextSize = 60, Size = Vector2.new(402, 62) },
+	{ Name = "chalk_title_02_hoc", Text = "Lesson 7: Quadratics", TextSize = 60, Size = Vector2.new(348, 62) },
+	{ Name = "chalk_title_03_hoc", Text = "15-MINUTE QUIZ", TextSize = 60, Size = Vector2.new(287, 62) },
+	{ Name = "chalk_title_04_any", Text = "NOTICE", TextSize = 60, Size = Vector2.new(133, 62) },
+	{ Name = "chalk_block_01_truc", Text = "Mon: Huy     Tue: Lan     Wed: Duc\nThu: Nga     Fri: Quan\nBe on time!", TextSize = 42, Size = Vector2.new(376, 128) },
 	{ Name = "chalk_block_02_hoc", Image = "rbxassetid://82936263558511", Size = Vector2.new(360, 150) },
-	{ Name = "chalk_block_05_any", Image = "rbxassetid://134646011518769", Size = Vector2.new(360, 100) },
-	{ Name = "chalk_block_07_hoc", Image = "rbxassetid://133408432686892", Size = Vector2.new(400, 70) },
-	{ Name = "chalk_block_08_truc", Image = "rbxassetid://119376659639057", Size = Vector2.new(400, 110) },
+	{ Name = "chalk_block_05_any", Text = "Clean-up today: Team 3\nWipe the board, fans off", TextSize = 46, Size = Vector2.new(305, 94) },
+	{ Name = "chalk_block_07_hoc", Text = "Homework: ex. 2, 3, 4, 5", TextSize = 56, Size = Vector2.new(361, 58) },
+	{ Name = "chalk_block_08_truc", Text = "Lock this room when you leave.\nNo lights in the hallway.", TextSize = 46, Size = Vector2.new(390, 94) },
 	{ Name = "chalk_drawing_01_hoc", Image = "rbxassetid://89339233552374", Size = Vector2.new(250, 200) },
 	{ Name = "chalk_drawing_03_hoc", Image = "rbxassetid://76715835887312", Size = Vector2.new(250, 90) },
-	{ Name = "chalk_doddle_02_any", Image = "rbxassetid://123743823499581", Size = Vector2.new(140, 70) },
+	{ Name = "chalk_doddle_02_any", Text = "10/10", TextSize = 64, Size = Vector2.new(104, 66) },
 	{ Name = "chalk_doddle_04_any", Image = "rbxassetid://129951469447339", Size = Vector2.new(80, 80) },
 }
 
@@ -113,6 +115,9 @@ local LOOK = {
 	AlertColor = Color3.fromRGB(255, 138, 122),
 	Muted = 0.4,
 	Font = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold),
+	ChalkFont = Font.new("rbxasset://fonts/families/PatrickHand.json"), -- mảnh phấn chỉ có chữ
+	ChalkColor = Color3.fromRGB(238, 236, 224),
+	ChalkTransparency = 0.1,
 	KeyFont = Enum.Font.GothamBold,
 	TextSize = 14,
 	ToastSeconds = 1.6,
@@ -314,9 +319,25 @@ local function showBoard(s: BoardState)
 	pieceLayer:ClearAllChildren()
 	coverLayer:ClearAllChildren()
 	for i, p in s.placed do
-		local img = image("Piece" .. i, p.piece.Image, pieceLayer, Vector2.new(p.w, p.h))
-		img.Position = UDim2.fromOffset(p.x, p.y)
-		img.Rotation = p.rot
+		local piece: GuiObject
+		if p.piece.Text then
+			local chalk = Instance.new("TextLabel")
+			chalk.Name = "Piece" .. i
+			chalk.BackgroundTransparency = 1
+			chalk.Size = UDim2.fromOffset(p.w, p.h)
+			chalk.FontFace = LOOK.ChalkFont
+			chalk.Text = p.piece.Text
+			chalk.TextSize = (p.piece.TextSize or LOOK.TextSize) * p.w / p.piece.Size.X
+			chalk.TextColor3 = LOOK.ChalkColor
+			chalk.TextTransparency = LOOK.ChalkTransparency
+			chalk.TextXAlignment = Enum.TextXAlignment.Left
+			chalk.Parent = pieceLayer
+			piece = chalk
+		else
+			piece = image("Piece" .. i, p.piece.Image or "", pieceLayer, Vector2.new(p.w, p.h))
+		end
+		piece.Position = UDim2.fromOffset(p.x, p.y)
+		piece.Rotation = p.rot
 	end
 	-- Ô phủ hiện đúng phần mặt bảng ở chỗ đó (ảnh bảng 2x: toạ độ ảnh = toạ độ hiển thị × 2)
 	local inner = LOOK.Inner
