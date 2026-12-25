@@ -834,6 +834,8 @@ Config.Night = {
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua
 	MonsterByNight = { [1] = "Guard", [2] = "Guard" } :: { [number]: string },
+	-- (Tiến 25/12) Đêm có số riêng thì thắng StartDelaySeconds. Đêm 1: đủ cho năm câu mở đầu (Config.Story.Intro)
+	StartDelayByNight = { [1] = 26 } :: { [number]: number },
 	-- Theo đêm (Attribute Dem trên vật, dạng "1" hoặc "1,2"; không có Attribute thì dùng mọi đêm, chuỗi rỗng thì tắt):
 	--   SpawnLocation: đêm nào chỉ bật chỗ spawn có Dem chứa đêm đó (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33)
 	--   Part tag TaskBoard: bảng giao task chỉ mở ở đêm có trong Dem (41 cho Đêm 1, 33 cho Đêm 2)
@@ -904,6 +906,42 @@ Config.Minimap = {
 
 -- THAY khối Config.Boss + phần Config.Shade… cũ (shadeFor, Config.Shade1..4) trong src/shared/Config.lua bằng khối dưới đây
 -- (vẫn đặt TRƯỚC dòng "-- Không cho phép service ghi vào config (chỉ đọc)"). Không sửa dòng nào khác.
+
+-- Phát cốt truyện Tiểu đội 9 (Tiến 25/12; client Presentation/Story và Presentation/StoryScreen). Câu chữ ở
+-- Defs/StoryDefs. Chỉ hiện chữ và tiếng: không đổi quái, task, đồng hồ hay sanity.
+Config.Story = {
+	Enabled = true,
+	GapSeconds = 0.8,             -- nghỉ giữa hai câu
+	EchoGapSeconds = 20,          -- ✻ hai tiếng vọng của đêm cũ cách nhau ít nhất bấy nhiêu giây
+	QuietAfterChaseSeconds = 4,   -- ✻ đang bị dí thì câu truyện chờ, hết dí bấy nhiêu giây mới nói tiếp
+	PanelWaitSeconds = 20,        -- đang mở sổ, bảng giao ca, mini game thì chờ, lâu nhất bấy nhiêu giây
+	ClueRange = 40,               -- ✻ stud: xong bước có manh mối thì ai trong tầm này thấy chữ
+	LateMinutes = 3,              -- vào muộn hơn phút game này thì không phát lại thẻ đầu đêm và băng chú Tư
+	CardSeconds = 3,              -- thẻ đầu đêm
+	CaughtSeconds = 3,            -- câu khi bị bắt, hiện sau cảnh bắt
+	-- Điểm danh xong bấy nhiêu giây thì loa gọi thêm Lê Hoài An; người vừa bị phạt thì chờ lâu hơn cho qua cảnh hù
+	RollCall = { DelaySeconds = 2, MissedDelaySeconds = 5, NameSeconds = 2, NoAnswerSeconds = 3 },
+	Intro = {
+		Nights = { [1] = true } :: { [number]: boolean }, -- đêm có màn mở đầu; cần StartDelayByNight của đêm đó
+		LineSeconds = 5,
+		FadeSeconds = 0.5,
+		SkipHoldSeconds = 0.8,
+	},
+	-- Màn kết khi thắng boss. Tổng khoảng 29 giây; server chờ thêm ExtraResultSeconds (NightProgress) để bảng tổng kết
+	-- bên dưới vẫn đủ thời gian đọc trước khi về lobby
+	Ending = {
+		DelaySeconds = 0.8,
+		FadeSeconds = 1,
+		CallSeconds = 0.8,        -- gọi tên tới lúc đáp
+		AnswerSeconds = 0.8,      -- đáp xong tới tên kế
+		LastCallSeconds = 3,      -- An chần chừ bấy nhiêu giây rồi mới đáp
+		LastAnswerSeconds = 1.4,
+		DismissSeconds = 4.5,
+		LogSeconds = 5.5,
+		CardSeconds = 2.5,
+		ExtraResultSeconds = 30,
+	},
+}
 
 -- Trận boss Shade (Nam · Services/Night/BossService). Số gốc theo bản thiết kế của Sang ("Trận boss Shade kho 27"),
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
