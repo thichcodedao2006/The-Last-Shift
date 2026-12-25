@@ -1179,6 +1179,34 @@ local function registerDebug()
 	end)
 end
 
+-- API cho cảnh hù do cụm khác dàn dựng (Sinh 25/12, World/BasketballService): Hold giữ chỗ để cảnh hù khác không chen
+-- vào, false nếu lúc này không hù được; Lunge cho ma lao từ `spot` vào mặt; Release bỏ giữ chỗ. Như gương gài, bỏ qua
+-- cooldown và giới hạn mỗi đêm nhưng vẫn tính là một lần hù.
+function ScareService.Hold(p: Player, seconds: number): boolean
+	local now = os.clock()
+	local t = trackOf(p)
+	if not Config.Scare.Enabled or p:GetAttribute("State") ~= "Alive" or isChased(p) then
+		return false
+	end
+	-- Chỉ nhường cảnh hù có ma; đang có tiếng động lừa (sột soạt, bước chân) thì vẫn giữ chỗ được
+	if now < t.busyUntil and t.last >= t.lightLast then
+		return false
+	end
+	t.busyUntil = now + seconds
+	return true
+end
+
+function ScareService.Release(p: Player)
+	local t = tracks[p]
+	if t then
+		t.busyUntil = 0
+	end
+end
+
+function ScareService.Lunge(p: Player, spot: CFrame)
+	fire(p, "Door", spot)
+end
+
 function ScareService.Init(s: { [string]: any })
 	services = s
 end

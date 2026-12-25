@@ -163,6 +163,7 @@ local lightBeam: ImageLabel?
 local segments: { Frame } = {}
 local itemSlots: { ItemSlot } = {}
 local dropHint: Frame
+local touchUse: TextButton? = nil -- nút USE trên màn cảm ứng (đổi chữ khi đang ôm bóng rổ)
 local demoItems: { [string]: string } = { Item1 = "", Item2 = "" }
 local jitter = Random.new()
 
@@ -242,7 +243,7 @@ local function buildTouchButtons(x: number): Frame
 	local look = LOOK
 	local t = look.Touch
 	local holder = plainFrame("ItemButtons", Vector2.new(t.ButtonW * 2 + t.ButtonGap, look.SlotSize), Vector2.new(x, 0), root)
-	local function add(text: string, action: Input.Action, color: Color3, left: number)
+	local function add(text: string, action: Input.Action, color: Color3, left: number): TextButton
 		local b = Util.tapArea(action, holder, UDim2.fromOffset(left, 0), UDim2.fromOffset(t.ButtonW, look.SlotSize), function()
 			Input.Tap(action)
 		end)
@@ -254,8 +255,9 @@ local function buildTouchButtons(x: number): Frame
 		b.TextColor3 = look.TextColor
 		b.Text = text
 		corner(b, look.SlotCorner)
+		return b
 	end
-	add("USE", "UseItem", t.UseColor, 0)
+	touchUse = add("USE", "UseItem", t.UseColor, 0)
 	add("DROP", "Drop", t.DropColor, t.ButtonW + t.ButtonGap)
 	return holder
 end
@@ -688,6 +690,13 @@ function Hotbar.Render(dt: number, now: number)
 		if isSelected and slot.current ~= "" then
 			showHints = true
 		end
+	end
+	-- Ôm bóng rổ (Player/Basketball): không ô đồ nào được chọn, nhưng ném / thả bóng vẫn dùng UseItem / Drop
+	local use = touchUse
+	if use then
+		local ball = player:GetAttribute("CarryBall") == true
+		use.Text = if ball then "THROW" else "USE"
+		showHints = showHints or ball
 	end
 	dropHint.Visible = showHints
 end

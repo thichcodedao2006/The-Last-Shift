@@ -100,8 +100,8 @@ local LOOK = {
 
 -- Một dòng dưới tiêu đề theo ResultReason; lý do không có ở đây thì bỏ trống
 local REASON_TEXT: { [string]: string } = {
-	BossWin = "The Shade is gone. Bonus pay earned.",
-	BossLost = "The Shade kept the warehouse.",
+	BossWin = "Squad 9 is dismissed. Bonus pay earned.",
+	BossLost = "By morning, no one was left in the trench.",
 	SafeHome = "Everyone made it to a safe house.",
 	NotHome = "Nobody reached a safe house before dawn.",
 	Escaped = "You made it out at dawn.",

@@ -12,7 +12,7 @@ Mỗi cụm công bố 3 thứ: hàm API, signal phát ra và Attribute mình gh
 | K2 Thế giới | `WorldService.ZoneOf(pos)`, `Tagged(tag)`, `IsSafe(pos)` · `LightingService.IsLit(pos)`, `IsPowered(zone)`, `SetPower(zone, on)`, `Flicker(pos, radius, sec)`, `AddLight(pos, radius, sec)`, `SetRedLights(building, on)` · `DoorService.Close(door)`, `IsClosed(door)`, `Breach(door, sec)`, `Unlock(door)` · `NoiseService.Emit(pos, radius, source)` | `NoiseService.Heard(pos, radius, source)` · `DoorService.Changed(door, state)` · `LightingService.PowerChanged(zone, on)` |
 | K3 Người chơi | `InteractionService.Register(tag, spec)` · `MovementService.SetCrawl(p, on)`, `AddSpeed(p, id, mult, sec)`, `AddStamina(p, amount)`, `SetNoSprint(p, reason, on)` · `FlashlightService.IsOn(p)`, `Look(p)`, `Flick(p)`, `Recharge(p)` · `HidingService.IsHidden(p)`, `SpotKind(p)`, `Eject(p)` · `ItemService.Give(p, id)`, `Has(p, id)`, `Consume(p, id)`, `SpawnNight(night)` · `RoleService.Stat(p, name)` | `HidingService.Changed(p, hidden)` · `ItemService.Used(p, id, pos)` · `PingService.Pinged(p, kind, pos)` |
 | K4 Luật của đêm | `PlayerState.Get(p)`, `Request(p, state, reason)` · `NightClock.Now()`, `Advance(min)`, `Hold(reason)`, `Release(reason)`, `AddMark(min)`, `LockedMinutes()` · `TaskService.Progress()`, `SkipKeyStep(p, pos, range)` · `SanityService.Change(p, delta, reason)`, `Get(p)` · `KnockdownService.Revive(p, by, how)`, `IsImmune(p)` · `NightDirector.Night()`, `Players()` | `NightClock.HourChanged`, `MarkReached`, `Locked`, `Alarm`, `Dawn` · `TaskService.StepDone`, `TaskDone(taskId, finisher, helpers)` · `EventDirector.Started`, `Ended(id, ok)` (chưa có stub, C4 tuần 11) · `SanityService.Died` · `KnockdownService.Downed`, `Revived` · `PlayerState.Changed(p, old, new)` · `NightDirector.Ended(result)` |
-| K5 Quái vật | `MonsterAI.Spawn(kind, zone)`, `SetMode(mode)`, `Stun(monster, sec)` · `Detection.Multiplier(monster, p)` · `ShadeAI.GazeOf(p)` (chưa có stub, D3 tuần 10) | `MonsterAI.ChaseStarted(monster, p)`, `ChaseEnded(monster)`, `Caught(monster, p)` |
+| K5 Quái vật | `MonsterAI.Spawn(kind, zone)`, `SetMode(mode)`, `Stun(monster, sec)` · `Detection.Multiplier(monster, p)` · `ShadeAI.GazeOf(p)` (chưa có stub, D3 tuần 10) · `ScareService.Hold(p, sec)`, `Lunge(p, spot)`, `Release(p)` | `MonsterAI.ChaseStarted(monster, p)`, `ChaseEnded(monster)`, `Caught(monster, p)` |
 | K6 Meta & dữ liệu | `DataService.Get(p)`, `AddSalary(p, n, why)`, `AddXP(p, n)`, `Unlock(p, kind, id)`, `MarkNightWon(p, night)` · `PartyService.JoinData(p)`, `ReturnToLobby(players, summary)` · `PayrollService.Compute(result)` | `DataService.Loaded(p)` |
 | K7 Trình bày | Không có API phía server; chỉ đọc Attribute và nghe Remote `Fx`, `Announce` | — |
 
@@ -58,7 +58,7 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K4 | `TaskService.Active()` | trả về danh sách `{ taskId, building, zone, done }` của task trong ván, để ItemSpawn ưu tiên toà có task và quái tuần tra khu nhiều task |
 | K4 | Bốc task đầu đêm | `TaskPicker.Choose(night, seed, nodes)`: đường 41 → các nhóm → 41 lệch quá `Config.Task.Route.ByNight[đêm].Tolerance` so với bộ gốc thì bốc lại seed kế tiếp (tối đa `MaxTries` lần); seed thật và quãng đường in trong Output. `Config.Task.RulesByNight[đêm].Groups` giới hạn nhóm được bốc trong đêm, không phụ thuộc `Dem` trên node |
 | K4 | Attribute Builder đặt trên `TaskNode` | Tối thiểu `MauTask`, `Nhom`, `Step`, `Building`, `Zone`, `Dem`; nên có `Phong` (tên phòng hiện trong sổ tay, vd `"Phòng GV 1"`). `HoldGiay`, `Kieu`, `NenGiay`, `NoiseRadius`/`On` không bắt buộc: thiếu thì lấy `Hold`, `Minigame`, `Rhythm`, `Noise` của bước trong `Defs/TaskDefs` |
-| K4 | Attribute `TaskId`, `Active`, `Done`, `TienDo` trên `TaskNode` | `TaskService` ghi lúc chạy cho node được bốc; Builder không đặt. `Done` true khi node xong, false khi task lùi bước: Thế giới đọc cùng `MoDauDem` để mở vật đầu đêm và đóng khi xong. `TienDo` 0–100 là tiến độ canh nhịp (node có `NenGiay`) |
+| K4 | Attribute `TaskId`, `Active`, `Done`, `TienDo` trên `TaskNode` | `TaskService` ghi lúc chạy cho node được bốc; Builder không đặt. `Done` true khi node xong, false khi task lùi bước: Thế giới đọc cùng `MoDauDem` để mở vật đầu đêm và đóng khi xong. `Story` đọc để hiện manh mối cốt truyện cho người đứng gần. `TienDo` 0–100 là tiến độ canh nhịp (node có `NenGiay`) |
 | K4 | Tag `TaskStep` | `TaskService` gắn lúc chạy cho `TaskNode` của bước đang mở và đăng ký tag này với `InteractionService`; Builder không gắn tay |
 | K4 | `SanityService.Get(p)` | trả về `number` |
 | K4 | `SanityService.Died` | `(p: Player)` |
@@ -71,6 +71,7 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K5 | `MonsterAI.Spawn(kind, zone)` | trả về `Model` của con quái, hoặc nil |
 | K5 | `MonsterAI.SetMode(mode)` | `mode: Types.MonsterMode` |
 | K5 | `Detection.Multiplier(monster, p)` | trả về `number`; 1 là bình thường, không vượt `Config.Monster.DetectionCap` |
+| K5 | `ScareService.Hold(p, sec)`, `Lunge(p, spot)`, `Release(p)` | Cảnh hù do cụm khác dàn dựng (`BasketballService`). `Hold` giữ chỗ để cảnh hù khác không chen vào, trả về `false` khi người đó không Alive, đang bị dí hoặc đang có cảnh hù có ma. `Lunge`: ma lao từ `spot: CFrame` vào mặt, chỉ người đó thấy, trừ `Config.Scare.SanityLoss`. `Release` bỏ giữ chỗ |
 
 Kiểu dùng chung giữa các cụm nằm trong `Shared/Types`: `PlayerStateName`, `MonsterMode`, `NightResult`.
 
@@ -89,9 +90,10 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player | `Role` | mã role | Người chơi | HUD, Screens |
 | Player | `InSafeZone` | true/false | Thế giới | HUD, FX, Sanity |
 | Player | `NoiseLevel` | 0–3 | Thế giới | HUD (biểu tượng ồn) |
-| Player | `ChasedBy`, `ShadeGaze` | mã quái hoặc `""`, 0–1 | Quái vật | Audio, FX |
+| Player | `ChasedBy`, `ShadeGaze` | mã quái hoặc `""`, 0–1 | Quái vật | Audio, FX, phụ đề (`Story`) |
 | Model quái | `AlertUntil` | giờ server lúc hết sững sau khi vừa phát hiện (`Config.Monster.AlertSeconds`), nil khi không sững; ghi trước `AIState = "Chase"` | Quái vật (`MonsterAI`) | Audio (âm đuổi chờ hết sững mới phát) |
-| NightState | `Night`, `Clock` | 1–3, phút game 0–360 | Luật của đêm | HUD, Audio |
+| NightState | `Night`, `Clock` | 1–3, phút game 0–360 | Luật của đêm | HUD, Audio, phụ đề (`Story`) |
+| NightState | `StartAt` | giờ server đồng hồ đêm bắt đầu chạy, nil khi không chờ (`Config.Night.StartDelaySeconds`, `StartDelayByNight`) | Luật của đêm (`NightDirector`) | HUD đếm ngược, màn mở đầu (`StoryScreen`) |
 | NightState | `Locked`, `Alarm` | true/false | Luật của đêm | HUD, Audio, FX |
 | NightState | `TasksDone`, `TasksMin`, `TasksTotal` | số | Luật của đêm | HUD |
 | `NightState.Tasks/<mã task>` (Configuration, mỗi task một con) | `Title`, `Building`, `Main`, `Order`, `Step`, `StepMax`, `Count`, `CountMax`, `Done` | chữ, mã toà, true/false, số thứ tự, bước HUD hiện, số bước, số vật đã xong/cần của bước đó, true/false | Luật của đêm | HUD (bảng task) |
@@ -99,9 +101,9 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | NightState | `Event`, `GateOpenUntil` | mã sự kiện, giờ server | Luật của đêm | HUD, Audio |
 | NightState | `PowerOut`, `DarkZone` | true/false (có khu mất điện), 0–3 (0 là không) | Thế giới | HUD, FX |
 | NightState | `PowerWarnAt`, `PowerFixBy`, `PowerStation`, `PowerFixedAt`, `PowerDead`, `PowerDeadAt` | giờ server, giờ server, "06"/"24", giờ server, true/false, giờ server | Luật của đêm (EventDirector) | HUD, âm, Minimap, Detection |
-| NightState | `RollCallBy`, `RollCallCount`, `RollCallTotal`, `RollCallDoneAt` | giờ server hết hạn điểm danh (nil khi không điểm danh), số người đã có ô, số người phải điểm danh, giờ server lúc xong | Luật của đêm (EventDirector) | HUD (`StartNotice`), `RollCallFx` |
+| NightState | `RollCallBy`, `RollCallCount`, `RollCallTotal`, `RollCallDoneAt` | giờ server hết hạn điểm danh (nil khi không điểm danh), số người đã có ô, số người phải điểm danh, giờ server lúc xong | Luật của đêm (EventDirector) | HUD (`StartNotice`), `RollCallFx`, `Story` (gọi tên "LE HOAI AN") |
 | NightState | `Summary` | chuỗi JSON tổng kết đêm (cả nhóm, cúp điện, điểm danh, từng người), ghi lúc hết đêm, nil lúc vào ca | Luật của đêm (`NightSummary`) | Màn tổng kết (`EndTransition`) |
-| Player | `RollCallSpot`, `RollCallMissedAt` | số ô đang đứng (nil nếu chưa có), giờ server lúc bị phạt vì không điểm danh | Luật của đêm (EventDirector) | HUD (`StartNotice`) |
+| Player | `RollCallSpot`, `RollCallMissedAt` | số ô đang đứng (nil nếu chưa có), giờ server lúc bị phạt vì không điểm danh | Luật của đêm (EventDirector) | HUD (`StartNotice`), `Story` |
 | Ô điểm danh (tag `EventStation`, `Event = "RollCall"`) | `Occupant` | tên người đang đứng ở ô, `""` nếu trống, nil khi không điểm danh | Luật của đêm (EventDirector) | `RollCallFx` (màu vòng) |
 | Player | `MoveMode` | `Walk`, `Slow`, `Run`, `Crawl` | Người chơi | Audio (bước chân), HUD |
 | Player | `InteractId`, `InteractStart`, `InteractEnd` | mã vật hoặc `""`, giờ server | Người chơi | Prompt giữ E |
@@ -111,6 +113,10 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player (place Lobby) | `PadNight`, `PadCount`, `PadCapacity`, `PadDepartAt` | đêm của ô đang đứng, số người trên ô, sức chứa, giờ server xuất phát (nil khi chưa đếm ngược); cả 4 là nil khi không đứng trên ô | Meta (`PadService`) | HUD lobby (`NoticeController` ẩn nút Quick Join khi đang trên ô) |
 | Ô lên xe trong `Lobby/KhuDem` (BasePart có `Dem`, `SoNguoi`) | `Members`, `Launching` | số người đang đứng, true/false | Meta (`PadService`) | HUD lobby (bảng Quick Join hiện số người chờ) |
 | Ô lên xe trong `Lobby/KhuDem` | `Dem`, `SoNguoi`, `CarNumber` | đêm 1–3, sức chứa 1–4, số xe in trên bảng ô | Builder (đặt tay trong place Lobby) | Meta (`PadService`), HUD lobby |
+| Player | `CryGirlDone` | true khi đêm nay đã bị bé gái khóc vồ, nil nếu chưa | Quái vật (`CryingGirlService`) | `CryingGirlFx` (không hiện bé nữa) |
+| Player | `CarryBall` | true khi đang cầm bóng rổ, nil nếu không | Thế giới (`BasketballService`) | `Basketball` (ném, thả), `Items`, `HandPose` |
+| Part vô hình tag `CryGirl` (code tự tạo trong Workspace, Builder không gắn) | `Mood`, `Caller` | `"Cry"` hoặc `"Quiet"`; `UserId` người vừa bấm E, nil khi chưa ai bấm | Quái vật (`CryingGirlService`) | `CryingGirlFx` (dựng model, tiếng khóc, câu thoại, cú vồ) |
+| Part vô hình tag `BoardScrawl` (code tự tạo trong Workspace, Builder không gắn) | `WriteAt` | giờ server bắt đầu viết chữ | Quái vật (`BoardScareService`) | `BoardScrawlFx` (vẽ chữ "LIGHTS OFF" lên bảng) |
 `NightState` là folder trong `ReplicatedStorage`, chứa Attribute của đêm.
 
 ## 4.3. Remote
@@ -124,9 +130,10 @@ Mọi Remote khai báo trong `Shared/Net/Remotes`; server chỉ nhận gói đú
 | `Sprint`, `Crouch`, `Flashlight` | client → server | true/false | Người chơi | |
 | `Look` | client → server | LookVector | Người chơi | `UnreliableRemoteEvent`, khoảng 10 lần/giây; không bảo đảm tới nơi hay đúng thứ tự nên chỉ dùng cho hướng nhìn |
 | `UseItem`, `DropItem` | client → server | ô 1 hoặc 2 | Người chơi | |
+| `BallAction` | client → server | true là ném, false là thả | Thế giới (`BasketballService`) | Chỉ nhận khi đang cầm bóng rổ (`CarryBall`) |
 | `Ping` | hai chiều | loại, vị trí | Người chơi | Server gửi lại cho cả nhóm |
 | `LobbyAction` | client → server | `ChooseNight`, `ChooseRole`, `Buy`, `Ready` + giá trị | Meta | Chỉ có ở place Lobby |
-| `Fx` | server → client | loại, tham số | Trình bày nghe | Luật của đêm, Quái vật gửi: jumpscare, chớp, rung. `"ItemNotice", chữ`: ItemService báo dùng đồ không được, Hotbar hiện trên ô đang chọn |
+| `Fx` | server → client | loại, tham số | Trình bày nghe | Luật của đêm, Quái vật gửi: jumpscare, chớp, rung. `"ItemNotice", chữ`: ItemService báo dùng đồ không được, Hotbar hiện trên ô đang chọn. `"CryGirl", anchor`: `CryingGirlService` báo người bấm E đã quay đi, `CryingGirlFx` cho bé vồ (nếu client chưa tự vồ). `"BallBounce", ball, strength` (0–1): `BasketballService` báo bóng rổ vừa chạm đất, `Basketball` phát tiếng. `"BellRing", bell`: `BellService` báo có người bấm chuông kho quân trang, `Bell` phát tiếng tại chuông. `"BellScare"`: `BellService` báo người này bấm chuông đủ số lần, `BellScareFx` chạy cảnh hù 2D |
 | `Announce` | server → client | khóa chữ, tham số | Trình bày nghe | Loa báo trước 30 phút, dòng nhắc trên HUD |
 | `QuickJoin` | client → server | night, size (`0` là nhanh nhất, `1`–`4` là sức chứa ô) | Meta (`PadService`) | Chỉ có ở place Lobby. Server tự kiểm đêm đã mở và không vượt `MAX_OPEN_NIGHT`, chọn ô rồi đưa nhân vật lên ô; `perSecond = 1` |
 | `LobbyNotice` | server → client | chuỗi thông báo | HUD lobby nghe | Chỉ có ở place Lobby. Có trong code từ trước nhưng chưa ghi vào bảng; `perSecond = 0` |

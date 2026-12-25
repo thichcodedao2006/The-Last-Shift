@@ -46,7 +46,9 @@ Config.Task = {
 	-- Luật bốc riêng từng đêm (Nhóm task Đêm 1, 09/11). Đêm không có ở đây thì chỉ bốc theo quota
 	RulesByNight = {
 		[1] = {
-			Fixed = { "ThuChiaXe_44", "TatLoa_12" }, -- luôn bốc, trừ vào suất của khu chứa nhóm
+			-- Luôn bốc, trừ vào suất của khu chứa nhóm. (Tiến 25/12) 02 và 07 là hai task có manh mối cốt truyện;
+			-- bỏ ThuChiaXe_44 khỏi đây để chơi một mình vẫn còn một task ngẫu nhiên
+			Fixed = { "TatLoa_12", "DonLop_02", "CatHoSo_07" },
 			Zones = { 1, 2 },                       -- chỉ bốc và lấy bù trong các khu này
 			AllowRepeat = true,                     -- thiếu nhóm thì cho lặp mẫu (20/12: cần đủ 11 task cho 4 người)
 			-- Chỉ bốc trong các nhóm này, kể cả khi node trên map còn ghi Dem = 1 (bảng "Được bốc ở Đêm 1").
@@ -529,6 +531,156 @@ Config.Intruder = {
 	RedOutlineRange = 80,      -- stud: client vẽ viền đỏ quanh tòa có Intruder trong tầm này
 }
 
+-- Bé gái khóc trong góc phòng (Sinh 22/12; Monsters/CryingGirlService + client Monsters/CryingGirlFx).
+-- Mỗi lúc cả server có một bé, mỗi người chỉ bị vồ một lần mỗi đêm. Bấm E thì bé nín; người bấm quay đi là bé hiện trước mặt và vồ, chỉ người đó thấy.
+Config.CryingGirl = {
+	Enabled = true,
+	SanityLoss = 5,             -- như Config.Scare.SanityLoss
+	StartGraceSeconds = 60,     -- vào đêm bấy nhiêu giây mới có bé
+	RespawnSeconds = 120,       -- hù xong (hoặc bé biến mất) bấy nhiêu giây mới có bé ở phòng khác
+	RetrySeconds = 5,           -- không tìm được góc phù hợp thì bấy nhiêu giây sau thử lại
+	StaySeconds = 150,          -- không ai lại gần (NearRange) trong bấy nhiêu giây thì đổi phòng
+	NearRange = 40,             -- stud
+	MinPlayerRange = 35,        -- stud: bé chỉ hiện cách mọi người chơi ít nhất bấy nhiêu và ngoài tầm nhìn
+	MaxPlayerRange = 160,       -- … và trong tầm này của ít nhất một người, để có cơ hội gặp
+	UnlockChance = 0.5,         -- tỉ lệ bé chuyển vào phòng vừa được mở khoá
+	UnlockRange = 45,           -- stud: điểm trong phòng cách cửa vừa mở khoá tối đa bấy nhiêu
+	UnlockMinPlayerRange = 10,  -- stud: phòng vừa mở khoá thì được hiện gần người chơi hơn
+
+	-- Tìm góc phòng quanh điểm IntruderPoint (Kieu = Phong)
+	CornerReach = 30,           -- stud: tường xa nhất tính từ điểm trong phòng
+	CornerGap = 1.35,           -- stud: từ tâm bé tới mỗi mặt tường
+	CornerOpen = 5,             -- stud: phía trước bé phải trống ít nhất bấy nhiêu
+
+	InteractRange = 8,          -- stud: tới gần bấy nhiêu thì bấm E được
+	TurnDegrees = 70,           -- quay khỏi bé quá bấy nhiêu độ là bị vồ ngay
+	QuietMaxSeconds = 120,      -- nín rồi mà người bấm không quay đi: bấy nhiêu giây thì bé biến mất
+
+	-- Phía client
+	Line = "Hey... are you okay?",
+	LineSeconds = 3.5,
+	LineFadeSeconds = 0.4,
+	QuietBlendSeconds = 0.7,    -- từ gục khóc sang ngẩng lên
+	LungeSeconds = 0.16,        -- lao từ LungeFrom tới LungeTo stud trước camera (không có nhịp chuẩn bị)
+	LungeFrom = 6,
+	LungeTo = 1.35,
+	HoldSeconds = 1,            -- bám trước mặt bấy nhiêu giây rồi tắt phụt
+	ShakeDegrees = 2.5,
+	BlackSeconds = 0.12,        -- màn hình đen bấy nhiêu giây lúc tan, rồi sáng dần trong BlackFadeSeconds
+	BlackFadeSeconds = 0.6,
+	DrawRange = 120,            -- stud: xa hơn thì không cử động model cho nhẹ máy
+}
+
+-- Quả bóng rổ tự nảy, cầm và ném được (Sinh 25/12; World/BasketballService + client Player/Basketball)
+Config.Basketball = {
+	Nights = { [2] = true } :: { [number]: boolean }, -- đêm bóng tự nảy; cầm và ném thì đêm nào cũng được
+	HauntRange = 45,            -- stud: đi ngang trong tầm này thì bóng đang nằm im tự nảy
+	HauntMinRange = 8,          -- stud: đứng sát bóng rồi thì không tự nảy
+	CooldownSeconds = 60,       -- hai lần tự nảy cách nhau ít nhất bấy nhiêu giây
+	ResetRange = 75,            -- stud: mọi người đi xa bóng và xa sân hơn mức này thì bóng về chỗ cũ, chờ lượt sau
+	Tosses = 4,                 -- số lượt chuyền qua lại mỗi lần tự nảy
+	TossSeconds = 1.6,          -- sau bấy nhiêu giây, lần chạm đất kế tiếp thì bóng bị chuyền ngược lại
+	TossDistance = 16,          -- stud: hai đầu đường chuyền
+	TossHeight = 6,             -- stud: độ cao cú chuyền
+	FirstHop = 0.5,             -- cú chạm đất đầu tiên ở phần này của quãng đường, phần còn lại bóng nảy tiếp tới
+
+	PickupRange = 8,            -- stud
+	HoldOffset = CFrame.new(0, -0.35, -0.35), -- bóng so với điểm cầm RightGripAttachment
+	ReleaseDistance = 2.5,      -- stud: bóng rời tay ở trước mặt
+	ThrowSpeed = 60,            -- stud/giây
+	ThrowLift = 22,             -- cộng thêm hướng lên cho bay vòng cung
+	Spin = 12,                  -- rad/giây
+
+	Density = 0.3,
+	Friction = 0.6,
+	Elasticity = 0.8,           -- độ nảy
+	RollDrag = 0.35,            -- mỗi giây mất khoảng bấy nhiêu phần tốc độ ngang
+	FallDepth = 10,             -- stud: rơi thấp hơn chỗ cũ bấy nhiêu thì đưa về
+
+	MinImpact = 12,             -- stud/giây: va nhẹ hơn thì không kêu
+	LoudImpact = 80,            -- va từ mức này là to nhất
+	BounceGapSeconds = 0.07,
+	HearRange = 90,             -- stud, bằng MaxDistance của Mot_BongNay
+
+	-- Nhử: ném lần thứ LureThrows trong đêm thì bóng bị kéo ra xa, đuổi theo hoặc quay lưng thì bị ma hù (mỗi đêm 1 lần)
+	LureThrows = 3,
+	LureLandSeconds = 4,        -- quá bấy nhiêu giây chưa chạm đất thì cũng bắt đầu kéo
+	LureDelaySeconds = 1,       -- chạm đất rồi khựng lại bấy nhiêu giây trước khi bị kéo
+	LureGrip = 5,               -- càng lớn thì khựng lại và đổi hướng càng gấp
+	LurePullSeconds = 1.5,      -- tự trôi ra trước, trong lúc này chưa hù
+	LurePullSpeed = 10,         -- stud/giây
+	LureKeepRange = 18,         -- stud: người chơi lại gần hơn mức này thì bóng chạy tiếp
+	LureSpeedPerStud = 3,       -- gần thêm 1 stud thì bóng nhanh thêm bấy nhiêu stud/giây
+	LureMaxSpeed = 30,
+	LureLookAhead = 14,         -- stud: nhìn trước để né tường, hàng rào
+	LureChase = 24,             -- stud: đuổi theo được bấy nhiêu thì ma nhảy ra
+	LureCatchRange = 4,         -- stud: dồn được bóng vào góc thì cũng bị hù
+	LureTurnDegrees = 100,      -- quay mặt lệch khỏi bóng quá bấy nhiêu độ là bị hù
+	LureGhostDistance = 9,      -- stud: ma bắt đầu lao tới từ đây, trước mặt người chơi
+	LureMaxSeconds = 60,        -- đứng nhìn mãi thì bóng thôi nhử, lần ném sau lại bị
+}
+
+-- Cái chuông trên quầy kho quân trang, ai cũng bấm được (Sinh 25/12; World/BellService + client Player/Bell)
+Config.Bell = {
+	Nights = { [2] = true } :: { [number]: boolean },
+	Range = 8,                  -- stud
+	GapSeconds = 0.35,          -- hai tiếng chuông cách nhau ít nhất bấy nhiêu giây
+
+	-- Bấm đủ Rings lần thì chính người đó bị hù bằng hình 2D (client Monsters/BellScareFx), mỗi người mỗi đêm một lần.
+	-- Các mốc At tính bằng giây từ lúc màn hình đen
+	Scare = {
+		Rings = 5,
+		Images = {              -- 768 × 1024, nền trong suốt
+			Opening = "",
+			Scream = "",
+			Hand = "",
+		},
+		SoundAt = 0.12,         -- tiếng STOP (chữ "o" bật ra khoảng 0,13 giây sau)
+		FaceAt = 0.15,          -- mặt ma lao vào
+		LungeSeconds = 0.11,
+		Shake = 0.045,          -- phần chiều cao màn hình
+		HandAt = 0.75,          -- bàn tay đập vào màn hình
+		BlackAt = 1.6,          -- tắt hết hình, còn màn đen
+		EndAt = 1.7,            -- bắt đầu mờ về game
+		FadeSeconds = 0.5,
+	},
+}
+
+-- Chữ "LIGHTS OFF" trên bảng (Sinh 25/12; Monsters/BoardScareService + client Monsters/BoardScrawlFx).
+-- (Tiến 25/12: "DIE !!!" → "LIGHTS OFF", các bóng ma chỉ ghét ánh đèn. Chữ dài hơn nên viết nhanh hơn, vẫn hơn 6 giây)
+-- Xoá xong bảng của task Tidy the classroom thì đèn phòng nhấp nháy liên tục và chữ nguệch ngoạc tự hiện trên bảng.
+Config.BoardScare = {
+	Enabled = true,
+	Nights = { [1] = true } :: { [number]: boolean },
+	SwitchStep = 3,             -- bước tắt đèn trong TaskDefs DonLop: tắt đèn phòng xong thì đèn thôi nhấp nháy
+	NoSwitchSeconds = 30,       -- phòng không có công tắc (hoặc đã tắt đèn trước): nhấp nháy bấy nhiêu giây
+	-- Đèn tính là của phòng khi ở trước mặt bảng, trong khung này (stud, tính từ tâm bảng)
+	RoomDepth = 30,
+	RoomHalfWidth = 10,
+	RoomHeight = 12,
+
+	Text = "LIGHTS OFF",        -- chữ mới thì thêm nét vào GLYPHS của BoardScrawlFx
+	Color = Color3.fromRGB(190, 14, 14),
+	WriteDelaySeconds = 1.2,    -- đèn nhấp nháy bấy nhiêu giây rồi chữ mới bắt đầu hiện
+	-- Viết từng nét: mỗi nét tô qua tô lại Passes lượt, kèm một tiếng phấn rít (Bang_PhanRit, Bang_PhanViet)
+	StrokeSpeed = 14,           -- tốc độ kéo phấn, chiều cao chữ mỗi giây (nhỏ hơn thì viết chậm hơn)
+	StrokeMinSeconds = 0.15,    -- nét ngắn (dấu chấm) cũng kéo ít nhất bấy nhiêu giây
+	StrokePause = 0.08,         -- nhấc phấn giữa hai nét
+	LetterPause = 0.06,         -- nghỉ thêm giữa hai chữ
+	ScreechStart = 0.45,        -- giây: tua qua đầu file tiếng rít (nhỏ dần lên) để nét nào cũng rít ngay
+	ScreechVoices = 4,          -- số tiếng rít khác nhau, thay phiên theo nét
+	SoundFade = 0.08,           -- hết nét thì tiếng tắt trong bấy nhiêu giây
+	FillWidth = 0.9,            -- phần bề ngang, bề cao mặt bảng dành cho chữ
+	FillHeight = 0.8,
+	SurfaceGap = 0.04,          -- stud: chữ cách mặt bảng
+	Thickness = 0.032,          -- bề dày nét, theo chiều cao chữ
+	Jitter = 0.022,             -- độ run của nét, theo chiều cao chữ
+	PassDrift = 0.045,          -- mỗi lượt tô lệch nhau tối đa bấy nhiêu, theo chiều cao chữ
+	Passes = 3,                 -- số lượt tô mỗi nét
+	LetterTilt = 9,             -- độ: mỗi chữ nghiêng ngẫu nhiên tối đa bấy nhiêu
+	LightInfluence = 0.45,      -- 1: đèn tắt thì chữ tối hẳn; 0: luôn rõ
+}
+
 -- Cảnh hù ngẫu nhiên (Thành 02/12, bản thử; Monsters/ScareService + client Monsters/ScareFx).
 -- Chỉ người bị hù thấy quái (dựng ở client), trừ SanityLoss. Model: ReplicatedStorage/ScareModels/<Model>.
 Config.Scare = {
@@ -671,7 +823,7 @@ Config.PowerOut = {
 -- jumpscare và mất sanity. Người đang gục được bỏ qua. Đồng hồ tới mốc lúc đang cúp điện thì chờ sửa xong mới điểm danh.
 Config.RollCall = {
 	MinuteByNight = { [2] = 180 } :: { [number]: number }, -- phút game điểm danh (3h); đêm không có thì không điểm danh
-	Seconds = 60,             -- ✻ giây thật để chạy tới ô điểm danh
+	Seconds = 90,             -- ✻ giây thật để chạy tới ô điểm danh (60 → 90, Tiến 25/12: từ tòa 12 đi bộ mất 60 giây)
 	SanityLoss = 25,          -- ✻ sanity mất khi không đứng vào ô lúc hết giờ
 	ScareDistance = 6,        -- stud: chỗ quái hù hiện ra trước mặt người bị phạt
 	DoneNoticeSeconds = 5,    -- HUD báo kết quả bấy nhiêu giây
@@ -682,6 +834,8 @@ Config.Night = {
 	WaitPlayersSeconds = 30, -- đã có người vào mà chờ quá bấy nhiêu giây chưa đủ thì bắt đầu với số người đang có
 	FullStartSeconds = 5,    -- đủ người thì rút thời gian chờ còn bấy nhiêu giây (HUD đếm ngược)
 	StartDelaySeconds = 0,   -- bốc task xong chờ bấy nhiêu giây (đọc bảng task ở nhà 41) rồi đồng hồ mới chạy, quái mới ra
+	-- (Tiến 25/12) Đêm có số riêng thì thắng StartDelaySeconds. Đêm 1: đủ cho năm câu mở đầu (Config.Story.Intro)
+	StartDelayByNight = { [1] = 26 } :: { [number]: number },
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua
 	MonsterByNight = { [1] = "Guard", [2] = "Guard" } :: { [number]: string },
@@ -751,6 +905,42 @@ Config.Furniture = {
 
 Config.Minimap = {
 	SpeedMult = 0.5, -- đang giữ M xem sơ đồ thì tốc độ nhân bấy nhiêu (Presentation/Minimap, MovementService)
+}
+
+-- Phát cốt truyện Tiểu đội 9 (Tiến 25/12; client Presentation/Story và Presentation/StoryScreen). Câu chữ ở
+-- Defs/StoryDefs. Chỉ hiện chữ và tiếng: không đổi quái, task, đồng hồ hay sanity.
+Config.Story = {
+	Enabled = true,
+	GapSeconds = 0.8,             -- nghỉ giữa hai câu
+	EchoGapSeconds = 20,          -- ✻ hai tiếng vọng của đêm cũ cách nhau ít nhất bấy nhiêu giây
+	QuietAfterChaseSeconds = 4,   -- ✻ đang bị dí thì câu truyện chờ, hết dí bấy nhiêu giây mới nói tiếp
+	PanelWaitSeconds = 45,        -- đang mở sổ, bảng giao ca, mini game thì chờ, lâu nhất bấy nhiêu giây
+	ClueRange = 40,               -- ✻ stud: xong bước có manh mối thì ai trong tầm này thấy chữ
+	LateMinutes = 3,              -- vào muộn hơn phút game này thì không phát lại thẻ đầu đêm và băng chú Tư
+	CardSeconds = 3,              -- thẻ đầu đêm
+	CaughtSeconds = 3,            -- câu khi bị bắt, hiện sau cảnh bắt
+	-- Điểm danh xong bấy nhiêu giây thì loa gọi thêm Lê Hoài An; người vừa bị phạt thì chờ lâu hơn cho qua cảnh hù
+	RollCall = { DelaySeconds = 2, MissedDelaySeconds = 5, NameSeconds = 2, NoAnswerSeconds = 3 },
+	Intro = {
+		Nights = { [1] = true } :: { [number]: boolean }, -- đêm có màn mở đầu; cần StartDelayByNight của đêm đó
+		LineSeconds = 5,
+		FadeSeconds = 0.5,
+		SkipHoldSeconds = 0.8,
+	},
+	-- Màn kết khi thắng boss. Tổng khoảng 29 giây; server chờ thêm ExtraResultSeconds (NightProgress) để bảng tổng kết
+	-- bên dưới vẫn đủ thời gian đọc trước khi về lobby
+	Ending = {
+		DelaySeconds = 0.8,
+		FadeSeconds = 1,
+		CallSeconds = 0.8,        -- gọi tên tới lúc đáp
+		AnswerSeconds = 0.8,      -- đáp xong tới tên kế
+		LastCallSeconds = 3,      -- An chần chừ bấy nhiêu giây rồi mới đáp
+		LastAnswerSeconds = 1.4,
+		DismissSeconds = 4.5,
+		LogSeconds = 5.5,
+		CardSeconds = 2.5,
+		ExtraResultSeconds = 30,
+	},
 }
 
 -- THAY khối Config.Boss + phần Config.Shade… cũ (shadeFor, Config.Shade1..4) trong src/shared/Config.lua bằng khối dưới đây
