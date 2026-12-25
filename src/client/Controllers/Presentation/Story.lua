@@ -66,6 +66,7 @@ local lastClock = 0
 local lastEchoAt = -math.huge
 local chaseEndedAt = -math.huge
 local caughtToken = 0
+local caughtBusy = false -- đang có câu bị bắt chờ hiện hoặc đang hiện
 local cardToken = 0
 
 -- Giao diện ------------------------------------------------------------------
@@ -440,28 +441,27 @@ end
 
 -- Bị bắt, điểm danh ---------------------------------------------------------------
 
--- key: loại quái trong StoryDefs.Caught. Cảnh bắt dài `seconds` giây; thoát được (pháo chuột) thì không hiện
+-- key: loại quái trong StoryDefs.Caught. Cảnh bắt dài `seconds` giây; thoát được (pháo chuột) thì không hiện.
+-- Hai con ra tay gần như cùng lúc (Shade bắt khi đang nhìn kệ rung) thì chỉ con đầu tiên có câu
 local function showCaught(key: string, seconds: number)
 	local text = (StoryDefs.Caught[nightNumber()] or {})[key]
-	if text == nil then
+	if text == nil or caughtBusy then
 		return
 	end
-	caughtToken += 1
+	caughtBusy = true
 	local token = caughtToken
 	task.wait(seconds)
 	local giveUp = os.clock() + 1.5
-	while player:GetAttribute("State") ~= "Downed" do
-		if token ~= caughtToken or os.clock() >= giveUp then
-			return
-		end
+	while token == caughtToken and player:GetAttribute("State") ~= "Downed" and os.clock() < giveUp do
 		task.wait(0.1)
 	end
-	caughtLabel.Text = text
-	show(caughtLabel, true)
-	task.wait(STORY.CaughtSeconds)
-	if token == caughtToken then
+	if token == caughtToken and player:GetAttribute("State") == "Downed" then
+		caughtLabel.Text = text
+		show(caughtLabel, true)
+		task.wait(STORY.CaughtSeconds)
 		show(caughtLabel, false)
 	end
+	caughtBusy = false
 end
 
 local function onFx(kind: any, first: any, second: any)
@@ -556,7 +556,7 @@ end
 
 local function onEnded()
 	generation += 1
-	caughtToken += 1
+	caughtToken += 1 -- câu bị bắt đang chờ thì thôi
 	table.clear(queue)
 	show(subtitle, false)
 	show(caughtLabel, false)
