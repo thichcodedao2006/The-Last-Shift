@@ -116,7 +116,7 @@ end
 local SNAP_DISTANCE = 0.5 -- gốc quái lệch chỗ server gửi quá bấy nhiêu stud (hoặc quá SNAP_ANGLE độ) thì đặt lại
 local SNAP_ANGLE = 5
 local EYE_FOLLOW = 12 -- sau khi quay xong, camera bám điểm nhìn mới nhanh cỡ này (1/giây, mượt khi quái còn nhảy)
-local EYE_MIN_REACH = 1.2 -- mặt lao sát hơn bấy nhiêu stud (hoặc qua khỏi mắt) thì tính như còn cách bấy nhiêu, camera khỏi lật
+local EYE_MIN_REACH = 1.4 -- mặt lao sát mắt hơn bấy nhiêu stud (hoặc qua khỏi mắt) thì đẩy quái lùi lại cho còn cách bấy nhiêu
 local EYE_MAX_TILT = 20 -- độ: mặt quái cao hơn mắt người thì camera nâng lên chứ không ngửa quá mức này
 local function eyeSnap(monster: Model, serverRoot: CFrame?)
 	local root = monster.PrimaryPart
@@ -148,10 +148,23 @@ local function eyeTarget(monster: Model): Vector3?
 	end
 	return root.CFrame:PointToObjectSpace(face)
 end
+-- Hướng nằm ngang từ mắt người tới quái lúc bắt
+local function eyeToward(monster: Model): Vector3?
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	local root = monster.PrimaryPart
+	if root == nil or head == nil or not head:IsA("BasePart") then
+		return nil
+	end
+	local offset = Vector3.new(root.Position.X - head.Position.X, 0, root.Position.Z - head.Position.Z)
+	return if offset.Magnitude > 0.05 then offset.Unit else nil
+end
 -- (Tiến 25/12) Hướng ngang vẫn theo điểm nhìn trên, còn độ ngửa theo mặt THẬT (xương headfront, từng khung). Sau cú lao
 -- mặt Shade cao hơn mắt người 2 stud mà chỉ cách 1,4 stud, trước đây camera ngửa 46–50° và nhìn qua đầu nó: giờ camera
--- được nâng lên ngang tầm mặt (như bị nhấc bổng) để ngửa tối đa EYE_MAX_TILT
-local function eyeShot(monster: Model, target: Vector3): CFrame?
+-- được nâng lên ngang tầm mặt (như bị nhấc bổng) để ngửa tối đa EYE_MAX_TILT.
+-- toward (eyeToward): sau lưng Shade là tường thì server không lùi nó đủ xa, cú lao dài hơn khoảng cách nên mặt nó xuyên
+-- qua người, camera quay ngược và nhìn vào gáy nó. Khi đó máy này đẩy cả con lùi lại, mặt dừng trước mắt EYE_MIN_REACH
+local function eyeShot(monster: Model, target: Vector3, toward: Vector3): CFrame?
 	local character = player.Character
 	local head = character and character:FindFirstChild("Head")
 	local root = monster.PrimaryPart
@@ -160,10 +173,16 @@ local function eyeShot(monster: Model, target: Vector3): CFrame?
 	end
 	local eye = head.Position
 	local at = root.CFrame:PointToWorldSpace(target)
+	at += toward * math.max(EYE_MIN_REACH - (at - eye):Dot(toward), 0)
 	local bone = monster:FindFirstChild("headfront", true)
-	local flat = Vector3.new(at.X - eye.X, 0, at.Z - eye.Z)
-	if bone and bone:IsA("Bone") and flat.Magnitude > 0.05 then
+	if bone and bone:IsA("Bone") then
 		local face = bone.TransformedWorldCFrame.Position
+		local back = toward * math.max(EYE_MIN_REACH - (face - eye):Dot(toward), 0)
+		if back.Magnitude > 0.01 then
+			root.CFrame += back -- gốc đang được server neo, đổi ở đây chỉ máy này thấy
+			face += back
+		end
+		local flat = Vector3.new(at.X - eye.X, 0, at.Z - eye.Z)
 		local reach = math.max((face - eye):Dot(flat.Unit), EYE_MIN_REACH)
 		local rise = face.Y - eye.Y - reach * math.tan(math.rad(EYE_MAX_TILT))
 		eye += Vector3.new(0, math.max(rise, 0), 0)
@@ -321,14 +340,16 @@ local function play(monster: Model, seconds: number, serverRoot: CFrame?)
 	local held = from
 	local fromAfar = monster:GetAttribute("HuTuXa") == true
 	local target: Vector3? = nil
+	local toward: Vector3? = nil
 	if fromAfar then
 		eyeSnap(monster, serverRoot)
-		target = eyeTarget(monster)
+		toward = eyeToward(monster)
+		target = if toward then eyeTarget(monster) else nil
 	end
 	startGlow(monster, seconds, token)
 	RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
 	RunService:BindToRenderStep(RENDER_STEP_NAME, RENDER_PRIORITY, function(dt: number)
-		local shot = if target then eyeShot(monster, target) else (faceShot(monster) or zoomShot(monster))
+		local shot = if target and toward then eyeShot(monster, target, toward) else (faceShot(monster) or zoomShot(monster))
 		if shot == nil then
 			return
 		end
