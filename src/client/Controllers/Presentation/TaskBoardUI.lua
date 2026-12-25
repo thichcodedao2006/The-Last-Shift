@@ -380,10 +380,10 @@ local function drawSheet(outer: Frame, list: { Row }, offset: number, rowCount: 
 		newImage(sheet, LOOK.PinImage, Vector2.new(58, y + 33), Vector2.new(12, 15)).ImageTransparency = fade
 		newLabel(sheet, {
 			Text = r.place,
-			TextSize = 19,
-			TextTransparency = math.max(fade, 0.28),
-			Position = UDim2.fromOffset(74, y + 30),
-			Size = UDim2.fromOffset(s.W - 74 - 118, 22),
+			TextSize = 24,
+			TextTransparency = math.max(fade, 0.1),
+			Position = UDim2.fromOffset(74, y + 28),
+			Size = UDim2.fromOffset(s.W - 74 - 118, 26),
 			ZIndex = 3,
 		})
 
