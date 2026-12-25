@@ -46,7 +46,9 @@ Config.Task = {
 	-- Luật bốc riêng từng đêm (Nhóm task Đêm 1, 09/11). Đêm không có ở đây thì chỉ bốc theo quota
 	RulesByNight = {
 		[1] = {
-			Fixed = { "ThuChiaXe_44", "TatLoa_12" }, -- luôn bốc, trừ vào suất của khu chứa nhóm
+			-- Luôn bốc, trừ vào suất của khu chứa nhóm. (Tiến 25/12) 02 và 07 là hai task có manh mối cốt truyện;
+			-- bỏ ThuChiaXe_44 khỏi đây để chơi một mình vẫn còn một task ngẫu nhiên
+			Fixed = { "TatLoa_12", "DonLop_02", "CatHoSo_07" },
 			Zones = { 1, 2 },                       -- chỉ bốc và lấy bù trong các khu này
 			AllowRepeat = true,                     -- thiếu nhóm thì cho lặp mẫu (20/12: cần đủ 11 task cho 4 người)
 			-- Chỉ bốc trong các nhóm này, kể cả khi node trên map còn ghi Dem = 1 (bảng "Được bốc ở Đêm 1").
@@ -820,7 +822,7 @@ Config.PowerOut = {
 -- jumpscare và mất sanity. Người đang gục được bỏ qua. Đồng hồ tới mốc lúc đang cúp điện thì chờ sửa xong mới điểm danh.
 Config.RollCall = {
 	MinuteByNight = { [2] = 180 } :: { [number]: number }, -- phút game điểm danh (3h); đêm không có thì không điểm danh
-	Seconds = 60,             -- ✻ giây thật để chạy tới ô điểm danh
+	Seconds = 90,             -- ✻ giây thật để chạy tới ô điểm danh (60 → 90, Tiến 25/12: từ tòa 12 đi bộ mất 60 giây)
 	SanityLoss = 25,          -- ✻ sanity mất khi không đứng vào ô lúc hết giờ
 	ScareDistance = 6,        -- stud: chỗ quái hù hiện ra trước mặt người bị phạt
 	DoneNoticeSeconds = 5,    -- HUD báo kết quả bấy nhiêu giây
