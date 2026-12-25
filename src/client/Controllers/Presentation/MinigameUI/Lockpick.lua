@@ -473,6 +473,7 @@ local function build(ctx: Util.Context)
 	chipText.Text = "Q"
 	chipText.Size = UDim2.fromScale(1, 1)
 	chipText.TextXAlignment = Enum.TextXAlignment.Center
+	Util.touchExit(ctx, body, look.Size.X)
 
 	-- Mặt khoá
 	local center = Vector2.new(d.X, d.Y)

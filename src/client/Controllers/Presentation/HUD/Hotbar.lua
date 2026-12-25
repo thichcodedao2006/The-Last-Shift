@@ -10,6 +10,7 @@
 --   Ô vật phẩm: trống thì nền nhạt; nhặt đồ thì ô nảy một nhịp và hiện tên đồ phía trên vài giây; dùng/bỏ đồ thì icon thu nhỏ biến mất.
 --   1, 2 chọn ô (Controllers/Player/Items): ô đang chọn có viền sáng và nhô lên. Ô đang chọn có đồ thì bên phải
 --   khay hiện gợi ý "[Chuột trái] dùng" và "[G] bỏ".
+--   Màn cảm ứng: chạm ô đèn = F, chạm ô đồ = 1 / 2, hai nút USE / DROP thay cho gợi ý phím; không có bàn phím thì ẩn ô phím.
 --   Đọc Attribute của người chơi: Battery, FlashlightOn, Item1, Item2 (docs/contracts.md).
 --   Nền ô (slot_bg), icon đèn pin và icon 9 món đồ (LOOK.ItemIcons) là ảnh đã tải lên; mã đồ chưa có ảnh thì hiện chữ tắt.
 --   2 ô đồ đọc Item1/Item2 do ItemService ghi (LOOK.DemoItems = true để chạy dữ liệu giả xem icon); đèn pin luôn đọc dữ liệu thật.
@@ -20,6 +21,7 @@ local TextChatService = game:GetService("TextChatService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Util = require(script.Parent.Util)
+local Input = require(script.Parent.Parent.Parent.Player.Input)
 local Items = require(script.Parent.Parent.Parent.Player.Items)
 
 local corner = Util.corner
@@ -121,6 +123,17 @@ local LOOK = {
 	DropHintSize = 18, -- chữ thường "bỏ" cỡ này thì cao ngang chữ G trong ô phím (Key.TextSize 13, chữ hoa)
 	DropHintScale = 1.25, -- phóng cả cụm "[G] bỏ" (ô phím G và chữ), canh giữa theo chiều cao ô
 	DropKey = "G",
+	-- Màn cảm ứng: MinScale nhỏ hơn PC cho đỡ che màn hình (ô khoảng 35 px trên điện thoại), vùng chạm rộng hơn ô
+	Touch = {
+		MinScale = 0.42,
+		TapPad = Vector2.new(5, 10), -- vùng chạm nới thêm mỗi phía (ngang: nửa khe giữa 2 ô)
+		ButtonW = 68,
+		ButtonGap = 6,
+		TextSize = 17,
+		UseColor = Color3.fromRGB(47, 107, 52),
+		DropColor = Color3.fromRGB(40, 40, 40),
+		Transparency = 0.2,
+	},
 	DemoItems = false, -- true: 2 ô đồ chạy dữ liệu giả để xem icon; false: đọc Item1/Item2 thật (ItemService)
 }
 
@@ -205,12 +218,46 @@ local function keyChip(text: string, parent: Instance, position: UDim2, anchor: 
 	label.Text = text
 	label.ZIndex = 5
 	label.Parent = chip
+	chip.Visible = not Util.isPhone() -- điện thoại không có phím để bấm
 	return chip
 end
 
 -- Vị trí icon: chính giữa ô
 local function centered(size: number): UDim2
 	return UDim2.new(0.5, -size / 2, 0.5, -size / 2)
+end
+
+-- Màn cảm ứng: chạm vào ô thì như bấm phím của ô đó
+local function tapSlot(slot: Frame, action: Input.Action)
+	if Util.isTouch() then
+		local pad = LOOK.Touch.TapPad
+		Util.tapArea("Tap", slot, UDim2.fromOffset(-pad.X, -pad.Y), UDim2.new(1, pad.X * 2, 1, pad.Y * 2), function()
+			Input.Tap(action)
+		end)
+	end
+end
+
+-- Màn cảm ứng: hai nút USE / DROP bên phải hàng ô, thay cho dòng gợi ý phím
+local function buildTouchButtons(x: number): Frame
+	local look = LOOK
+	local t = look.Touch
+	local holder = plainFrame("ItemButtons", Vector2.new(t.ButtonW * 2 + t.ButtonGap, look.SlotSize), Vector2.new(x, 0), root)
+	local function add(text: string, action: Input.Action, color: Color3, left: number)
+		local b = Util.tapArea(action, holder, UDim2.fromOffset(left, 0), UDim2.fromOffset(t.ButtonW, look.SlotSize), function()
+			Input.Tap(action)
+		end)
+		b.BackgroundColor3 = color
+		b.BackgroundTransparency = t.Transparency
+		b.AutoButtonColor = true -- sẫm lại lúc chạm
+		b.Font = look.Font
+		b.TextSize = t.TextSize
+		b.TextColor3 = look.TextColor
+		b.Text = text
+		corner(b, look.SlotCorner)
+	end
+	add("USE", "UseItem", t.UseColor, 0)
+	add("DROP", "Drop", t.DropColor, t.ButtonW + t.ButtonGap)
+	return holder
 end
 
 local function buildFlashlight(x: number)
@@ -284,6 +331,7 @@ local function buildFlashlight(x: number)
 	end
 
 	keyChip("F", slot, UDim2.fromOffset(look.Key.Offset.X, look.Key.Offset.Y), Vector2.new(0.5, 0.5))
+	tapSlot(slot, "Flashlight")
 end
 
 local function buildItemSlot(key: string, keyText: string, x: number): ItemSlot
@@ -334,6 +382,7 @@ local function buildItemSlot(key: string, keyText: string, x: number): ItemSlot
 	nameTag.Parent = frame
 
 	keyChip(keyText, frame, UDim2.fromOffset(look.Key.Offset.X, look.Key.Offset.Y), Vector2.new(0.5, 0.5))
+	tapSlot(frame, key :: any)
 
 	-- Viền ô đang chọn
 	local ring = Instance.new("Frame")
@@ -545,7 +594,7 @@ function Hotbar.Build(ctx: Util.Context)
 	root.Position = UDim2.new(look.ScreenPoint.X, look.Offset.X, look.ScreenPoint.Y, look.Offset.Y)
 	local scale = Instance.new("UIScale")
 	scale.Parent = root
-	scaledItem = { frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = look.MinScale, size = look.Scale }
+	scaledItem = { frame = root, scale = scale, screenPoint = look.ScreenPoint, offset = look.Offset, minScale = if Util.isPhone() then look.Touch.MinScale else look.MinScale, size = look.Scale }
 	ctx.addScaled(scaledItem :: Util.ScaledItem)
 
 	buildFlashlight(0)
@@ -578,6 +627,10 @@ function Hotbar.Build(ctx: Util.Context)
 	end
 	hintRow(look.UseKey, look.UseHint, 0)
 	hintRow(look.DropKey, look.DropHint, rowH + look.HintRowGap)
+	if Util.isTouch() then
+		dropHint:Destroy()
+		dropHint = buildTouchButtons(width + 16)
+	end
 	dropHint.Visible = false
 	for _, slot in itemSlots do
 		slot.baseY = slot.frame.Position.Y.Offset

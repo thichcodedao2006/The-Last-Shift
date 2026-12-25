@@ -46,6 +46,11 @@ local Sounds: { [string]: Sound } = {
 	UI_TaskScribble = { Asset = "rbxasset://sounds/clickfast.wav", Volume = 0.5, Group = "UI", PitchMin = 0.8, PitchMax = 0.9 }, -- vòng mực khoanh dòng trên bảng
 	UI_CardIn = { Asset = "rbxasset://sounds/swoosh.wav", Volume = 0.45, Group = "UI" }, -- thẻ NEW TASK trồi lên
 	UI_CardToBook = { Asset = "rbxasset://sounds/electronicpingshort.wav", Volume = 0.35, Group = "UI", PitchMin = 0.7, PitchMax = 0.7 }, -- thẻ chạm nút sổ
+	-- Màn tổng kết đêm (Presentation/EndTransition). TẠM dùng âm có sẵn, thay bằng file thật sau
+	End_Dawn = { Asset = "rbxasset://sounds/electronicpingshort.wav", Volume = 0.4, Group = "UI", PitchMin = 0.5, PitchMax = 0.5 }, -- thắng: bình minh
+	End_Fail = { Asset = "rbxassetid://109559081037353", Volume = 0.45, Group = "UI" }, -- thua (tạm dùng file stinger)
+	End_Tick = { Asset = "rbxasset://sounds/clickfast.wav", Volume = 0.25, Group = "UI", PitchMin = 1.3, PitchMax = 1.5 }, -- đếm lương
+	End_Stamp = { Asset = "rbxasset://sounds/collide.wav", Volume = 0.6, Group = "UI", PitchMin = 0.6, PitchMax = 0.7 }, -- con dấu đập xuống
 
 	-- Kho âm thanh (mã theo trang Kho Âm Thanh). Chưa gọi ở đâu thì chưa kêu.
 	-- Ưu tiên 1: âm nền (2D, lặp)

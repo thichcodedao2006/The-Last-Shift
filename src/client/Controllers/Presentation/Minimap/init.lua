@@ -423,7 +423,8 @@ end
 -- Nút M ở mép phải, dưới nút J (chép kiểu nút J trong Notebook)
 local function buildButton(parent: ScreenGui)
 	local look = LOOK.Button
-	local bs = look.Size
+	local phone = Util.isPhone()
+	local bs = if phone then Util.PhoneSideButton.Size else look.Size
 	buttonAnchor = frame("MButton", parent, nil, bs)
 	buttonAnchor.AnchorPoint = Vector2.new(1, 0)
 	buttonScale = Instance.new("UIScale")
@@ -434,12 +435,12 @@ local function buildButton(parent: ScreenGui)
 	button.AutoButtonColor = false
 	button.BackgroundColor3 = look.Color
 	button.BackgroundTransparency = 0.28
-	button.Size = UDim2.fromOffset(bs.X + 12, bs.Y) -- thò ra ngoài mép phải để không thấy bo góc bên đó
+	button.Size = UDim2.fromOffset(if phone then bs.X else bs.X + 12, bs.Y) -- thò ra ngoài mép phải để không thấy bo góc bên đó
 	button.Parent = buttonAnchor
 	round(button, UDim.new(0, 12))
 	buttonStroke = stroke(button, Color3.new(1, 1, 1), 1)
 	buttonStroke.Transparency = 0.88
-	local iconPos = Vector2.new(12, (bs.Y - look.Icon.Y) / 2)
+	local iconPos = Vector2.new(if phone then (bs.X - look.Icon.X) / 2 else 12, (bs.Y - look.Icon.Y) / 2)
 	if LOOK.ButtonIcon ~= "" then
 		local icon = image("Icon", button, LOOK.ButtonIcon, look.Icon)
 		icon.Position = UDim2.fromOffset(iconPos.X, iconPos.Y)
@@ -461,6 +462,7 @@ local function buildButton(parent: ScreenGui)
 	key.TextSize = 11
 	key.TextColor3 = look.TextColor
 	key.Text = "Tab"
+	key.Visible = not Util.isPhone()
 	key.Parent = button
 	round(key, UDim.new(0, 4))
 	stroke(key, look.TextColor, 1).Transparency = 0.5
@@ -560,7 +562,7 @@ local function build()
 	key.FontFace = font
 	key.TextSize = c.TextSize
 	key.TextColor3 = LOOK.Button.TextColor
-	key.Text = "[Tab]  Close"
+	key.Text = if Util.isPhone() then "Close" else "[Tab]  Close"
 	key.Size = UDim2.fromScale(1, 1)
 	key.ZIndex = 21
 	key.Parent = closeButton
@@ -956,7 +958,7 @@ end
 -- ---------- báo trên nút M ----------
 
 local function hintText(list: { DownedInfo }): string
-	local key = `<font color="#{LOOK.Alert.Color:ToHex()}">[Tab]</font> Map`
+	local key = if Util.isPhone() then "Map" else `<font color="#{LOOK.Alert.Color:ToHex()}">[Tab]</font> Map`
 	if #list == 1 then
 		local where = buildingAt(list[1].pos)
 		return `<b>{escapeRich(list[1].name)}</b> is down{if where then " · " .. escapeRich(where) else ""}  ·  {key}`
@@ -1370,7 +1372,8 @@ local function updateScale()
 	local k = math.clamp(fit, look.MinScale, Util.MaxScale) * look.Scale
 	buttonScale.Scale = k
 	-- Cụm J + M nằm giữa mép phải: nút J đã nhích lên (Size.Y + Below) / 2 (Notebook ButtonGroupShift)
-	buttonAnchor.Position = UDim2.new(1, 0, 0.5, (look.Size.Y / 2 + look.Below - (look.Size.Y + look.Below) / 2) * k)
+	local right = if Util.isPhone() then Util.PhoneSideButton.Right * k else 0
+	buttonAnchor.Position = UDim2.new(1, -right, 0.5, (look.Size.Y / 2 + look.Below - (look.Size.Y + look.Below) / 2) * k)
 end
 
 local function demoCommand()

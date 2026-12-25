@@ -48,6 +48,9 @@ local LOOK = {
 	Title = { Y = 2, H = 46, Size = 42 },
 	Place = { Y = 44, H = 30, Size = 26, Pin = Vector2.new(18, 23) },
 	First = { Y = 14, H = 48, Size = 32, Prefix = "First:" },
+	-- Có phòng của bước đầu: "First" nhích lên, phòng ghi ngay dưới bằng mực đỏ kèm ghim
+	FirstWithRoom = { Y = 2, H = 38 },
+	Room = { Y = 40, H = 28, Size = 24, Pin = Vector2.new(15, 19) }, -- dòng phụ: nhỏ hơn "First" (32)
 	SoundIn = "UI_CardIn",
 	SoundArrive = "UI_CardToBook",
 }
@@ -56,6 +59,7 @@ export type Info = {
 	title: string,
 	place: string,
 	first: string,
+	where: string?, -- phòng của bước đầu
 	pinImage: string?, -- ảnh ghim (nên là ghim trắng để tô màu đỏ)
 }
 
@@ -209,16 +213,47 @@ local function buildCard(parent: Instance, info: Info): (Frame, UIScale)
 	-- Dòng 2: bước đầu tiên
 	if info.first ~= "" then
 		local f = LOOK.First
+		local where = info.where or ""
+		local at = if where ~= "" then LOOK.FirstWithRoom else f
 		label(root, {
 			Text = `<font color="#{LOOK.Muted:ToHex()}">{f.Prefix}</font> {escape(info.first)}`,
 			RichText = true,
 			FontFace = LOOK.HandFont,
 			TextSize = f.Size,
 			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.fromOffset(pad, topH + rowH + f.Y),
-			Size = UDim2.fromOffset(width, f.H),
+			Position = UDim2.fromOffset(pad, topH + rowH + at.Y),
+			Size = UDim2.fromOffset(width, at.H),
 			ZIndex = 2,
 		})
+		if where ~= "" then
+			local r = LOOK.Room
+			local x = pad
+			if info.pinImage and info.pinImage ~= "" then
+				local pin = Instance.new("ImageLabel")
+				pin.BackgroundTransparency = 1
+				pin.Image = info.pinImage
+				pin.ImageColor3 = LOOK.Red
+				pin.ScaleType = Enum.ScaleType.Fit
+				pin.Position = UDim2.fromOffset(pad, topH + rowH + r.Y + (r.H - r.Pin.Y) / 2)
+				pin.Size = UDim2.fromOffset(r.Pin.X, r.Pin.Y)
+				pin.ZIndex = 2
+				pin.Parent = root
+				x = pad + r.Pin.X + 8
+			end
+			local room = label(root, {
+				Text = where,
+				FontFace = LOOK.HandFont,
+				TextSize = r.Size,
+				TextScaled = true, -- nhiều phòng thì co lại cho vừa một dòng
+				TextColor3 = LOOK.Red,
+				Position = UDim2.fromOffset(x, topH + rowH + r.Y),
+				Size = UDim2.fromOffset(width - (x - pad), r.H),
+				ZIndex = 2,
+			})
+			local roomLimit = Instance.new("UITextSizeConstraint")
+			roomLimit.MaxTextSize = r.Size
+			roomLimit.Parent = room
+		end
 	end
 	return root, scale
 end

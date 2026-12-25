@@ -72,7 +72,7 @@ end
 
 function MouseHint.Render(_dt: number, _now: number)
 	-- Chỉ máy có bàn phím + chuột mới cần (điện thoại không có Ctrl)
-	holder.Visible = UserInputService.KeyboardEnabled and UserInputService.MouseEnabled
+	holder.Visible = not Util.isPhone() and UserInputService.KeyboardEnabled and UserInputService.MouseEnabled
 	if not holder.Visible then
 		return
 	end

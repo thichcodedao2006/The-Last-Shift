@@ -525,6 +525,7 @@ local function build(ctx: Util.Context)
 	exitText.Position = UDim2.fromOffset(look.Size.X - 16, 10)
 	exitText.Size = UDim2.fromOffset(40, 18)
 	keyChip("Q", root, UDim2.fromOffset(look.Size.X - 16 - 40 - 24, 10), 20)
+	Util.touchExit(ctx, root, look.Size.X)
 
 	-- Mặt đồng hồ (bấm chuột vào cũng tính là bấm)
 	local m = look.Meter
@@ -593,7 +594,7 @@ local function build(ctx: Util.Context)
 	pressText.AnchorPoint = Vector2.new(1, 0)
 	pressText.Position = UDim2.fromOffset(look.Size.X - 16, 88)
 	pressText.Size = UDim2.fromOffset(32, 18)
-	keyChip("Space", root, UDim2.fromOffset(look.Size.X - 16 - 32 - 52, 88), 46)
+	keyChip(if Util.isPhone() then "Tap" else "Space", root, UDim2.fromOffset(look.Size.X - 16 - 32 - 52, 88), 46)
 
 	-- Thanh tiến độ + % + thời gian còn lại
 	local bar = plainFrame("Bar", Vector2.new(424, 8), Vector2.new(16, 120), root)

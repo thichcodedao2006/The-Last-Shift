@@ -651,6 +651,7 @@ local function build(ctx: Util.Context)
 	exitText.Position = UDim2.fromOffset(look.Size.X - 16, 10)
 	exitText.Size = UDim2.fromOffset(44, 20)
 	keyChip("Q", root, UDim2.fromOffset(look.Size.X - 16 - 44 - 28, 9), 22)
+	Util.touchExit(ctx, root, look.Size.X)
 
 	local st = look.Stage
 	stage = plainFrame("Stage", Vector2.new(st.W, st.H), Vector2.new(st.X, st.Y), root)
