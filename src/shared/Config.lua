@@ -557,7 +557,7 @@ Config.CryingGirl = {
 	QuietMaxSeconds = 120,      -- nín rồi mà người bấm không quay đi: bấy nhiêu giây thì bé biến mất
 
 	-- Phía client
-	Line = "Hey... are you okay, little girl?",
+	Line = "Hey... are you okay?",
 	LineSeconds = 3.5,
 	LineFadeSeconds = 0.4,
 	QuietBlendSeconds = 0.7,    -- từ gục khóc sang ngẩng lên
@@ -646,7 +646,8 @@ Config.Bell = {
 	},
 }
 
--- Chữ "DIE !!!" trên bảng (Sinh 25/12; Monsters/BoardScareService + client Monsters/BoardScrawlFx).
+-- Chữ "LIGHTS OFF" trên bảng (Sinh 25/12; Monsters/BoardScareService + client Monsters/BoardScrawlFx).
+-- (Tiến 25/12: "DIE !!!" → "LIGHTS OFF", các bóng ma chỉ ghét ánh đèn. Chữ dài hơn nên viết nhanh hơn, vẫn hơn 6 giây)
 -- Xoá xong bảng của task Tidy the classroom thì đèn phòng nhấp nháy liên tục và chữ nguệch ngoạc tự hiện trên bảng.
 Config.BoardScare = {
 	Enabled = true,
@@ -658,14 +659,14 @@ Config.BoardScare = {
 	RoomHalfWidth = 10,
 	RoomHeight = 12,
 
-	Text = "DIE !!!",           -- chữ mới thì thêm nét vào GLYPHS của BoardScrawlFx
+	Text = "LIGHTS OFF",        -- chữ mới thì thêm nét vào GLYPHS của BoardScrawlFx
 	Color = Color3.fromRGB(190, 14, 14),
 	WriteDelaySeconds = 1.2,    -- đèn nhấp nháy bấy nhiêu giây rồi chữ mới bắt đầu hiện
 	-- Viết từng nét: mỗi nét tô qua tô lại Passes lượt, kèm một tiếng phấn rít (Bang_PhanRit, Bang_PhanViet)
-	StrokeSpeed = 8,            -- tốc độ kéo phấn, chiều cao chữ mỗi giây (nhỏ hơn thì viết chậm hơn)
-	StrokeMinSeconds = 0.2,     -- nét ngắn (dấu chấm) cũng kéo ít nhất bấy nhiêu giây
-	StrokePause = 0.1,          -- nhấc phấn giữa hai nét
-	LetterPause = 0.1,          -- nghỉ thêm giữa hai chữ
+	StrokeSpeed = 14,           -- tốc độ kéo phấn, chiều cao chữ mỗi giây (nhỏ hơn thì viết chậm hơn)
+	StrokeMinSeconds = 0.15,    -- nét ngắn (dấu chấm) cũng kéo ít nhất bấy nhiêu giây
+	StrokePause = 0.08,         -- nhấc phấn giữa hai nét
+	LetterPause = 0.06,         -- nghỉ thêm giữa hai chữ
 	ScreechStart = 0.45,        -- giây: tua qua đầu file tiếng rít (nhỏ dần lên) để nét nào cũng rít ngay
 	ScreechVoices = 4,          -- số tiếng rít khác nhau, thay phiên theo nét
 	SoundFade = 0.08,           -- hết nét thì tiếng tắt trong bấy nhiêu giây
@@ -833,11 +834,11 @@ Config.Night = {
 	WaitPlayersSeconds = 30, -- đã có người vào mà chờ quá bấy nhiêu giây chưa đủ thì bắt đầu với số người đang có
 	FullStartSeconds = 5,    -- đủ người thì rút thời gian chờ còn bấy nhiêu giây (HUD đếm ngược)
 	StartDelaySeconds = 0,   -- bốc task xong chờ bấy nhiêu giây (đọc bảng task ở nhà 41) rồi đồng hồ mới chạy, quái mới ra
+	-- (Tiến 25/12) Đêm có số riêng thì thắng StartDelaySeconds. Đêm 1: đủ cho năm câu mở đầu (Config.Story.Intro)
+	StartDelayByNight = { [1] = 26 } :: { [number]: number },
 	SpawnSpread = 3,         -- đầu đêm đưa mọi người về SpawnLocation, đứng cách nhau bấy nhiêu stud
 	NoneAtGateWins = false,  -- chờ Design (câu hỏi 4): hết giờ mở cổng mà không ai ở cổng thì thắng hay thua
 	MonsterByNight = { [1] = "Guard", [2] = "Guard" } :: { [number]: string },
-	-- (Tiến 25/12) Đêm có số riêng thì thắng StartDelaySeconds. Đêm 1: đủ cho năm câu mở đầu (Config.Story.Intro)
-	StartDelayByNight = { [1] = 26 } :: { [number]: number },
 	-- Theo đêm (Attribute Dem trên vật, dạng "1" hoặc "1,2"; không có Attribute thì dùng mọi đêm, chuỗi rỗng thì tắt):
 	--   SpawnLocation: đêm nào chỉ bật chỗ spawn có Dem chứa đêm đó (Đêm 1 nhà bảo vệ 41, Đêm 2 căng tin 33)
 	--   Part tag TaskBoard: bảng giao task chỉ mở ở đêm có trong Dem (41 cho Đêm 1, 33 cho Đêm 2)
@@ -906,9 +907,6 @@ Config.Minimap = {
 	SpeedMult = 0.5, -- đang giữ M xem sơ đồ thì tốc độ nhân bấy nhiêu (Presentation/Minimap, MovementService)
 }
 
--- THAY khối Config.Boss + phần Config.Shade… cũ (shadeFor, Config.Shade1..4) trong src/shared/Config.lua bằng khối dưới đây
--- (vẫn đặt TRƯỚC dòng "-- Không cho phép service ghi vào config (chỉ đọc)"). Không sửa dòng nào khác.
-
 -- Phát cốt truyện Tiểu đội 9 (Tiến 25/12; client Presentation/Story và Presentation/StoryScreen). Câu chữ ở
 -- Defs/StoryDefs. Chỉ hiện chữ và tiếng: không đổi quái, task, đồng hồ hay sanity.
 Config.Story = {
@@ -944,6 +942,9 @@ Config.Story = {
 		ExtraResultSeconds = 30,
 	},
 }
+
+-- THAY khối Config.Boss + phần Config.Shade… cũ (shadeFor, Config.Shade1..4) trong src/shared/Config.lua bằng khối dưới đây
+-- (vẫn đặt TRƯỚC dòng "-- Không cho phép service ghi vào config (chỉ đọc)"). Không sửa dòng nào khác.
 
 -- Trận boss Shade (Nam · Services/Night/BossService). Số gốc theo bản thiết kế của Sang ("Trận boss Shade kho 27"),
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.

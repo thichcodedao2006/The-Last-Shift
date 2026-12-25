@@ -1,5 +1,5 @@
 --!strict
--- Chữ "DIE !!!" nguệch ngoạc trên bảng, phía client (K5, Sinh 25/12). Config.BoardScare.
+-- Chữ "LIGHTS OFF" nguệch ngoạc trên bảng, phía client (K5, Sinh 25/12). Config.BoardScare.
 -- Server BoardScareService đặt Part vô hình tag BoardScrawl áp mặt bảng; từ giờ server WriteAt, máy này viết chậm từng
 -- nét lên SurfaceGui, mỗi nét kèm tiếng phấn rít 3D. Vào muộn thì thấy ngay phần đã viết, không nghe lại tiếng cũ.
 -- Nét chữ là các vạch ngắn lệch ngẫu nhiên, tô Passes lượt; hạt giống lấy từ WriteAt nên mọi máy thấy giống nhau.
@@ -41,7 +41,34 @@ local GLYPHS: { [string]: { width: number, strokes: { Stroke } } } = {
 		{ v(0.65, -0.05), v(0.4, 0.7) },
 		{ v(0.25, 0.92), v(0.6, 1) },
 	} },
-	[" "] = { width = 0.12, strokes = {} },
+	L = { width = 0.48, strokes = {
+		{ v(0.14, 0), v(0.08, 0.5), v(0.12, 0.98), v(1.02, 0.93) },
+	} },
+	G = { width = 0.62, strokes = {
+		{ v(0.95, 0.14), v(0.55, 0), v(0.12, 0.3), v(0.08, 0.7), v(0.5, 1), v(0.92, 0.82), v(0.9, 0.54) },
+		{ v(0.5, 0.56), v(1.05, 0.52) },
+	} },
+	H = { width = 0.58, strokes = {
+		{ v(0.1, 0), v(0.06, 0.52), v(0.12, 1.02) },
+		{ v(0.94, -0.02), v(0.88, 0.5), v(0.96, 1) },
+		{ v(0.08, 0.52), v(0.92, 0.46) },
+	} },
+	T = { width = 0.56, strokes = {
+		{ v(0, 0.08), v(1.02, 0) },
+		{ v(0.52, 0.04), v(0.46, 0.55), v(0.54, 1.03) },
+	} },
+	S = { width = 0.52, strokes = {
+		{ v(0.94, 0.12), v(0.5, -0.02), v(0.1, 0.2), v(0.28, 0.46), v(0.78, 0.58), v(0.94, 0.8), v(0.5, 1.02), v(0.02, 0.88) },
+	} },
+	O = { width = 0.62, strokes = {
+		{ v(0.5, 0), v(0.1, 0.28), v(0.06, 0.7), v(0.48, 1.02), v(0.92, 0.74), v(0.94, 0.3), v(0.46, -0.03) },
+	} },
+	F = { width = 0.5, strokes = {
+		{ v(0.12, 0), v(0.16, 0.5), v(0.08, 1.03) },
+		{ v(0.02, 0.05), v(1.02, 0) },
+		{ v(0.1, 0.5), v(0.8, 0.44) },
+	} },
+	[" "] = { width = 0.3, strokes = {} },
 }
 
 -- Một lần đặt phấn: các vạch hiện dần từ from tới to (giây, tính từ WriteAt)
