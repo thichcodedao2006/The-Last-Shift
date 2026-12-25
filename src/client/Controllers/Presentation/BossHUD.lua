@@ -345,7 +345,7 @@ function BossHUD.Start()
 			local won = state:GetAttribute("Result") == "Won"
 			top.Visible = false
 			bottom.Visible = false
-			set(banner, if won then "Platoon 9, dismissed." else "The Shade has won.", if won then OLIVE else RED)
+			set(banner, if won then "Squad 9, dismissed." else "The Shade has won.", if won then OLIVE else RED)
 			return
 		end
 		top.Visible = true

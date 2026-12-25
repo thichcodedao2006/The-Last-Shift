@@ -87,7 +87,7 @@ local VOICE_ID = "Mot_RadioGiong"
 local STATIC_MIN = 0.12 -- âm lượng rè còn lại khi đúng sóng (hệ số nhân)
 
 -- Lời radio hiện khi bắt được sóng (manh mối Task A, GDD v0.7)
-local MESSAGE = "Duty officer to Platoon 9... gear not returned."
+local MESSAGE = "Duty officer to Squad 9... gear not returned."
 
 local root: Frame
 local scale: UIScale -- scale thật = fitScale × pop (xem Lockpick)
