@@ -618,6 +618,32 @@ Config.Basketball = {
 	LureMaxSeconds = 60,        -- đứng nhìn mãi thì bóng thôi nhử, lần ném sau lại bị
 }
 
+-- Cái chuông trên quầy kho quân trang, ai cũng bấm được (Sinh 25/12; World/BellService + client Player/Bell)
+Config.Bell = {
+	Nights = { [2] = true } :: { [number]: boolean },
+	Range = 8,                  -- stud
+	GapSeconds = 0.35,          -- hai tiếng chuông cách nhau ít nhất bấy nhiêu giây
+
+	-- Bấm đủ Rings lần thì chính người đó bị hù bằng hình 2D (client Monsters/BellScareFx), mỗi người mỗi đêm một lần.
+	-- Các mốc At tính bằng giây từ lúc màn hình đen
+	Scare = {
+		Rings = 5,
+		Images = {              -- 768 × 1024, nền trong suốt
+			Opening = "",
+			Scream = "",
+			Hand = "",
+		},
+		SoundAt = 0.12,         -- tiếng STOP (chữ "o" bật ra khoảng 0,13 giây sau)
+		FaceAt = 0.15,          -- mặt ma lao vào
+		LungeSeconds = 0.11,
+		Shake = 0.045,          -- phần chiều cao màn hình
+		HandAt = 0.75,          -- bàn tay đập vào màn hình
+		BlackAt = 1.6,          -- tắt hết hình, còn màn đen
+		EndAt = 1.7,            -- bắt đầu mờ về game
+		FadeSeconds = 0.5,
+	},
+}
+
 -- Chữ "DIE !!!" trên bảng (Sinh 25/12; Monsters/BoardScareService + client Monsters/BoardScrawlFx).
 -- Xoá xong bảng của task Tidy the classroom thì đèn phòng nhấp nháy liên tục và chữ nguệch ngoạc tự hiện trên bảng.
 Config.BoardScare = {
