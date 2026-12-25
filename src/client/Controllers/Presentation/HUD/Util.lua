@@ -2,6 +2,7 @@
 -- Controllers/Presentation/HUD/Util (cụm K7 Trình bày, phía client)
 -- Hàm và thông số dùng chung cho các phần của HUD.
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Util = {}
 
@@ -56,6 +57,78 @@ end
 -- e   c
 --   d
 Util.DIGIT_SEGMENTS = { [0] = "abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg" }
+
+-- Màn cảm ứng: hiện nút bấm trên HUD và mini game (cùng điều kiện với Player/MobileButtons)
+function Util.isTouch(): boolean
+	return UserInputService.TouchEnabled
+end
+
+-- Điện thoại / máy tính bảng: có cảm ứng, không bàn phím. Chỉ hỏi một lần lúc vào game rồi nhớ, vì trình giả lập
+-- của Studio đổi sang "có bàn phím + chuột" ngay khi nhận phím hay chuột thật
+local phone: boolean? = nil
+function Util.isPhone(): boolean
+	if phone == nil then
+		phone = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	end
+	return phone == true
+end
+
+-- Nút sổ (Notebook) và nút sơ đồ (Minimap) trên điện thoại: không có ô phím nên thu lại vừa icon, bo tròn đủ 4 góc,
+-- cách mép phải một chút cho thẳng hàng nút Run (px khung thiết kế, nhân cùng tỉ lệ của nút)
+Util.PhoneSideButton = { Size = Vector2.new(52, 52), Right = 10 }
+
+-- Nút trong suốt phủ lên một vùng, chạm thì gọi onTap
+function Util.tapArea(name: string, parent: Instance, position: UDim2, size: UDim2, onTap: () -> ()): TextButton
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Text = ""
+	b.AutoButtonColor = false
+	b.BackgroundTransparency = 1
+	b.Position = position
+	b.Size = size
+	b.ZIndex = 10
+	b.Parent = parent
+	b.Activated:Connect(onTap)
+	return b
+end
+
+-- Nút Exit của mini game trên màn cảm ứng: đè lên dòng "[Q] Exit" góc trên phải panel, chạm = phím Q.
+-- Vùng chạm rộng hơn hình nút. Máy không có cảm ứng thì không tạo gì.
+local EXIT = {
+	Size = Vector2.new(84, 32),
+	Margin = Vector2.new(8, 4), -- cách mép phải và mép trên panel
+	Pad = Vector2.new(16, 14), -- vùng chạm nới thêm mỗi phía
+	TextSize = 18,
+	Color = Color3.fromRGB(150, 40, 32),
+}
+function Util.touchExit(ctx: Context, panel: Instance, panelWidth: number)
+	if not Util.isTouch() then
+		return
+	end
+	local area = Util.tapArea(
+		"TouchExit",
+		panel,
+		UDim2.fromOffset(panelWidth - EXIT.Margin.X - EXIT.Size.X - EXIT.Pad.X, EXIT.Margin.Y - EXIT.Pad.Y),
+		UDim2.fromOffset(EXIT.Size.X + EXIT.Pad.X * 2, EXIT.Size.Y + EXIT.Pad.Y * 2),
+		function()
+			ctx.controllers.Input.Tap("MinigameExit")
+		end
+	)
+	area.ZIndex = 50 -- trên mọi thứ trong panel
+	local face = Instance.new("TextLabel")
+	face.Name = "Face"
+	face.Position = UDim2.fromOffset(EXIT.Pad.X, EXIT.Pad.Y)
+	face.Size = UDim2.fromOffset(EXIT.Size.X, EXIT.Size.Y)
+	face.BackgroundColor3 = EXIT.Color
+	face.BorderSizePixel = 0
+	face.Font = Enum.Font.GothamBold
+	face.TextSize = EXIT.TextSize
+	face.TextColor3 = Color3.new(1, 1, 1)
+	face.Text = "EXIT"
+	face.ZIndex = 51
+	face.Parent = area
+	Util.corner(face, 8)
+end
 
 export type Segment = { bar: Frame, glow: UIStroke }
 

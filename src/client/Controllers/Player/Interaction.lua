@@ -1,14 +1,19 @@
 --!strict
 -- Controllers/Player/Interaction (cụm K3, client) · B3.2, B3.3
 -- Tìm vật tương tác trước mặt, viền trắng quanh vật, vòng "E" và tên hành động,
+-- Biểu tượng "E" cũng là nút: bấm hoặc giữ bằng ngón tay / chuột trái như phím E (makePress).
 -- gửi Begin/Cancel, vòng tiến độ chạy theo giờ server (InteractStart, InteractEnd trên Player).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Cursor = require(script.Parent.Cursor)
+local IconDraw = require(script.Parent.IconDraw)
 local Input = require(script.Parent.Input)
+local Items = require(script.Parent.Items)
 local LineOfSight = require(ReplicatedStorage.Shared.Util.LineOfSight)
 
 local INTERACTABLE_TAG = "Interactable"
@@ -25,6 +30,12 @@ local BAR_WIDTH = 64       -- thanh tiến độ, pixel
 local BAR_HEIGHT = 5
 local BAR_GAP = 8          -- khoảng cách từ ô phím xuống thanh
 
+-- Biểu tượng E là nút bấm
+local PRESS_PAD = 10       -- vùng bấm rộng hơn hình bấy nhiêu pixel mỗi phía
+local TOUCH_KEY_SIZE = 44  -- điện thoại: ô phím E ở tâm to hơn cho vừa ngón tay
+local PAPER = Color3.fromRGB(232, 223, 200) -- điện thoại: màu hình bàn tay thay chữ E (cùng nút Run / Slow)
+local TOUCH_PROMPT_Y = 36  -- điện thoại: vòng E nằm dưới tâm màn hình bấy nhiêu pixel (chỗ cũ 75% bị thanh túi đồ đè)
+
 -- Nửa đầu hiện, nửa sau ẩn, đổi đột ngột ở giữa: dùng để che nửa vòng tròn
 local HALF_MASK = NumberSequence.new({
 	NumberSequenceKeypoint.new(0, 0),
@@ -39,6 +50,8 @@ local player = Players.LocalPlayer
 
 local focus: Instance? = nil     -- vật đang nhắm tới
 local holdingId: string? = nil   -- mã vật đang giữ E (đã gửi Begin)
+local pressInput: InputObject? = nil -- ngón tay / chuột đang giữ trên nút E (nil: không giữ bằng nút)
+local pressButtons: { TextButton } = {} -- vùng bấm phủ lên vòng E và ô E ở tâm
 
 local prompt: Frame          -- cả cụm vòng và chữ
 local label: TextLabel       -- tên hành động dưới vòng
@@ -251,7 +264,57 @@ local function setProgress(progress: number)
 	barFill.Size = UDim2.fromScale(math.clamp(progress, 0, 1), 1)
 end
 
+-- Bắt đầu tương tác với vật đang nhắm; trả về false nếu không có gì để làm
+local function beginInteract(): boolean
+	if focus == nil or holdingId ~= nil then
+		return false
+	end
+	local id = focus:GetAttribute("InteractId")
+	if typeof(id) ~= "string" then
+		return false
+	end
+	holdingId = id
+	Net.Fire("Interact", id, "Begin")
+	return true
+end
+
+local function endInteract()
+	if holdingId == nil then
+		return
+	end
+	Net.Fire("Interact", holdingId, "Cancel")
+	holdingId = nil
+end
+
+-- Vùng bấm trong suốt phủ lên biểu tượng E. Nhấn = Begin; thả thì nghe ở UserInputService (Start), nên trượt
+-- ngón tay ra ngoài hay biểu tượng ẩn đi giữa chừng cũng không bị kẹt ở trạng thái đang giữ
+local function makePress(parent: Frame)
+	local button = Instance.new("TextButton")
+	button.Name = "Press"
+	button.Text = ""
+	button.AutoButtonColor = false
+	button.BackgroundTransparency = 1
+	button.Position = UDim2.fromOffset(-PRESS_PAD, -PRESS_PAD)
+	button.Size = UDim2.new(1, PRESS_PAD * 2, 1, PRESS_PAD * 2)
+	button.ZIndex = 10
+	button.Parent = parent
+	button.InputBegan:Connect(function(inputObject: InputObject)
+		local kind = inputObject.UserInputType
+		if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then
+			return
+		end
+		if pressInput == nil and beginInteract() then
+			pressInput = inputObject
+		end
+	end)
+	table.insert(pressButtons, button)
+end
+
 local function buildUI()
+	-- Điện thoại (không bàn phím): biểu tượng to hơn, nằm chỗ ngón tay với tới
+	local phone = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	local keySize = if phone then TOUCH_KEY_SIZE else KEY_SIZE
+
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "InteractionPrompt"
 	gui.ResetOnSpawn = false
@@ -259,7 +322,7 @@ local function buildUI()
 
 	prompt = Instance.new("Frame")
 	prompt.AnchorPoint = Vector2.new(0.5, 0.5)
-	prompt.Position = UDim2.fromScale(0.5, 0.75)
+	prompt.Position = if phone then UDim2.new(0.5, 0, 0.5, TOUCH_PROMPT_Y) else UDim2.fromScale(0.5, 0.75)
 	prompt.Size = UDim2.fromOffset(RING_SIZE, RING_SIZE)
 	prompt.BackgroundTransparency = 1
 	prompt.Visible = false
@@ -281,14 +344,14 @@ local function buildUI()
 	keyBox.Name = "KeyBox"
 	keyBox.AnchorPoint = Vector2.new(0.5, 0.5)
 	keyBox.Position = UDim2.fromScale(0.5, 0.5)
-	keyBox.Size = UDim2.fromOffset(KEY_SIZE + 6, KEY_SIZE + 6)
+	keyBox.Size = if phone then UDim2.fromOffset(TOUCH_KEY_SIZE, TOUCH_KEY_SIZE) else UDim2.fromOffset(KEY_SIZE + 6, KEY_SIZE + 6)
 	keyBox.BackgroundColor3 = Color3.new(0, 0, 0)
 	keyBox.BackgroundTransparency = 0.5
 	keyBox.Visible = false
 	keyBox.Parent = prompt
 
 	local boxCorner = Instance.new("UICorner")
-	boxCorner.CornerRadius = UDim.new(0, 6)
+	boxCorner.CornerRadius = if phone then UDim.new(0.5, 0) else UDim.new(0, 6)
 	boxCorner.Parent = keyBox
 
 	local boxStroke = Instance.new("UIStroke")
@@ -305,8 +368,14 @@ local function buildUI()
 	key.TextSize = 22
 	key.TextColor3 = Color3.new(1, 1, 1)
 	key.TextStrokeTransparency = 0.5
-	key.Text = "E"
+	key.Text = if phone then "" else "E"
 	key.Parent = prompt
+	if phone then
+		-- không có phím E để bấm: hình bàn tay, chạm vào là tương tác
+		IconDraw.Draw(key, IconDraw.Hand, RING_SIZE * 0.8, PAPER, 2)
+		key.Size = UDim2.fromScale(0.8, 0.8)
+		key.Position = UDim2.fromScale(0.1, 0.1)
+	end
 
 	-- Tên hành động dưới vòng
 	label = Instance.new("TextLabel")
@@ -326,14 +395,14 @@ local function buildUI()
 	compact.Name = "Compact" -- Crosshair tìm theo tên này để ẩn chấm khi ô E hiện
 	compact.AnchorPoint = Vector2.new(0.5, 0.5)
 	compact.Position = UDim2.fromScale(0.5, 0.5)
-	compact.Size = UDim2.fromOffset(KEY_SIZE, KEY_SIZE)
+	compact.Size = UDim2.fromOffset(keySize, keySize)
 	compact.BackgroundColor3 = Color3.new(0, 0, 0)
 	compact.BackgroundTransparency = 0.5
 	compact.Visible = false
 	compact.Parent = gui
 
 	local keyCorner = Instance.new("UICorner")
-	keyCorner.CornerRadius = UDim.new(0, 6)
+	keyCorner.CornerRadius = if phone then UDim.new(0.5, 0) else UDim.new(0, 6)
 	keyCorner.Parent = compact
 
 	local keyStroke = Instance.new("UIStroke")
@@ -348,8 +417,11 @@ local function buildUI()
 	compactKey.Font = Enum.Font.GothamBold
 	compactKey.TextSize = 18
 	compactKey.TextColor3 = Color3.new(1, 1, 1)
-	compactKey.Text = "E"
+	compactKey.Text = if phone then "" else "E"
 	compactKey.Parent = compact
+	if phone then
+		IconDraw.Draw(compactKey, IconDraw.Hand, keySize, PAPER, 2)
+	end
 
 	-- Thanh tiến độ ngang dưới ô phím
 	barTrack = Instance.new("Frame")
@@ -375,6 +447,9 @@ local function buildUI()
 	local fillCorner = Instance.new("UICorner")
 	fillCorner.CornerRadius = UDim.new(0.5, 0)
 	fillCorner.Parent = barFill
+
+	makePress(prompt)
+	makePress(compact)
 
 	-- Viền trắng quanh vật đang nhắm
 	highlight = Instance.new("Highlight")
@@ -402,6 +477,11 @@ local function showPrompt(target: Instance?, visible: boolean, holding: boolean)
 	barTrack.Visible = visible and isCompact and holding
 	ringGroup.Visible = not isTap
 	keyBox.Visible = isTap
+	-- Chuột đang khoá ở tâm mà tay cầm đồ thì chuột trái là dùng đồ (Player/Items): nút E nhường, bấm phím E
+	local usingItem = not UserInputService.TouchEnabled and not Cursor.IsFree() and Items.SelectedHasItem()
+	for _, button in pressButtons do
+		button.Interactable = not usingItem
+	end
 end
 
 -- Mỗi frame: nếu server đang đếm thì vẽ tiến độ; nếu không thì tìm vật trước mặt
@@ -438,23 +518,30 @@ function Interaction.Start()
 	buildUI()
 
 	Input.Pressed:Connect(function(action)
-		if action ~= "Interact" or focus == nil then
-			return
+		if action == "Interact" then
+			beginInteract()
 		end
-		local id = focus:GetAttribute("InteractId")
-		if typeof(id) ~= "string" then
-			return
-		end
-		holdingId = id
-		Net.Fire("Interact", id, "Begin")
 	end)
 
 	Input.Released:Connect(function(action)
-		if action ~= "Interact" or holdingId == nil then
+		-- đang giữ bằng nút trên màn hình thì phím E thả ra không tính
+		if action == "Interact" and pressInput == nil then
+			endInteract()
+		end
+	end)
+
+	-- Thả nút E: đúng ngón tay đã nhấn, hoặc chuột trái
+	UserInputService.InputEnded:Connect(function(inputObject: InputObject)
+		local held = pressInput
+		if held == nil then
 			return
 		end
-		Net.Fire("Interact", holdingId, "Cancel")
-		holdingId = nil
+		local mouse = held.UserInputType == Enum.UserInputType.MouseButton1
+			and inputObject.UserInputType == Enum.UserInputType.MouseButton1
+		if inputObject == held or mouse then
+			pressInput = nil
+			endInteract()
+		end
 	end)
 
 	RunService.RenderStepped:Connect(render)

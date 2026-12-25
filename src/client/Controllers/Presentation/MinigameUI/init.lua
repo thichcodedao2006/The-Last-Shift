@@ -45,6 +45,8 @@ local GAMES: { Game } = {
 	require(script.Repair) :: any,
 }
 
+local TOUCH_MIN_SCALE = 0.8 -- màn cảm ứng: panel không nhỏ hơn bấy nhiêu lần cỡ thiết kế, để ngón tay bấm được
+local SCREEN_MARGIN = 8 -- px: panel luôn cách mép màn hình ít nhất bấy nhiêu
 local DISPLAY_ORDER = 5 -- nằm trên HUD (HUD để mặc định 0)
 
 local MinigameUI = {}
@@ -52,6 +54,20 @@ local MinigameUI = {}
 local player = Players.LocalPlayer
 local ctx: Util.Context
 local scaled: { Util.ScaledItem } = {}
+
+-- Màn cảm ứng: phóng panel cho vừa ngón tay nhưng luôn nằm trọn trong màn hình (điện thoại ngang chỉ cao
+-- khoảng 390 px, không ép thì dải trên có nút Exit bị trôi ra ngoài). Trả về tỉ lệ và toạ độ y của điểm neo
+local function fitTouch(item: Util.ScaledItem, view: Vector2, k: number): (number, number)
+	local size = Vector2.new(item.frame.Size.X.Offset, item.frame.Size.Y.Offset)
+	k = math.max(k, TOUCH_MIN_SCALE)
+	if size.X > 0 and size.Y > 0 then
+		k = math.min(k, (view.X - SCREEN_MARGIN * 2) / size.X, (view.Y - SCREEN_MARGIN * 2) / size.Y)
+	end
+	local above = size.Y * k * item.frame.AnchorPoint.Y -- phần panel nằm trên điểm neo
+	local low = SCREEN_MARGIN + above
+	local high = math.max(low, view.Y - SCREEN_MARGIN - (size.Y * k - above))
+	return k, math.clamp(view.Y * item.screenPoint.Y + item.offset.Y * k, low, high)
+end
 
 -- Co giãn theo màn hình, cùng cách tính với HUD
 local function updateScale()
@@ -63,8 +79,14 @@ local function updateScale()
 	local fit = math.min(view.X / Util.DesignSize.X, view.Y / Util.DesignSize.Y)
 	for _, item in scaled do
 		local k = math.clamp(fit, item.minScale, Util.MaxScale) * (item.size or 1)
+		local offsetY = item.offset.Y * k
+		if Util.isTouch() then
+			local y
+			k, y = fitTouch(item, view, k)
+			offsetY = y - view.Y * item.screenPoint.Y
+		end
 		item.scale.Scale = k
-		item.frame.Position = UDim2.new(item.screenPoint.X, item.offset.X * k, item.screenPoint.Y, item.offset.Y * k)
+		item.frame.Position = UDim2.new(item.screenPoint.X, item.offset.X * k, item.screenPoint.Y, offsetY)
 	end
 end
 

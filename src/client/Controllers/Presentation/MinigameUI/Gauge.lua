@@ -391,6 +391,7 @@ local function build(ctx: Util.Context)
 	exitText.Position = UDim2.fromOffset(look.Size.X - 16, 10)
 	exitText.Size = UDim2.fromOffset(40, 18)
 	keyChip("Q", root, UDim2.fromOffset(look.Size.X - 16 - 40 - 24, 10), 20)
+	Util.touchExit(ctx, root, look.Size.X)
 
 	-- Vùng bấm giữ: phủ cả bình và đồng hồ
 	area = Instance.new("TextButton")

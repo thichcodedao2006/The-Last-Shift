@@ -163,6 +163,25 @@ function Input.SetNotebookOpen(open: boolean)
 	end
 end
 
+-- Chạm một cái trên giao diện (ô đồ, nút Use, Exit…): phát Pressed rồi Released ngay.
+-- Dùng cho nút tự ẩn khi bấm: không để hành động kẹt ở trạng thái đang giữ như BindButton có thể gặp
+function Input.Tap(name: Action)
+	if down[name] then
+		return
+	end
+	onPressed(name)
+	onReleased(name)
+end
+
+-- Bật / nhả một hành động bằng code (nút Run kiểu bật tắt trên mobile): như nhấn giữ rồi thả phím
+function Input.Hold(name: Action, on: boolean)
+	if on then
+		onPressed(name)
+	else
+		onReleased(name)
+	end
+end
+
 -- Gắn một nút trên màn hình (mobile) vào hành động, dùng ở B1.3
 function Input.BindButton(name: Action, button: GuiButton)
 	local binding = Instance.new("InputBinding")

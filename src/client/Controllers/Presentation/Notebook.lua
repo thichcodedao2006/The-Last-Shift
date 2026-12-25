@@ -74,8 +74,17 @@ local LOOK = {
 		Upper = true,
 	},
 	StepSize = 26,
-	RoomSize = 24,
-	RoomIndent = 10, -- dòng "ở …" lùi vào so với chữ bước
+	StepNowSize = 29, -- bước đang làm: chữ to nhất trong checklist
+	-- Dòng phòng dưới mỗi bước: là dòng PHỤ, luôn nhỏ hơn tên bước (khoảng 3/4). Bước đang làm (Now) nổi lên nhờ
+	-- mực đỏ, ghim và không mờ, không nhờ cỡ chữ; dài thì xuống dòng thứ hai nếu trang còn chỗ (LastLine)
+	Room = {
+		Size = 19,
+		NowSize = 22,
+		Indent = 20, -- chừa chỗ cho ghim
+		Pin = Vector2.new(14, 17),
+		CharWidth = 0.42, -- bề rộng trung bình một ký tự viết tay, tính theo cỡ chữ
+	},
+	LastLine = 11, -- số dòng kẻ dùng được cho checklist (dưới đó là chân trang)
 	CountSize = 18,
 	StepTextX = 110,
 	CountWidth = 56,
@@ -92,7 +101,7 @@ local LOOK = {
 	RedInk = Color3.fromRGB(142, 42, 34),
 	DoneTransparency = 0.45,
 	LockedTransparency = 0.55,
-	RoomTransparency = 0.12,
+	RoomTransparency = 0.1,
 	HandFont = Font.new("rbxasset://fonts/families/PatrickHand.json"), -- nét viết tay; thiếu dấu thì đổi font
 	PrintFont = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold),
 	-- Nút R giữa mép phải
@@ -104,6 +113,7 @@ local LOOK = {
 	TextColor = Color3.fromRGB(241, 241, 238),
 	PeekSeconds = 2.2,
 	-- Nhận việc mới: thẻ NEW TASK (HUD/TaskCard) bay vào nút sổ, rồi dòng nhắc này hiện HintSeconds giây
+	NewTaskHintPhone = "Shift Log  ·  Map", -- điện thoại không có phím
 	NewTaskHint = '<font color="#FFAA28">[R]</font> Shift Log  ·  <font color="#FFAA28">[Tab]</font> Map',
 	HintSeconds = 4,
 	PulseColor = Color3.fromRGB(255, 170, 40), -- viền nút sổ nhấp nháy tới khi mở sổ
@@ -389,6 +399,14 @@ local function drawGuides(show: boolean)
 	end
 end
 
+-- Nơi làm của một bước: phòng; bước ở toà khác toà của việc thì ghi thêm tên toà
+local function whereOf(t: TaskInfo, s: StepInfo): string
+	if s.building ~= "" and s.building ~= t.building then
+		return buildingName(s.building) .. (if s.rooms ~= "" then " · " .. s.rooms else "")
+	end
+	return s.rooms
+end
+
 local function renderPage()
 	dirty = false
 	content:ClearAllChildren()
@@ -444,11 +462,12 @@ local function renderPage()
 	})
 	fit(buildingLabel, b.Size)
 
-	-- Checklist: mỗi bước 2 dòng kẻ (việc, phòng)
+	-- Checklist: mỗi bước 2 dòng kẻ (việc, phòng); bước đang làm có tên phòng dài thì thêm 1 dòng nếu trang còn chỗ
+	local extraLines = 0
 	local chain = t.kind == "Chain"
 	local gap = look.LineGap
 	for i, s in t.steps do
-		local lineY = look.FirstLine + (look.StepStartLine - 1 + (i - 1) * 2) * gap
+		local lineY = look.FirstLine + (look.StepStartLine - 1 + (i - 1) * 2 + extraLines) * gap
 		local locked = chain and not s.done and not t.done and i > t.step
 		local current = not s.done and not locked and not t.done and (not chain or i == t.step)
 		local fade = if s.done then look.DoneTransparency elseif locked then look.LockedTransparency else 0
@@ -464,15 +483,16 @@ local function renderPage()
 
 		local stepX = look.StepTextX
 		local stepW = right - stepX - look.CountWidth
+		local stepSize = if current then look.StepNowSize else look.StepSize
 		local stepLabel = newLabel(content, {
 			Name = "Step" .. i,
 			Text = s.text, -- không đánh số: đã có ô tích và thứ tự từ trên xuống
-			TextSize = look.StepSize,
+			TextSize = stepSize,
 			TextTransparency = fade,
-			Position = UDim2.fromOffset(stepX, lineY - 31 + look.TextDrop),
-			Size = UDim2.fromOffset(stepW, 29),
+			Position = UDim2.fromOffset(stepX, lineY - 33 + look.TextDrop),
+			Size = UDim2.fromOffset(stepW, 31),
 		})
-		fit(stepLabel, look.StepSize)
+		fit(stepLabel, stepSize)
 		if current then
 			local line = newImage(content, look.UnderlineImage, Vector2.new(stepX - 2, lineY - 3), Vector2.new(0, 9))
 			line.ScaleType = Enum.ScaleType.Stretch
@@ -495,26 +515,43 @@ local function renderPage()
 				Size = UDim2.fromOffset(look.CountWidth, 22),
 			})
 		end
-		-- dòng phòng; bước ở toà khác thì ghi thêm tên toà
-		local where = s.rooms
-		if s.building ~= "" and s.building ~= t.building then
-			where = buildingName(s.building) .. (if where ~= "" then " · " .. where else "")
-		end
+		-- dòng phòng
+		local where = whereOf(t, s)
 		if where ~= "" then
+			local r = look.Room
+			local size = if current then r.NowSize else r.Size
+			local roomX = stepX + r.Indent
+			local roomW = right - roomX
+			local ink = if current then look.RedInk else look.Ink
+			local transparency = if current then 0 else math.max(fade, look.RoomTransparency)
+			local lines = 1
+			if current and extraLines == 0 and #t.steps * 2 < look.LastLine then
+				local wide = (utf8.len(where) or #where) * r.CharWidth * size
+				if wide > roomW then
+					lines = 2
+					extraLines = 1
+				end
+			end
+			local roomPin = newImage(content, look.PinImage, Vector2.new(stepX, lineY + gap - look.StepMid - r.Pin.Y / 2), r.Pin)
+			roomPin.ImageColor3 = ink
+			roomPin.ImageTransparency = transparency
 			local room = newLabel(content, {
 				Name = "Room" .. i,
-				Text = "at " .. where,
-				TextSize = look.RoomSize,
-				TextTransparency = math.max(fade, look.RoomTransparency),
-				Position = UDim2.fromOffset(stepX + look.RoomIndent, lineY + gap - 28 + look.TextDrop),
-				Size = UDim2.fromOffset(right - stepX - look.RoomIndent, 28),
+				Text = where,
+				TextSize = size,
+				TextColor3 = ink,
+				TextTransparency = transparency,
+				TextWrapped = lines > 1,
+				LineHeight = if lines > 1 then gap / size else 1,
+				Position = UDim2.fromOffset(roomX, lineY + gap - 31 + look.TextDrop),
+				Size = UDim2.fromOffset(roomW, 29 + (lines - 1) * gap),
 			})
-			fit(room, look.RoomSize)
+			fit(room, size)
 		end
 	end
 
 	if t.done then
-		local afterY = look.FirstLine + (look.StepStartLine - 1 + #t.steps * 2) * gap
+		local afterY = look.FirstLine + (look.StepStartLine - 1 + #t.steps * 2 + extraLines) * gap
 		newLabel(content, {
 			Name = "After",
 			Text = "→ Back to the shift board for a new task.",
@@ -563,9 +600,10 @@ local function showNewTask(t: TaskInfo)
 		title = t.title,
 		place = buildingName(t.building),
 		first = if first then first.text else "",
+		where = if first then whereOf(t, first) else "",
 		pinImage = LOOK.PinImage,
 	}, button, function()
-		notify(LOOK.NewTaskHint)
+		notify((if Util.isPhone() then LOOK.NewTaskHintPhone else LOOK.NewTaskHint))
 		peekUntil = os.clock() + LOOK.HintSeconds
 	end)
 end
@@ -699,7 +737,7 @@ local function build()
 	-- Nút [R] Close nằm TRONG trang, góc trên phải, cùng hàng chữ SỔ GIAO CA (mực in trên giấy)
 	closeButton = Instance.new("TextButton")
 	closeButton.Name = "CloseButton"
-	closeButton.Text = "[R]  Close"
+	closeButton.Text = if Util.isPhone() then "Close" else "[R]  Close"
 	closeButton.FontFace = look.PrintFont
 	closeButton.TextSize = look.Close.TextSize
 	closeButton.TextColor3 = look.Ink
@@ -737,10 +775,11 @@ local function build()
 	})
 
 	-- Nút J giữa mép phải
-	local bs = look.Button.Size
+	local phone = Util.isPhone()
+	local bs = if phone then Util.PhoneSideButton.Size else look.Button.Size
 	local anchor = plainFrame("JButton", bs, Vector2.zero, gui)
 	anchor.AnchorPoint = Vector2.new(1, 0.5)
-	addScaled(anchor, Vector2.new(1, 0.5), Vector2.new(0, look.ButtonGroupShift), 0.5, look.Button.Scale)
+	addScaled(anchor, Vector2.new(1, 0.5), Vector2.new(if phone then -Util.PhoneSideButton.Right else 0, look.ButtonGroupShift), 0.5, look.Button.Scale)
 	buttonHolder = plainFrame("Slide", bs, Vector2.zero, anchor)
 	button = Instance.new("TextButton")
 	button.Name = "Button"
@@ -748,7 +787,7 @@ local function build()
 	button.AutoButtonColor = false
 	button.BackgroundColor3 = look.ButtonColor
 	button.BackgroundTransparency = 0.28
-	button.Size = UDim2.fromOffset(bs.X + 12, bs.Y) -- thò ra ngoài mép phải để không thấy bo góc bên đó
+	button.Size = UDim2.fromOffset(if phone then bs.X else bs.X + 12, bs.Y) -- thò ra ngoài mép phải để không thấy bo góc bên đó
 	button.Parent = buttonHolder
 	corner(button, 12)
 	local stroke = Instance.new("UIStroke")
@@ -757,7 +796,7 @@ local function build()
 	stroke.Transparency = 0.88
 	stroke.Parent = button
 	buttonStroke = stroke
-	local icon = newImage(button, look.IconImage, Vector2.new(12, (bs.Y - look.Button.Icon.Y) / 2), look.Button.Icon)
+	local icon = newImage(button, look.IconImage, Vector2.new(if phone then (bs.X - look.Button.Icon.X) / 2 else 12, (bs.Y - look.Button.Icon.Y) / 2), look.Button.Icon)
 	icon.ImageColor3 = look.TextColor
 	local key = Instance.new("TextLabel")
 	key.BackgroundColor3 = Color3.new(0, 0, 0)
@@ -768,6 +807,7 @@ local function build()
 	key.TextSize = 11
 	key.TextColor3 = look.TextColor
 	key.Text = "R" -- R mở sổ (J vẫn dùng được, Input "TaskList")
+	key.Visible = not Util.isPhone()
 	key.Parent = button
 	corner(key, 4)
 	local keyStroke = Instance.new("UIStroke")

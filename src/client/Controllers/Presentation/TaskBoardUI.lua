@@ -14,6 +14,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
 local TextChatService = game:GetService("TextChatService")
 local TweenService = game:GetService("TweenService")
 
@@ -62,6 +63,8 @@ local LOOK = {
 	Hover = Color3.fromRGB(255, 245, 210),
 	Flash = Color3.fromRGB(255, 74, 58),
 	Demo = false,
+	-- Điện thoại: bảng co cho nằm trọn vùng an toàn, nút CLOSE to, luôn rõ (không có phím Q)
+	Phone = { Margin = 6, CloseSize = Vector2.new(150, 78), CloseText = 34, CloseColor = Color3.fromRGB(150, 40, 32) },
 	Close = { W = 150, H = 40, TextSize = 24, ShowSeconds = 2.5, FadedTransparency = 0.45 }, -- nút [Q] Close góc dưới phải
 }
 
@@ -378,12 +381,16 @@ local function drawSheet(outer: Frame, list: { Row }, offset: number, rowCount: 
 			title:GetPropertyChangedSignal("TextBounds"):Connect(fit)
 		end
 		newImage(sheet, LOOK.PinImage, Vector2.new(58, y + 33), Vector2.new(12, 15)).ImageTransparency = fade
+		-- Nơi làm: dòng phụ, nhỏ hơn tên việc (27); việc của mình thì mực đỏ. Tên dài thì co chữ cho vừa, không bị cắt "…"
+		local placeW = s.W - 74 - 118
+		local placeSize = math.clamp(math.floor(placeW / (0.45 * math.max(1, utf8.len(r.place) or #r.place))), 15, 20)
 		newLabel(sheet, {
 			Text = r.place,
-			TextSize = 24,
-			TextTransparency = math.max(fade, 0.1),
-			Position = UDim2.fromOffset(74, y + 28),
-			Size = UDim2.fromOffset(s.W - 74 - 118, 26),
+			TextSize = placeSize,
+			TextColor3 = if mine and not r.done then LOOK.RedInk else LOOK.Ink,
+			TextTransparency = math.max(fade, 0.05),
+			Position = UDim2.fromOffset(74, y + 30),
+			Size = UDim2.fromOffset(placeW, 22),
 			ZIndex = 3,
 		})
 
@@ -501,6 +508,12 @@ local function setOpen(open: boolean)
 	if cursor then
 		cursor.Set("TaskBoard", open)
 	end
+	if Util.isPhone() then
+		-- Thanh menu Roblox đè lên tiêu đề bảng: ẩn trong lúc xem, đóng bảng thì hiện lại
+		pcall(function()
+			StarterGui:SetCore("TopbarEnabled", not open)
+		end)
+	end
 	if open then
 		render()
 		holder.Visible = true
@@ -537,6 +550,12 @@ local function updateScale()
 	local fit = math.min(view.X / Util.DesignSize.X, view.Y / Util.DesignSize.Y)
 	for _, item in scaled do
 		local k = math.clamp(fit, item.minScale, Util.MaxScale) * (item.size or 1)
+		if Util.isTouch() then
+			-- gui.AbsoluteSize là vùng an toàn (đã trừ tai thỏ, thanh vuốt), nhỏ hơn ViewportSize
+			local safe = if gui.AbsoluteSize.Y > 0 then gui.AbsoluteSize else view
+			local pad = LOOK.Phone.Margin * 2
+			k = math.min(k, (safe.X - pad) / LOOK.Size.X, (safe.Y - pad) / LOOK.Size.Y)
+		end
 		item.scale.Scale = k
 		item.frame.Position = UDim2.new(item.screenPoint.X, item.offset.X * k, item.screenPoint.Y, item.offset.Y * k)
 	end
@@ -641,6 +660,22 @@ local function build()
 		Size = UDim2.fromOffset(c.W - c.H - 10, c.H),
 		ZIndex = 6,
 	}))
+	if Util.isPhone() then
+		local p = look.Phone
+		chip.Visible = false
+		closeTexts[2].Visible = false
+		closeButton.Size = UDim2.fromOffset(p.CloseSize.X, p.CloseSize.Y)
+		closeButton.Position = UDim2.fromOffset(look.Size.X - 16, look.Size.Y - 14)
+		closeButton.BackgroundColor3 = p.CloseColor
+		closeButton.BackgroundTransparency = 0
+		closeButton.FontFace = font
+		closeButton.TextSize = p.CloseText
+		closeButton.TextColor3 = Color3.fromRGB(241, 241, 238)
+		closeButton.Text = "CLOSE"
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 14)
+		corner.Parent = closeButton
+	end
 	closeButton.MouseEnter:Connect(function()
 		for _, t in closeTexts do
 			t.TextTransparency = 0
@@ -685,6 +720,7 @@ function TaskBoardUI.Start()
 	if camera then
 		camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
 	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
 
 	Net.OnClient("OpenTaskBoard", function()
 		setOpen(true)

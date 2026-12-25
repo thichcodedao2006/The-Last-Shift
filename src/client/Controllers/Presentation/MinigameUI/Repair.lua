@@ -714,6 +714,7 @@ local function build(ctx: Util.Context)
 	exitText.Position = UDim2.fromOffset(look.Size.X - 16, 10)
 	exitText.Size = UDim2.fromOffset(40, 18)
 	keyChip("Q", root, UDim2.fromOffset(look.Size.X - 16 - 40 - 24, 10), 20)
+	Util.touchExit(ctx, root, look.Size.X)
 
 	buildTop()
 	buildBottom()
@@ -725,7 +726,7 @@ local function build(ctx: Util.Context)
 	hint.TextWrapped = true
 	hint.Position = UDim2.fromOffset(16, fy)
 	hint.Size = UDim2.fromOffset(look.Size.X - 32 - 56, 28)
-	keyChip("Space", root, UDim2.fromOffset(look.Size.X - 16 - 46, fy + 5), 46)
+	keyChip(if Util.isPhone() then "Tap" else "Space", root, UDim2.fromOffset(look.Size.X - 16 - 46, fy + 5), 46)
 
 	-- Thông báo ngắn ngay trên mép trên panel, sống cả khi panel đã đóng
 	local toastOffset = Vector2.new(look.Offset.X, look.Offset.Y - look.Size.Y * look.AnchorPoint.Y - 8)
