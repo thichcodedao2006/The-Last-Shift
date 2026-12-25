@@ -1,7 +1,7 @@
 --!strict
 -- Cảnh hù 2D khi bấm chuông kho quân trang đủ số lần (Sinh 25/12). Config.Bell.Scare.
--- Server World/BellService gửi Fx "BellScare" cho đúng người bấm: màn hình chớp đen, mặt ma há miệng lao kín màn hình
--- cùng tiếng STOP, bàn tay khắc chữ STOP đập vào màn hình, tối đen rồi mờ dần về game.
+-- Server World/BellService gửi Fx "BellScare" cho đúng người bấm: màn hình chớp đen, khuôn mặt mắt trống rỗng lao kín màn hình
+-- cùng tiếng STOP, bàn tay viết chữ STOP đập vào màn hình, tối đen rồi mờ dần về game.
 -- Ảnh và tiếng nạp sẵn lúc vào game để cảnh hiện ra ngay.
 local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
@@ -18,7 +18,7 @@ local STEP = "BellScareFx"
 local DISPLAY_ORDER = 90 -- trên mọi UI của game
 local ASPECT = 0.75 -- ảnh 768 × 1024
 local WARM_SECONDS = 1 -- vẽ thử ảnh cỡ 2 px cho máy đẩy sẵn lên card màn hình
-local FLASH = Color3.fromRGB(142, 15, 8)
+local FLASH = Color3.fromRGB(58, 67, 80)
 
 -- Vị trí tính theo chiều cao màn hình, 0 là giữa
 type Pose = { alpha: number, x: number, y: number, scale: number, turn: number }
@@ -105,7 +105,7 @@ local function draw(t: number)
 	local scream: Pose? = nil
 	local ghost: Pose? = nil
 	local hand: Pose? = nil
-	local red = 0
+	local glare = 0
 	if t >= c.FaceAt and t < c.BlackAt then
 		local u = t - c.FaceAt
 		local rush = part(u, 0, c.LungeSeconds)
@@ -125,7 +125,7 @@ local function draw(t: number)
 			scream = face
 		end
 		ghost = { alpha = 0.38 * (1 - behind), x = jitter(shake * 2.4), y = jitter(shake), scale = scale * 1.06, turn = jitter(2) }
-		red = 0.85 * (1 - part(u, 0, 0.35))
+		glare = 0.85 * (1 - part(u, 0, 0.35))
 		if t >= c.HandAt then
 			local slam = part(t, c.HandAt, 0.1)
 			local shiver = 0.03 * (1 - part(t, c.HandAt + 0.1, 0.4)) + 0.005
@@ -139,7 +139,7 @@ local function draw(t: number)
 		end
 	end
 	back.BackgroundTransparency = 1 - fade
-	flash.BackgroundTransparency = 1 - red
+	flash.BackgroundTransparency = 1 - glare
 	put("Opening", opening, fade)
 	put("Scream", scream, fade)
 	put("Ghost", ghost, fade)

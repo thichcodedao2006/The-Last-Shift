@@ -629,9 +629,9 @@ Config.Bell = {
 	Scare = {
 		Rings = 5,
 		Images = {              -- 768 × 1024, nền trong suốt
-			Opening = "rbxassetid://96738072026622",
-			Scream = "rbxassetid://126787209732439",
-			Hand = "rbxassetid://84076363572840",
+			Opening = "",
+			Scream = "",
+			Hand = "",
 		},
 		SoundAt = 0.12,         -- tiếng STOP (chữ "o" bật ra khoảng 0,13 giây sau)
 		FaceAt = 0.15,          -- mặt ma lao vào
