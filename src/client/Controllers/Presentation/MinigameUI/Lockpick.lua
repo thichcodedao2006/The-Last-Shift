@@ -250,6 +250,7 @@ local function openGame(isDemo: boolean, id: string, title: string?)
 	finishing = false
 	ok = 0
 	fails = 0
+	player:SetAttribute("LockPins", 0) -- số chốt đã ăn, chỉ trên máy này (TaskScareFx đọc)
 	angle = rng:NextNumber(0, 360)
 	pausedUntil = 0
 	reshuffle = false
@@ -322,6 +323,7 @@ local function pick(now: number)
 	markDot.Visible = true
 	if kind == "green" then
 		ok += 1
+		player:SetAttribute("LockPins", ok)
 		reshuffle = true
 		hint.Text = '<font color="#9DFFB4">Hit! One pin set</font>'
 		if ok >= RULES.NeedOk then

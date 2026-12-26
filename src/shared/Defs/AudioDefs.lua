@@ -166,6 +166,13 @@ local Sounds: { [string]: Sound } = {
 	Bang_PhanRit = { Asset = { "rbxassetid://9125481048", "rbxassetid://9125480141", "rbxassetid://9125480143" }, Volume = 3, Looping = true, PitchMin = 1.05, PitchMax = 1.3, MinDistance = 8, MaxDistance = 60 }, -- "Nails Scratch Metal": móng cào rít chói 4–6 kHz
 	Bang_PhanViet = { Asset = { "rbxassetid://9113781512", "rbxassetid://9113781587" }, Volume = 3, Looping = true, PitchMin = 0.95, PitchMax = 1.1, MinDistance = 6, MaxDistance = 40 }, -- "Chalkboard, Writing": phấn cạ trên bảng
 	Hu_ChuongStop = { Asset = "rbxassetid://80024741922347", Volume = 1, Group = "Music" }, -- 2D: tiếng thét "STOP" khi bấm chuông kho quân trang đủ số lần (BellScareFx), 1,5 giây
+	-- Cảnh gắn với task Đêm 1 (TaskScareFx). ProSoundEffects, Creator Store; loa và đèn pha dùng lại file có sẵn, nghe xa hơn
+	Hu_GoCua = { Asset = { "rbxassetid://9120918417", "rbxassetid://9120918534", "rbxassetid://9120918360" }, Volume = 1.6, PitchMin = 0.85, PitchMax = 0.95, MinDistance = 5, MaxDistance = 40 }, -- "Wood Knock Knocking On Wooden Door"
+	Vat_NuocXa = { Asset = "rbxassetid://9120566711", Volume = 1.2, Looping = true, MinDistance = 4, MaxDistance = 40 }, -- "Water In Sink Water Runs In Bathroom Sink 2"
+	Hu_CoiXe = { Asset = "rbxassetid://9116500104", Volume = 1, PitchMin = 1.15, PitchMax = 1.2, MinDistance = 6, MaxDistance = 70 }, -- "Mercedes-Benz 280 SL Horn Short Honks 3", nâng pitch cho giống còi xe máy
+	Hu_DenPhaTat = { Asset = "rbxassetid://138864028623497", Volume = 1, PitchMin = 0.75, PitchMax = 0.85, MinDistance = 20, MaxDistance = 160 }, -- cùng file Mot_CauDao
+	Hu_LoaRe = { Asset = "rbxassetid://131562964387986", Volume = 0.35, Looping = true, MinDistance = 12, MaxDistance = 130 }, -- cùng file Vat_RadioRe
+	Hu_LoaThiTham = { Asset = "rbxassetid://132321938133219", Volume = 1.1, Looping = true, PitchMin = 0.85, PitchMax = 0.9, MinDistance = 12, MaxDistance = 130 }, -- cùng file Mot_ThiTham
 	-- Ma hiện
 	Hu_Stinger = { Asset = "", Volume = 1, Group = "Music" }, -- 2D: tiếng đập khi ma hiện, 1–1,5 giây, cắt sạch khoảng lặng đầu file; trống thì dùng tạm Stinger_Chase
 	Hu_MaGao = { Asset = "", Volume = 0.9, PitchMin = 0.95, PitchMax = 1.05, MinDistance = 2, MaxDistance = 30 }, -- 3D tại ma: gào ngắn, méo, khoảng 1 giây
