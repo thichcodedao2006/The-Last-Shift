@@ -683,6 +683,98 @@ Config.BoardScare = {
 
 -- Cảnh hù ngẫu nhiên (Thành 02/12, bản thử; Monsters/ScareService + client Monsters/ScareFx).
 -- Chỉ người bị hù thấy quái (dựng ở client), trừ SanityLoss. Model: ReplicatedStorage/ScareModels/<Model>.
+-- Cảnh kinh dị gắn với task Đêm 1 (26/12; Monsters/TaskScareService + client Monsters/TaskScareFx).
+-- Chỉ người đang làm task thấy và nghe, không trừ sanity.
+Config.TaskScare = {
+	Enabled = true,
+	Nights = { [1] = true } :: { [number]: boolean },
+	Chance = 0.6,               -- mỗi cảnh gieo một lần cho mỗi người mỗi đêm
+	MaxPerNight = 3,            -- mỗi người tối đa bấy nhiêu cảnh một đêm
+	HoldSeconds = {             -- giữ chỗ để cảnh hù khác không chen vào
+		Shelf = 25, Knock = 16, Taps = 8, Bike = 5, Flood = 16, Speakers = 1, Stage = 4,
+	} :: { [string]: number },
+
+	-- File the records: đang xếp hồ sơ thì có bước chân đi tới, dừng sau lưng; xong thì cửa gần nhất sập lại
+	Shelf = {
+		DelaySeconds = 2.5,
+		StepFrom = 18,          -- stud: bước đầu cách lưng bấy nhiêu (có tường thì gần hơn)
+		StepTo = 3,             -- stud: bước cuối
+		Steps = 7,
+		StepSeconds = 0.62,
+		StepVolumeFrom = 0.3,   -- to dần theo từng bước: phòng hẹp vẫn nghe ra là đang tới gần
+		StepVolumeTo = 1.6,
+		DoorDelaySeconds = 0.5,
+		DoorRange = 45,
+		DoorSlamSeconds = 0.18,
+		DoorHoldSeconds = 8,    -- đóng tối đa bấy nhiêu giây rồi tự mở về như thật
+		DoorReopenRange = 9,    -- stud: người chơi tới gần thì cửa tự mở
+		DoorReopenSeconds = 1.2,
+	},
+	-- Đang bẻ khoá: gõ từ bên trong, càng nhiều chốt ăn càng dồn; đủ 3 chốt thì im
+	Knock = {
+		DelaySeconds = 1.2,
+		Inside = 1.5,           -- stud: tiếng gõ ở phía bên kia cửa
+		GapByPins = { 2.4, 1.3, 0.6 }, -- giây giữa hai lần gõ khi đã ăn 0, 1, 2 chốt
+	},
+	-- Khoá vòi cuối xong: mọi vòi tự mở, chảy nước đen (không dùng nước đỏ: dễ bị xem là máu)
+	Taps = {
+		DelaySeconds = 1.5,
+		FlowSeconds = 5,
+		Range = 45,
+		StreamLength = 1.4,
+		StreamTop = 0.32,       -- stud: miệng vòi thật cao hơn Attachment MiengVoi bấy nhiêu
+		StreamWidth = 0.1,
+		SprayRate = 60,
+	},
+	-- Vừa rút chìa: đèn xe tự bật, còi kêu, bóng người đứng trong luồng đèn
+	Bike = {
+		DelaySeconds = 0.9,
+		ShowSeconds = 2,
+		LampHeight = 2.4,       -- stud: trên trục bánh trước
+		LampForward = 0.4,
+		FigureSpots = {         -- (lệch ngang, cách đèn) stud: thử lần lượt, lấy chỗ trống đầu tiên (hàng xe đối diện hay chắn)
+			Vector2.new(0, 14), Vector2.new(3, 14), Vector2.new(-3, 14), Vector2.new(0, 10), Vector2.new(3, 10),
+			Vector2.new(-3, 10), Vector2.new(0, 6.5), Vector2.new(0, 4.5),
+		},
+		LightColor = Color3.fromRGB(255, 240, 205),
+		LightBrightness = 8,
+		LightRange = 45,
+		LightAngle = 70,
+	},
+	-- Kéo cầu dao xong: đèn pha tắt từng cột, cột cuối chớp lại, mỗi lần chớp bóng người gần hơn. Sau đó đèn tắt luôn
+	Flood = {
+		OffGapSeconds = 1.1,
+		DarkSeconds = 1.6,
+		FarDistance = 26,       -- stud: lần đầu bóng người cách cột đèn bấy nhiêu, theo hướng rọi
+		NearDistance = 6,
+		Approach = { 1, 0.55, 0.2 }, -- phần quãng đường còn lại tới người chơi ở mỗi lần chớp
+		LookWaitSeconds = 5,    -- chờ người chơi nhìn về phía đó tối đa bấy nhiêu giây
+		LookDot = 0.6,
+		FlashSeconds = 0.35,
+		FlashBoost = 5,         -- đèn chớp sáng gấp bấy nhiêu cho nổi bóng người
+		FlashGapSeconds = 0.75,
+	},
+	-- Tắt tủ điện rồi loa vẫn rè và thì thầm tới khi thu micro
+	Speakers = {
+		DelaySeconds = 2.5,
+		MaxSeconds = 180,
+		MicroStep = 5,
+	},
+	-- Thu micro: đèn sân khấu tắt, bật lên thấy bóng người, tắt lần nữa là mất
+	Stage = {
+		LampRange = 45,
+		DarkSeconds = 0.45,
+		ShowSeconds = 0.8,
+		-- Vị trí tính từ node micro (X: dọc sân khấu, +Z: phía khán giả)
+		Spot = Vector3.new(-1.3, 0, -3.4), -- sau bàn chủ toạ, giữa hai ghế
+		LightFrom = Vector3.new(-1.3, 13, 12),
+		LightColor = Color3.fromRGB(255, 235, 200),
+		LightBrightness = 6,
+		LightRange = 40,
+		LightAngle = 40,
+	},
+}
+
 Config.Scare = {
 	Enabled = true,
 	Model = "Ghost",              -- tên model trong ReplicatedStorage/ScareModels

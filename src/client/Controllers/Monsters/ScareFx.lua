@@ -1322,6 +1322,40 @@ function ScareFx.Play(kind: string, arg: any, hold: number?, extra: any?)
 	end
 end
 
+-- Bóng người đen đặc đứng yên quay mặt về người chơi (TaskScareFx), chỉ máy này thấy. Phủ đen hẳn da và mặt của
+-- model nên không lộ máu. Yield một nhịp Heartbeat; trả về hàm xoá bóng, nil nếu chưa có model
+function ScareFx.Silhouette(feet: Vector3): (() -> ())?
+	waitReady()
+	local base = template()
+	local camera = workspace.CurrentCamera
+	if base == nil or camera == nil then
+		return nil
+	end
+	local model = base:Clone()
+	prepare(model)
+	for _, d in model:GetDescendants() do
+		if d:IsA("SurfaceAppearance") then
+			d.Color = Color3.new() -- máy để đồ hoạ thấp không vẽ Highlight thì da vẫn đen
+		end
+	end
+	local fill = Instance.new("Highlight")
+	fill.Adornee = model
+	fill.FillColor = Color3.new()
+	fill.FillTransparency = 0
+	fill.OutlineTransparency = 1
+	fill.DepthMode = Enum.HighlightDepthMode.Occluded
+	fill.Parent = model
+	local cam = camera.CFrame.Position
+	place(model, CFrame.lookAt(feet, Vector3.new(cam.X, feet.Y, cam.Z)))
+	model.Parent = workspace
+	RunService.Heartbeat:Wait() -- cho khớp đặt part đúng chỗ rồi mới tính dáng
+	local stopPose = standPose(model)
+	return function()
+		stopPose()
+		model:Destroy()
+	end
+end
+
 function ScareFx.Ajar(leaf: Instance, open: boolean)
 	setAjar(leaf, open)
 end
