@@ -2433,13 +2433,14 @@ local function register(model: Model, kind: string): Monster?
 	--humanoid.WalkSpeed = m.PatrolSpeed
 	humanoid.WalkSpeed = 0 -- stepSpeed tăng dần lên PatrolSpeed
 	-- Đèn nhẹ đi theo quái (trước mặt và sau lưng, ngoài thân): thấy chi tiết thân quái trong bóng tối
-	if m.GlowBrightness > 0 and root:FindFirstChild("MonsterGlow") == nil then
+	local glowBrightness = tuning(monster, "GlowBrightness")
+	if glowBrightness > 0 and root:FindFirstChild("MonsterGlow") == nil then
 		for _, offset in m.GlowOffsets do
 			local attachment = Instance.new("Attachment")
 			attachment.Name = "MonsterGlow"
 			attachment.Position = offset
 			local light = Instance.new("PointLight")
-			light.Brightness = m.GlowBrightness
+			light.Brightness = glowBrightness
 			light.Range = m.GlowRange
 			light.Color = m.GlowColor
 			light.Shadows = false

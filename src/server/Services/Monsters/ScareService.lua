@@ -1,13 +1,17 @@
 --!strict
 -- Cảnh hù ngẫu nhiên (K5, Thành 02/12, bản thử). Config.Scare.
---   Mở cửa thường: không còn hù (Thành 16/12, cả Đêm 1 và 2). Chỉ còn cửa hé và gương; /debug scare door vẫn
---        cho xem kiểu quái đứng sau khung cửa.
+--   Mở cửa thường (Thành 28/12 bật lại, tắt khi Config.Scare.DoorScare = false): cửa vừa từ đóng sang mở, người
+--        Alive gần cửa nhất trong DoorOpenerRange có DoorChanceFirst (chưa bị kiểu này trong đêm) / DoorChance bị hù:
+--        quái đứng yên phía bên kia khung cửa DoorStandSeconds rồi biến mất, trừ DoorSanityLoss (0). Theo giới hạn
+--        của hù thấy ma nhưng thời gian chờ riêng DoorCooldownSeconds (canDoor).
+--        Tính cả cửa của task tự mở khi xong bước (bẻ khoá, mở bằng chìa, cạy cửa kho).
+--        Không hù ở cửa sổ và cửa nhà an toàn (SafeZone).
 --   Gương (tắt khi Config.Scare.MirrorScare = false): part tag ScareMirror hoặc tên "Guong". Hết StartGraceSeconds,
 --        gài 1 gương ngẫu nhiên (mỗi lúc chỉ 1 gương): đèn phòng đó chớp tắt (LightingService.Flicker liên tục).
 --        Ai nhìn vào gương gài liên tục MirrorLookSeconds là chắc chắn bị hù (bỏ qua cooldown và giới hạn đêm):
 --        trong gương hiện mặt quái lao tới mặt kính; xong gương hết gài, đèn sáng lại, MirrorRearmSeconds sau gài
 --        gương khác. Gương không gài: không hù.
---   Cửa hé: cả server mỗi lúc chỉ 1 cửa hé, cạnh 1 người chơi bất kì. Cánh hé được: cửa bản lề đang đóng cách
+--   Cửa hé (đang tắt từ 28/12, bật bằng Config.Scare.AjarScare): cả server mỗi lúc chỉ 1 cửa hé, cạnh 1 người chơi bất kì. Cánh hé được: cửa bản lề đang đóng cách
 --        người đó AjarMinRange–AjarRange stud, trước mặt, nhìn thấy; không hé cửa đôi. Cả cụm cửa quanh người đó tính chung 1 lần gieo
 --        (Thành 16/12): khi có cánh hé được chưa gieo trong AjarRetrySeconds, gieo 1 lần với tỉ lệ của người đó rồi
 --        đánh dấu đã gieo mọi cánh trong AjarRange quanh họ; trúng thì hé 1 cánh ngẫu nhiên trong cụm AjarDegrees độ
@@ -37,6 +41,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local NightAreas = require(ReplicatedStorage.Shared.Defs.NightAreas)
 local Net = require(ReplicatedStorage.Shared.Net)
 
 local ScareService = {}
@@ -50,6 +55,8 @@ local TICK_SECONDS = 0.25
 type PlayerTrack = {
 	last: number, -- os.clock() lần hù gần nhất (lúc vào đêm tính như vừa hù, để có StartGraceSeconds)
 	count: number, -- số lần đã bị hù trong đêm
+	doorCount: number, -- số lần bị hù kiểu mở cửa thường trong đêm (lần đầu dùng DoorChanceFirst)
+	doorLast: number, -- os.clock() lần hù mở cửa thường gần nhất (đếm riêng, không động tới last)
 	ajarCount: number, -- số lần bị hù kiểu cửa hé trong đêm
 	ajarChance: number, -- tỉ lệ hé cửa lần gieo tới (AjarChanceBase, tăng dần tới AjarChanceMax)
 	lookMirror: BasePart?, -- gương đang nhìn
@@ -58,8 +65,12 @@ type PlayerTrack = {
 	ajarTried: { [Instance]: number }, -- cánh cửa → os.clock() lần gieo gần nhất
 	lightLast: number, -- os.clock() lần tiếng động lừa gần nhất
 	lightCount: number, -- số lần tiếng động lừa trong đêm
+	sightLast: number, -- os.clock() lần hết cảnh chỉ thấy ma gần nhất (TrySight)
+	sightCount: number, -- số cảnh chỉ thấy ma trong đêm
+	scenePos: Vector3?, -- chỗ của cảnh đang chạy (TrySight, TryGhost), để người khác không gặp cảnh cùng chỗ
 	lastChased: number, -- os.clock() lần cuối thấy đang bị dí
-	lastKind: string?, -- kiểu hù thấy ma gần nhất (thở sau gáy không ra hai lần liền)
+	lastKind: string?, -- kiểu hù thấy ma gần nhất
+	lastAny: string?, -- kiểu gần nhất, tính cả tiếng động lừa và cảnh chỉ thấy ma (thở sau gáy không ra hai lần liền)
 	busyUntil: number, -- os.clock(): cảnh hù đang diễn ra với người này tới lúc này (busyFor)
 }
 type Ajar = { door: Instance, leaf: Instance }
@@ -82,6 +93,8 @@ local function trackOf(p: Player): PlayerTrack
 		t = {
 			last = 0,
 			count = 0,
+			doorCount = 0,
+			doorLast = -math.huge,
 			ajarCount = 0,
 			ajarChance = Config.Scare.AjarChanceBase,
 			lookMirror = nil,
@@ -90,8 +103,12 @@ local function trackOf(p: Player): PlayerTrack
 			ajarTried = {},
 			lightLast = 0,
 			lightCount = 0,
+			sightLast = -math.huge,
+			sightCount = 0,
+			scenePos = nil,
 			lastChased = -math.huge,
 			lastKind = nil,
+			lastAny = nil,
 			busyUntil = 0,
 		}
 		tracks[p] = t
@@ -125,7 +142,7 @@ local function busyFor(kind: string, ...: any): number
 	if kind == "Breath" then
 		-- tiếng thở to dần, chờ quay lại, (Front) chờ quay lên trước, rồi âm tắt dần / thì thầm
 		return c.BreathRampSeconds + c.BreathWindowSeconds + (if variant == "Front" then c.BreathFrontWaitSeconds else 0)
-			+ c.SoundSeconds
+			+ c.BreathSeenWaitSeconds + c.SoundSeconds
 	elseif kind == "Follow" then
 		return c.FollowMaxSeconds + c.FollowStopLag + 1
 	elseif kind == "Rustle" then
@@ -133,7 +150,7 @@ local function busyFor(kind: string, ...: any): number
 	elseif kind == "Mirror" then
 		return c.MirrorDarkSeconds + c.ShowSeconds + c.SoundSeconds
 	elseif kind == "Door" then
-		return if variant == "Stand" then c.DoorStandSeconds + c.LaughSeconds else c.GrabSeconds + c.SoundSeconds
+		return if variant == "Stand" then c.DoorSeenWaitSeconds + c.DoorStandSeconds + c.LaughSeconds else c.GrabSeconds + c.SoundSeconds
 	elseif kind == "Ajar" then
 		return 4 -- cánh hé từ từ (ScareFx AJAR_SECONDS 3,5)
 	end
@@ -173,7 +190,7 @@ local function quietFor(p: Player, now: number): boolean
 	if now - t.lastChased < c.QuietAfterChaseSeconds then
 		return false
 	end
-	if now - math.max(t.last, t.lightLast) < c.MinGapSeconds then
+	if now - math.max(t.last, t.doorLast, t.lightLast, t.sightLast) < c.MinGapSeconds then
 		return false
 	end
 	local root = rootOf(p)
@@ -201,6 +218,16 @@ local function canScare(p: Player, now: number): boolean
 	return quietFor(p, now)
 end
 
+-- Có được hù kiểu mở cửa thường không: như canScare nhưng chờ theo DoorCooldownSeconds, không theo CooldownSeconds
+local function canDoor(p: Player, now: number): boolean
+	local c = Config.Scare
+	local t = trackOf(p)
+	if t.count >= c.MaxPerNight or now - t.doorLast < c.DoorCooldownSeconds then
+		return false
+	end
+	return quietFor(p, now)
+end
+
 -- Có được phát tiếng động lừa cho người này lúc này không
 local function canLight(p: Player, now: number): boolean
 	local c = Config.Scare
@@ -217,6 +244,7 @@ local function fireLoss(p: Player, loss: number, kind: string, ...: any)
 	t.last = os.clock()
 	t.count += 1
 	t.lastKind = kind
+	t.lastAny = kind
 	markBusy(p, kind, ...)
 	Net.FireClient("Fx", p, "Scare", kind, ...)
 	local sanity = services.SanityService
@@ -234,6 +262,7 @@ local function fireLight(p: Player, kind: string, ...: any)
 	local t = trackOf(p)
 	t.lightLast = os.clock()
 	t.lightCount += 1
+	t.lastAny = kind
 	markBusy(p, kind, ...)
 	Net.FireClient("Fx", p, "Scare", kind, ...)
 end
@@ -276,17 +305,24 @@ local function doorSpot(door: Instance, p: Player): CFrame?
 	return CFrame.lookAt(floor, look)
 end
 
+-- Đo tới khung bao của cửa, không phải tâm: cửa task có cửa cuốn cao, cửa kho rộng 25 stud, tâm cách người mở quá xa
 local function nearestOpener(door: Instance): Player?
-	local center = if door:IsA("Model") then (door :: Model):GetBoundingBox().Position elseif door:IsA("BasePart") then (door :: BasePart).Position else nil
-	if center == nil then
+	local cf: CFrame, size: Vector3
+	if door:IsA("Model") then
+		cf, size = door:GetBoundingBox()
+	elseif door:IsA("BasePart") then
+		cf, size = door.CFrame, door.Size
+	else
 		return nil
 	end
+	local half = size / 2
 	local best: Player? = nil
 	local bestDist = Config.Scare.DoorOpenerRange
 	for _, p in Players:GetPlayers() do
 		local root = rootOf(p)
 		if root then
-			local d = (root.Position - center).Magnitude
+			local rel = cf:PointToObjectSpace(root.Position)
+			local d = (rel - rel:Max(-half):Min(half)).Magnitude
 			if d < bestDist then
 				best, bestDist = p, d
 			end
@@ -305,15 +341,48 @@ local function scareDoor(p: Player, door: Instance, lunge: boolean?): boolean
 	if lunge then
 		fire(p, "Door", spot)
 	else
+		-- đếm giờ riêng (doorLast): hù mở cửa không khoá cửa hé, thở sau gáy… trong CooldownSeconds
+		local t = trackOf(p)
+		local last = t.last
 		fireLoss(p, Config.Scare.DoorSanityLoss, "Door", spot, "Stand")
+		t.last = last
+		t.doorLast = os.clock()
 	end
 	return true
 end
 
+-- Cửa sát khu an toàn (part tag SafeZone: nhà 33, 41, 42): không hé (Thành 17/12)
+local function nearSafeZone(door: Instance): boolean
+	local pos = if door:IsA("Model") then door:GetPivot().Position elseif door:IsA("BasePart") then door.Position else nil
+	if pos == nil then
+		return false
+	end
+	local margin = Config.Scare.AjarSafeZoneMargin or 0
+	for _, zone in CollectionService:GetTagged("SafeZone") do
+		if zone:IsA("BasePart") and zone:IsDescendantOf(workspace) then
+			local p = zone.CFrame:PointToObjectSpace(pos)
+			local half = zone.Size / 2 + Vector3.one * margin
+			if math.abs(p.X) <= half.X and math.abs(p.Y) <= half.Y and math.abs(p.Z) <= half.Z then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Cửa đang mở (theo Changed): "Open" còn phát lại khi mở/đóng cánh thứ hai của cửa đôi, lúc đó không gieo hù
+local openDoors: { [Instance]: boolean } = {}
+-- Cửa đôi tách thành 2 Model (vd CuaChinh Hội trường) mở cùng lúc khi bẻ khoá xong: chỉ gieo 1 lần cho mỗi người
+local DOOR_ROLL_GAP = 0.5
+local lastDoorRoll: { [Player]: number } = {}
+
 local function onDoorChanged(door: Instance, state: string)
 	if state ~= "Open" then
+		openDoors[door] = nil
 		return
 	end
+	local justOpened = not openDoors[door]
+	openDoors[door] = true
 	local p = nearestOpener(door)
 	if p == nil then
 		return
@@ -336,7 +405,23 @@ local function onDoorChanged(door: Instance, state: string)
 		end
 		return
 	end
-	-- mở cửa thường: không hù (Thành 16/12)
+	-- mở cửa thường (Thành 28/12 bật lại): theo mọi giới hạn chung của hù thấy ma
+	local c = Config.Scare
+	if not c.DoorScare or not justOpened or not canDoor(p, os.clock()) then
+		return
+	end
+	if door:GetAttribute("LoaiCua") == "CuaSo" or nearSafeZone(door) then
+		return
+	end
+	local now = os.clock()
+	if now - (lastDoorRoll[p] or -math.huge) < DOOR_ROLL_GAP then
+		return
+	end
+	lastDoorRoll[p] = now
+	local chance = if t.doorCount == 0 then c.DoorChanceFirst else c.DoorChance
+	if math.random() < chance and scareDoor(p, door) then
+		t.doorCount += 1
+	end
 end
 
 -- Cửa hé ---------------------------------------------------------------------
@@ -389,25 +474,6 @@ local function isDoubleDoor(door: Instance): boolean
 	end
 	doubleDoor[door] = double
 	return double
-end
-
--- Cửa sát khu an toàn (part tag SafeZone: nhà 33, 41, 42): không hé (Thành 17/12)
-local function nearSafeZone(door: Instance): boolean
-	local pos = if door:IsA("Model") then door:GetPivot().Position elseif door:IsA("BasePart") then door.Position else nil
-	if pos == nil then
-		return false
-	end
-	local margin = Config.Scare.AjarSafeZoneMargin or 0
-	for _, zone in CollectionService:GetTagged("SafeZone") do
-		if zone:IsA("BasePart") and zone:IsDescendantOf(workspace) then
-			local p = zone.CFrame:PointToObjectSpace(pos)
-			local half = zone.Size / 2 + Vector3.one * margin
-			if math.abs(p.X) <= half.X and math.abs(p.Y) <= half.Y and math.abs(p.Z) <= half.Z then
-				return true
-			end
-		end
-	end
-	return false
 end
 
 local function ajarable(leaf: Instance): Instance?
@@ -485,7 +551,7 @@ local function stepAjar(now: number)
 		ajarOwner = nil
 		return
 	end
-	if ajarNextAt == nil or now < ajarNextAt then
+	if not c.AjarScare or ajarNextAt == nil or now < ajarNextAt then
 		return
 	end
 	-- Mỗi người: cụm cánh hé được quanh họ tính chung 1 lần gieo (Thành 16/12). Ai trúng thì vào danh sách,
@@ -634,11 +700,45 @@ local function lampPosition(lamp: Instance): Vector3?
 	return nil
 end
 
--- Đèn của phòng có gương: đèn tag PowerGrid/FlickerLight (có Light bên trong) gần nhất ở phía mặt soi
+-- Điểm này có nằm trong vùng vào được của đêm nay không (Defs/NightAreas; đêm không ghi vùng thì mở cả map)
+local function openTonight(pos: Vector3): boolean
+	local area = NightAreas[services.NightDirector.Night()]
+	local rects = area and area.Rects or {}
+	local polygons = area and area.Polygons or {}
+	if #rects == 0 and #polygons == 0 then
+		return true
+	end
+	for _, r in rects do
+		if pos.X >= r.x and pos.X <= r.x + r.w and pos.Z >= r.z and pos.Z <= r.z + r.h then
+			return true
+		end
+	end
+	for _, polygon in polygons do
+		-- đếm số cạnh mà tia đi về phía +X cắt qua: lẻ là ở trong
+		local inside = false
+		local j = #polygon
+		for i = 1, #polygon do
+			local a, b = polygon[i], polygon[j]
+			if (a[2] > pos.Z) ~= (b[2] > pos.Z) and pos.X < (b[1] - a[1]) * (pos.Z - a[2]) / (b[2] - a[2]) + a[1] then
+				inside = not inside
+			end
+			j = i
+		end
+		if inside then
+			return true
+		end
+	end
+	return false
+end
+
+-- Đèn của phòng có gương: đèn tag PowerGrid/FlickerLight (có Light bên trong) gần nhất ở phía mặt soi. Phòng không có
+-- đèn riêng (WC dãy 25, 28) thì lấy đèn gần nhất ở phía bên kia, là đèn hành lang ngoài cửa
 local function lampOf(mirror: BasePart): Instance?
 	local out = openNormal(mirror)
 	local best: Instance? = nil
 	local bestDist = Config.Scare.MirrorLampRange
+	local other: Instance? = nil
+	local otherDist = bestDist
 	local seen: { [Instance]: boolean } = {}
 	for _, tag in { "PowerGrid", "FlickerLight" } do
 		for _, lamp in CollectionService:GetTagged(tag) do
@@ -647,15 +747,19 @@ local function lampOf(mirror: BasePart): Instance?
 			end
 			seen[lamp] = true
 			local pos = lampPosition(lamp)
-			if pos and (pos - mirror.Position):Dot(out) > 0 then
+			if pos then
 				local d = (pos - mirror.Position).Magnitude
-				if d < bestDist then
-					best, bestDist = lamp, d
+				if (pos - mirror.Position):Dot(out) > 0 then
+					if d < bestDist then
+						best, bestDist = lamp, d
+					end
+				elseif d < otherDist then
+					other, otherDist = lamp, d
 				end
 			end
 		end
 	end
-	return best
+	return best or other
 end
 
 local function armMirror(mirror: BasePart): boolean
@@ -668,15 +772,15 @@ local function armMirror(mirror: BasePart): boolean
 	return true
 end
 
--- Gài 1 gương ngẫu nhiên (ưu tiên khác gương vừa hù; gương không có đèn thì thử gương khác)
+-- Gài 1 gương ngẫu nhiên trong vùng vào được của đêm (ưu tiên khác gương vừa hù; gương không có đèn thì thử gương khác)
 local function armRandom()
 	local pool: { BasePart } = {}
 	for _, mirror in mirrors do
-		if mirror.Parent ~= nil and mirror ~= lastMirror then
+		if mirror.Parent ~= nil and mirror ~= lastMirror and openTonight(mirror.Position) then
 			table.insert(pool, mirror)
 		end
 	end
-	if #pool == 0 and lastMirror and lastMirror.Parent ~= nil then
+	if #pool == 0 and lastMirror and lastMirror.Parent ~= nil and openTonight(lastMirror.Position) then
 		table.insert(pool, lastMirror)
 	end
 	while #pool > 0 do
@@ -985,6 +1089,10 @@ end
 -- Thử hù thở sau gáy; force: bỏ qua tỉ lệ, giới hạn (debug)
 local function tryBreath(p: Player, now: number, variant: string, force: boolean?): boolean
 	local t = trackOf(p)
+	-- không ra hai lần liền (kể cả kiểu None), không ra trong nhà an toàn
+	if not force and (t.lastAny == "Breath" or t.lastKind == "Breath" or p:GetAttribute("InSafeZone") == true) then
+		return false
+	end
 	if variant == "None" then
 		if not (force or canLight(p, now)) or not breathRoom(p, false) then
 			return false
@@ -992,7 +1100,7 @@ local function tryBreath(p: Player, now: number, variant: string, force: boolean
 		fireLight(p, "Breath", "None")
 		return true
 	end
-	if not force and (t.lastKind == "Breath" or not canScare(p, now)) then
+	if not force and not canScare(p, now) then
 		return false
 	end
 	if not breathRoom(p, variant == "Front") then
@@ -1160,8 +1268,8 @@ local function registerDebug()
 			end
 		else
 			local t = trackOf(p)
-			print(`[ScareService] {#mirrors} gương; {p.Name}: đã hù {t.count}/{Config.Scare.MaxPerNight} (cửa hé {t.ajarCount}, tỉ lệ hé lần tới {math.floor(t.ajarChance * 100 + 0.5)}%), lần trước cách {math.floor(os.clock() - t.last)} giây, đang hù: {if t.ajar then "cửa hé chờ mở" else `{math.max(0, math.ceil(t.busyUntil - os.clock()))} giây`}, được hù ngay: {canScare(p, os.clock())}, vào đêm: {nightStarted ~= nil}`)
-			print(`[ScareService]   tiếng động lừa {t.lightCount}/{Config.Scare.LightMaxPerNight}, được ngay: {canLight(p, os.clock())}; trong toà: {insideBuilding(root.Position)}; {#foliage} bụi cây tag BuiCay`)
+			print(`[ScareService] {#mirrors} gương; {p.Name}: đã hù {t.count}/{Config.Scare.MaxPerNight} (mở cửa {t.doorCount}, cửa hé {t.ajarCount}, tỉ lệ hé lần tới {math.floor(t.ajarChance * 100 + 0.5)}%), lần trước cách {math.floor(os.clock() - math.max(t.last, t.doorLast))} giây, đang hù: {if t.ajar then "cửa hé chờ mở" else `{math.max(0, math.ceil(t.busyUntil - os.clock()))} giây`}, được hù ngay: {canScare(p, os.clock())}, vào đêm: {nightStarted ~= nil}`)
+			print(`[ScareService]   tiếng động lừa {t.lightCount}/{Config.Scare.LightMaxPerNight}, được ngay: {canLight(p, os.clock())}; chỉ thấy ma {t.sightCount}/{Config.Sighting.MaxPerNight}; trong toà: {insideBuilding(root.Position)}; {#foliage} bụi cây tag BuiCay`)
 			for mirror, lamp in armed do
 				print(`[ScareService]   gài: {mirror:GetFullName()} → đèn {lamp:GetFullName()}`)
 			end
@@ -1189,9 +1297,10 @@ function ScareService.Hold(p: Player, seconds: number): boolean
 		return false
 	end
 	-- Chỉ nhường cảnh hù có ma; đang có tiếng động lừa (sột soạt, bước chân) thì vẫn giữ chỗ được
-	if now < t.busyUntil and t.last >= t.lightLast then
+	if now < t.busyUntil and math.max(t.last, t.doorLast, t.sightLast) >= t.lightLast then
 		return false
 	end
+	clearAjar(p) -- cửa đang hé cho người này thì khép lại, khỏi mở ra giữa cảnh vừa giữ chỗ
 	t.busyUntil = now + seconds
 	return true
 end
@@ -1201,6 +1310,67 @@ function ScareService.Release(p: Player)
 	if t then
 		t.busyUntil = 0
 	end
+end
+
+-- API cho cảnh ma ngẫu nhiên và cảnh ma sau bước task (28/12, SightingService, TaskScareService)
+
+-- Có người khác đang gặp cảnh ở gần `pos` không: mỗi chỗ một lúc chỉ một người gặp ma
+local function crowded(p: Player, pos: Vector3, now: number): boolean
+	for other, t in tracks do
+		if other ~= p and t.scenePos and now < t.busyUntil
+			and (t.scenePos - pos).Magnitude < Config.Sighting.CrowdRange then
+			return true
+		end
+	end
+	return false
+end
+
+-- Lúc này hù được không: trong đêm, Alive, không bị dí, không có quái gần, không trong cảnh hù khác, đủ MinGapSeconds
+function ScareService.IsQuiet(p: Player): boolean
+	return quietFor(p, os.clock())
+end
+
+local function begin(p: Player, seconds: number, pos: Vector3, now: number)
+	local t = trackOf(p)
+	t.busyUntil = now + seconds
+	t.scenePos = pos
+end
+
+-- Giữ chỗ cho một cảnh chỉ thấy ma, dài tối đa `seconds` giây ở `pos`. false: chưa được hù. Giới hạn riêng
+-- (Config.Sighting.MaxPerNight, CooldownSeconds), tính từ lúc hết cảnh. force (debug): chỉ cần không đang trong cảnh khác
+function ScareService.TrySight(p: Player, kind: string, seconds: number, pos: Vector3, force: boolean?): boolean
+	local c = Config.Sighting
+	local now = os.clock()
+	local t = trackOf(p)
+	if busy(p, now) or crowded(p, pos, now) then
+		return false
+	end
+	if not force and (t.sightCount >= c.MaxPerNight or now - t.sightLast < c.CooldownSeconds or not quietFor(p, now)) then
+		return false
+	end
+	t.sightLast = now + seconds
+	t.sightCount += 1
+	t.lastAny = kind
+	begin(p, seconds, pos, now)
+	return true
+end
+
+-- Như TrySight nhưng cho cảnh có jumpscare: tính như một lần hù thấy ma, cùng `kind` không ra hai lần liền
+function ScareService.TryGhost(p: Player, kind: string, seconds: number, pos: Vector3, force: boolean?): boolean
+	local now = os.clock()
+	local t = trackOf(p)
+	if busy(p, now) or crowded(p, pos, now) then
+		return false
+	end
+	if not force and (t.lastKind == kind or not canScare(p, now)) then
+		return false
+	end
+	t.last = now + seconds
+	t.count += 1
+	t.lastKind = kind
+	t.lastAny = kind
+	begin(p, seconds, pos, now)
+	return true
 end
 
 function ScareService.Lunge(p: Player, spot: CFrame)
@@ -1237,6 +1407,7 @@ function ScareService.Start()
 			ajarOwner = nil
 		end
 		tracks[p] = nil
+		lastDoorRoll[p] = nil
 	end)
 	registerDebug()
 
@@ -1255,13 +1426,18 @@ function ScareService.Start()
 					for _, p in Players:GetPlayers() do
 						local t = trackOf(p)
 						t.count = 0
+						t.doorCount = 0
 						t.ajarCount = 0
 						t.ajarChance = Config.Scare.AjarChanceBase
 						table.clear(t.ajarTried)
 						t.last = now - Config.Scare.CooldownSeconds + Config.Scare.StartGraceSeconds
 						t.lightCount = 0
 						t.lightLast = now - Config.Scare.LightCooldownSeconds + Config.Scare.StartGraceSeconds
+						t.sightCount = 0
+						t.sightLast = now - Config.Sighting.CooldownSeconds + Config.Scare.StartGraceSeconds
+						t.doorLast = now - Config.Scare.DoorCooldownSeconds + Config.Scare.StartGraceSeconds
 						t.lastKind = nil
+						t.lastAny = nil
 					end
 					nextCheckAt = now + Config.Scare.StartGraceSeconds
 				end

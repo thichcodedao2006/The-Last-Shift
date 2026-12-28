@@ -199,7 +199,7 @@ local Monsters: { [string]: MonsterAudio } = {
 		},
 		ChaseStinger = "Stinger_Chase",
 		CatchStinger = "Hu_GuardBat", -- (21/12) bị Guard bắt: tiếng hù
-		LoopAfterTasks = { Chase = 2 }, -- (Thành 17/12) tiếng gừ lúc dí chỉ có từ khi xong 2 task
+		LoopAfterTasks = { Chase = 1 }, -- (Thành 17/12) tiếng gừ lúc dí chỉ có từ khi xong 1 task (2 → 1, 28/12)
 	},
 	Intruder = {
 		ChaseStinger = "Stinger_Chase", -- (Thành 02/12) bị Intruder dí cũng nghe cảnh báo, chung file với Guard

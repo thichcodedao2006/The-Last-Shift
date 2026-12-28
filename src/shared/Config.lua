@@ -413,7 +413,7 @@ Config.Monster = {
 	CatchIgnoreSeconds = 30,   -- ✻ …quá thì mọi quái bỏ qua người đó bấy nhiêu giây
 	-- Đèn nhẹ đi theo quái để thấy chi tiết thân quái trong bóng tối. Đèn đặt NGOÀI thân (trước và sau),
 	-- vì đèn nằm trong thân chỉ sáng xung quanh, mặt ngoài thân vẫn tối. Brightness = 0 thì không gắn
-	GlowBrightness = 1,
+	GlowBrightness = 1,                           -- mặc định (Shade dùng số này); Guard và Intruder có số riêng
 	GlowRange = 7,                                -- stud: đủ phủ thân quái, ít tràn ra xung quanh
 	GlowColor = Color3.fromRGB(255, 150, 100),    -- đỏ cam nhạt như đèn dầu cũ
 	GlowOffsets = {                               -- vị trí đèn so với tâm quái (Z âm là phía trước mặt)
@@ -428,6 +428,7 @@ Config.Monster = {
 -- cho riêng Guard (MonsterAI đọc qua tuning). Bảng { đêm 1, đêm 2, đêm 3 } thì lấy theo đêm.
 -- Số theo GDD v1.0 mục 5.1, 5.4, 6.1, 6.2; dấu ✻ là số đề xuất, chỉnh sau playtest.
 Config.Guard = {
+	GlowBrightness = 2.5,       -- đè Config.Monster.GlowBrightness (28/12)
 	PatrolSpeed = 12,           -- tuần tra 12 stud/giây, bằng người đi bộ (GDD 8; Thành 01/12)
 	AgentRadius = 1,            -- dí: bán kính 1 để còn lọt cửa (GDD v1.0 6.2)
 	PatrolAgentRadius = 2,      -- đi tuần: bán kính 2 để không cọ tường, kẹt góc
@@ -477,6 +478,7 @@ Config.Guard = {
 -- Intruder (IntruderAI). Số theo GDD v1.0 mục 5.2, 6.1, 6.3; ✻ là số đề xuất, chỉnh sau playtest.
 -- Các khóa trùng tên Config.Monster (SightRange, HearRadius…) đè lên Config.Monster cho riêng Intruder.
 Config.Intruder = {
+	GlowBrightness = 1.5,      -- đè Config.Monster.GlowBrightness (28/12)
 	CountByNight = { [1] = 1, [2] = 2 } :: { [number]: number }, -- Đêm 2: khu 2 và khu 3 mỗi khu 1 con (OnePerZone)
 	OnePerZone = true, -- (Thành 15/12) mỗi khu tối đa 1 Intruder: con mới vào khu chưa có con nào, đổi tòa chỉ trong khu mình
 	-- Tòa Intruder vào được theo đêm (BuildingId). Đêm không ghi thì mọi tòa có IntruderPoint
@@ -692,7 +694,40 @@ Config.TaskScare = {
 	MaxPerNight = 3,            -- mỗi người tối đa bấy nhiêu cảnh một đêm
 	HoldSeconds = {             -- giữ chỗ để cảnh hù khác không chen vào
 		Shelf = 25, Knock = 16, Taps = 8, Bike = 5, Flood = 16, Speakers = 1, Stage = 4,
+		Behind = 14, Relight = 10,
 	} :: { [string]: number },
+
+	-- (28/12) Behind, Relight: cả hai đêm, gieo mỗi lần xong node tới khi gặp một lần; không tính vào MaxPerNight mà theo
+	-- giới hạn "chỉ thấy ma" của Config.Sighting
+	Chances = { Behind = 0.4, Relight = 0.4 } :: { [string]: number },
+	-- Xong bước thì ma đứng sau lưng, quay ra là thấy rồi tan; không quay lại thì mất không ai biết
+	Behind = {
+		CloseWaitSeconds = 2,   -- chờ đóng mini game
+		DelaySeconds = 0.4,
+		Distances = { 10, 8, 6 }, -- stud, thử lần lượt tới khi có chỗ trống
+		Angles = { 0, 20, -20, 40, -40 },
+		WaitSeconds = 10,       -- chờ người chơi quay lại
+		LookDot = 0.8,
+		ShowSeconds = 0.7,
+		FadeSeconds = 0.15,
+	},
+	-- Bấm xong công tắc: đèn vừa tắt (DonLop) tự sáng lại một nhịp, ma đứng trong phòng. Công tắc quạt, cầu dao tầng:
+	-- đèn quanh đó tắt phụt DarkSeconds rồi sáng lại, ma đứng đó
+	Relight = {
+		DelaySeconds = 1.4,
+		Distances = { 10, 13, 7, 16, 5 },
+		-- quanh hướng đang nhìn: người chơi quay tới đâu có chỗ trống trong khung hình thì ma hiện ở đó
+		Angles = { 0, 15, -15, 30, -30 },
+		TurnWaitSeconds = 5,    -- công tắc sát tường: chờ trong tối tới khi người chơi quay ra chỗ có chỗ trống
+		LampRange = 22,         -- stud: đèn quanh người chơi bị chớp khi công tắc không gắn đèn riêng
+		DarkSeconds = 0.7,
+		BlinkSeconds = 0.2,     -- tối thêm một nhịp để ma biến mất
+		WaitSeconds = 2.5,      -- đèn sáng chờ người chơi nhìn thấy ma tối đa bấy nhiêu
+		LookDot = 0.7,
+		ShowSeconds = 0.6,      -- từ lúc nhìn thấy
+		Brightness = 2,
+		FaceColor = Color3.fromRGB(255, 244, 220),
+	},
 
 	-- File the records: đang xếp hồ sơ thì có bước chân đi tới, dừng sau lưng; xong thì cửa gần nhất sập lại
 	Shelf = {
@@ -780,21 +815,30 @@ Config.Scare = {
 	Model = "Ghost",              -- tên model trong ReplicatedStorage/ScareModels
 	SanityLoss = 5,               -- mỗi lần bị hù
 	StartGraceSeconds = 60,       -- vào đêm bấy nhiêu giây mới bắt đầu hù (0 → 60 theo GDD ch.6 P0, Thành 15/12: phút đầu là pha Nghỉ)
-	CooldownSeconds = 240,        -- mỗi người: hai lần hù thấy ma cách nhau ít nhất bấy nhiêu giây (90 → 240, 13/12: mỗi đêm 2–3 lần)
-	MaxPerNight = 5,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần hù thấy ma (4 → 3, 13/12; 3 → 5, Thành 17/12); gương gài vẫn bỏ qua giới hạn
-	QuietAfterChaseSeconds = 45,  -- (13/12, GDD mục 8) hết bị dí bấy nhiêu giây mới được hù (mọi kiểu)
+	CooldownSeconds = 120,        -- (240 → 120, 28/12) mỗi người: hai lần hù thấy ma cách nhau ít nhất bấy nhiêu giây (90 → 240, 13/12: mỗi đêm 2–3 lần)
+	MaxPerNight = 8,              -- mỗi người mỗi đêm tối đa bấy nhiêu lần hù thấy ma (4 → 3, 13/12; 3 → 5, Thành 17/12; 5 → 8, 28/12); gương gài vẫn bỏ qua giới hạn
+	QuietAfterChaseSeconds = 20,  -- (45 → 20, 28/12) (13/12, GDD mục 8) hết bị dí bấy nhiêu giây mới được hù (mọi kiểu)
 	MinGapSeconds = 30,           -- (13/12) hai lần hù bất kì (tiếng động lừa hay thấy ma) cách nhau ít nhất bấy nhiêu giây
-	QuietMonsterDistance = 40,    -- stud: quái thật gần hơn thì không hù (đang căng sẵn); đang bị dí cũng không
+	QuietMonsterDistance = 25,    -- (40 → 25, 28/12) stud: quái thật gần hơn thì không hù (đang căng sẵn); đang bị dí cũng không
 	ShowSeconds = 1.3,            -- quái hiện bấy nhiêu giây rồi biến mất
+	FaceLightBrightness = 4.4,    -- đèn lạnh rọi mặt ma (2.2 → 4.4, 28/12)
+	FaceLightFlicker = 1,         -- độ sáng lúc đèn chớp tối (0.5 → 1, 28/12)
 
-	-- Mở cửa thường: không còn hù (Thành 16/12, cả Đêm 1 và 2; chỉ còn cửa hé và gương). Các số Door* dưới đây
-	-- dùng cho hù cửa hé (quái lao ra) và lệnh /debug scare door (xem kiểu quái đứng sau khung cửa).
-	DoorStandSeconds = 1.5,       -- /debug scare door: quái chỉ đứng yên bấy nhiêu giây rồi biến mất
+	-- Mở cửa thường (Thành 28/12 bật lại, số cũ 02/12): người vừa mở cửa có DoorChanceFirst bị hù nếu đêm nay chưa bị
+	-- kiểu này lần nào, bị rồi thì DoorChance. Vẫn tính vào MaxPerNight và theo MinGapSeconds, nhưng có DoorCooldownSeconds
+	-- riêng thay cho CooldownSeconds (28/12: trước đó khoá cửa hé 4 phút mỗi lần). Không hù ở cửa sổ và cửa sát khu an toàn.
+	DoorScare = true,             -- false: tắt hù mở cửa thường
+	DoorChanceFirst = 0.6,
+	DoorChance = 0.25,            -- (0,1 → 0,2 → 0,25, 28/12)
+	DoorCooldownSeconds = 180,    -- (240 → 180, 28/12) hai lần hù mở cửa cách nhau ít nhất bấy nhiêu giây. Đếm riêng: không khoá các kiểu hù khác
+	DoorStandSeconds = 1.5,       -- mở cửa thường: quái chỉ đứng yên bấy nhiêu giây rồi biến mất
+	DoorSeenWaitSeconds = 3,      -- DoorStandSeconds chỉ tính từ lúc ma vào khung hình; chờ tối đa bấy nhiêu giây, không nhìn thì ma mất
 	DoorSanityLoss = 0,           -- mở cửa thường không trừ sanity (cửa hé, gương vẫn trừ SanityLoss)
 	DoorOpenerRange = 9,
 	DoorBehind = 4,               -- stud: quái đứng phía bên kia khung cửa, cách tâm cửa bấy nhiêu
 	DoorLunge = 2.5,              -- (không còn dùng: cửa hé giờ lao thẳng vào camera, xem GrabSeconds)
 	GrabSeconds = 1.5,            -- (Thành 02/12) cửa hé: quái lao vào camera rồi bám mặt, lắc người chơi bấy nhiêu giây
+	TurnSeconds = 0.25,           -- ma lại gần (Sighting.Approach): camera quay về phía ma bấy nhiêu giây rồi ma mới lao vào
 	GrabShake = 2.5,              -- độ: lắc camera lúc bị quái bám (6 → 2,5: nhẹ hơn)
 	SoundSeconds = 3,             -- âm hù (giật mình, thì thầm) kéo dài tối đa bấy nhiêu giây rồi tắt dần
 	-- Mở cửa thường: quái biến mất thì nghe tiếng cười tại chỗ đó (âm 3D, chỉ máy người bị hù)
@@ -822,6 +866,7 @@ Config.Scare = {
 	-- sau mới gieo lại; trúng thì hé 1 cánh ngẫu nhiên trong cụm. Người đó đi xa quá AjarLeaveRange thì cửa khép lại,
 	-- cửa hé chuyển sang chỗ khác. Người đó mở cửa ấy ra là bị hù (quái lao vào mặt); hù xong AjarCooldownSeconds
 	-- mới có cửa hé tiếp. Không hé trong StartGraceSeconds đầu đêm.
+	AjarScare = false,            -- (28/12) tắt hù cửa hé; true: bật lại
 	AjarChanceBase = 0.05,        -- (Thành 16/12) tỉ lệ mỗi lần gieo lúc đầu đêm và ngay sau mỗi lần có cửa hé
 	AjarChanceStep = 0.05,        -- mỗi lần gieo trượt cộng thêm bấy nhiêu…
 	AjarChanceMax = 0.3,          -- …tối đa bấy nhiêu (5% → 10% → … → 30% sau 5 lần trượt)
@@ -870,7 +915,7 @@ Config.Scare = {
 	BreathBehindChance = 0.4,
 	BreathFrontChance = 0.4,      -- còn lại là None
 	BreathSanityLoss = 3,
-	BreathWindowSeconds = 5,
+	BreathWindowSeconds = 8,      -- (5 → 8, 28/12)
 	BreathRampSeconds = 2.5,      -- tiếng thở to dần trong bấy nhiêu giây
 	BreathTurnAngle = 110,
 	BreathBackAngle = 60,
@@ -879,7 +924,76 @@ Config.Scare = {
 	BreathClearance = 4,          -- stud: sau lưng (và trước mặt với kiểu Front) phải trống bấy nhiêu, không thì không gieo
 	BreathBehindDistance = 2.5,
 	BreathFrontDistance = 3,
-	BreathShowSeconds = 0.7,      -- ma hiện bấy nhiêu giây rồi tan
+	BreathShowSeconds = 0.7,      -- ma ở lại bấy nhiêu giây kể từ lúc vào khung hình rồi tan
+	BreathSeenWaitSeconds = 3,    -- chờ ma vào khung hình tối đa bấy nhiêu giây, không thì mất
+}
+
+-- Bóng ma ngẫu nhiên trong lúc chơi (28/12; Monsters/SightingService + client Monsters/SightingFx). Không trừ sanity.
+-- Vẫn theo StartGraceSeconds, MinGapSeconds, QuietAfterChaseSeconds, QuietMonsterDistance của Config.Scare.
+Config.Sighting = {
+	Enabled = true,
+	CheckSeconds = 5,             -- mỗi bấy nhiêu giây gieo một lượt cho người đủ điều kiện
+	-- Giới hạn chung của cảnh chỉ thấy ma: Far, Window, Cross và Behind, Relight (Config.TaskScare)
+	MaxPerNight = 5,
+	CooldownSeconds = 120,        -- (180 → 120, 28/12)
+	SeenWaitSeconds = 4,          -- chờ chỗ ma đứng vào khung hình tối đa bấy nhiêu giây rồi mới hiện; không nhìn tới thì bỏ cảnh
+	CrowdRange = 30,              -- stud: người khác đang gặp cảnh trong tầm này thì chỗ đó chưa có cảnh mới
+	CryGirlRange = 45,            -- stud: bé gái khóc ở gần hơn thì không gieo
+	SeeDegrees = 28,              -- độ: hướng nhìn lệch ma dưới mức này là đang nhìn thấy
+	Angles = { 0, 10, -10, 20, -20 }, -- độ: hướng tìm chỗ đứng so với hướng nhìn
+
+	-- Far, Window, Cross: mỗi người mỗi cảnh một lần một đêm
+	Far = {
+		Chance = 0.15,
+		HoldSeconds = 14,         -- SeenWaitSeconds + MaxSeconds
+		MinRange = 25,            -- (35 → 25, 28/12: có chỗ trong toà nhà)
+		MaxRange = 50,
+		MaxSeconds = 10,          -- tồn tại đủ bấy nhiêu giây kể từ lúc hiện (12 → 10, 28/12)
+		SeeSeconds = 10,          -- nhìn tổng cộng bấy nhiêu giây thì tan; bằng MaxSeconds: nhìn vào không làm ma tan sớm
+		NearRange = 15,           -- stud: lại gần hơn thì tan (20 → 15, 28/12)
+		FadeSeconds = 0.4,
+		Whisper = false,
+	},
+	Window = {
+		Chance = 0.15,
+		HoldSeconds = 17,         -- SeenWaitSeconds + MaxSeconds
+		MinRange = 8,
+		MaxRange = 28,
+		LookDot = 0.6,
+		Outside = { 2.5, 4, 6 },  -- stud: ma đứng cách mặt kính, thử lần lượt tới khi có chỗ trống
+		MaxDrop = 12,             -- stud: mặt đất thấp hơn tâm kính tối đa bấy nhiêu (chỉ tầng 1)
+		FaceAboveSill = 1.2,      -- stud: mặt ma cao hơn mép dưới kính ít nhất bấy nhiêu
+		MaxSeconds = 12,
+		SeeSeconds = 2,
+		NearRange = 7,
+		FadeSeconds = 0.25,
+		Whisper = true,
+		AngleOnly = true,         -- chỉ xét góc nhìn, không xét vật chắn
+	},
+	Cross = {
+		Chance = 0.15,
+		HoldSeconds = 7,          -- SeenWaitSeconds + lúc lướt
+		MinRange = 10,
+		MaxRange = 35,
+		LookDot = 0.85,
+		Behind = 4,               -- stud: ma lướt phía sau khung cửa
+		HalfPath = 6,             -- stud: mỗi bên khung cửa
+		Speed = 20,               -- stud/giây
+	},
+	-- Ma đứng xa trước mặt. Đang bị nhìn thì đứng im, quay đi thì nó chạy lại gần, đủ gần thì lao vào mặt.
+	-- Tính vào Config.Scare.MaxPerNight, CooldownSeconds
+	Approach = {
+		Chance = 0.15,
+		HoldSeconds = 29,         -- SeenWaitSeconds + MaxSeconds + cú lao
+		Distances = { 55, 50, 45, 40, 35, 30, 25 }, -- stud: chỗ hiện ra, thử xa trước; hành lang ngắn thì gần hơn
+		MaxSeconds = 20,          -- không tới kịp trong bấy nhiêu giây thì tan
+		SpeedOverRun = 1,         -- stud/giây: nhanh hơn Config.Stamina.RunSpeed bấy nhiêu
+		ReachRange = 8,           -- stud: gần tới mức này thì jumpscare
+		ScreenMargin = 0.06,      -- phần màn hình tính thêm ngoài mép, để không thấy ma trượt ở rìa
+		RepathSeconds = 0.4,      -- tìm lại đường vòng quanh tường, vật cản
+		FadeSeconds = 0.4,
+	},
+
 }
 
 Config.Lighting = {
@@ -918,6 +1032,7 @@ Config.RollCall = {
 	Seconds = 90,             -- ✻ giây thật để chạy tới ô điểm danh (60 → 90, Tiến 25/12: từ tòa 12 đi bộ mất 60 giây)
 	SanityLoss = 25,          -- ✻ sanity mất khi không đứng vào ô lúc hết giờ
 	ScareDistance = 6,        -- stud: chỗ quái hù hiện ra trước mặt người bị phạt
+	ScareHoldSeconds = 5,     -- giữ chỗ bấy nhiêu giây để cảnh hù khác không chen vào lúc quái lao ra
 	DoneNoticeSeconds = 5,    -- HUD báo kết quả bấy nhiêu giây
 }
 
