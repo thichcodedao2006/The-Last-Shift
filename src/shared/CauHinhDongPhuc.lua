@@ -12,7 +12,7 @@ C.Da = Color3.fromRGB(226, 186, 148)
 C.VaiTro = {
 	ThayCung = {
 		Ten = "Thầy Cúng",
-		ShirtId = 89898110104161, -- textures/ThayCung_Shirt.png
+		ShirtId = 72845747918649, -- textures/ThayCung_Shirt.png
 		PantsId = 91458229768937, -- textures/ThayCung_Pants.png
 		MauDuPhong = { Ao = Color3.fromRGB(74, 111, 168), Quan = Color3.fromRGB(30, 36, 52), Giay = Color3.fromRGB(22, 22, 24) },
 		MauMu = Color3.fromRGB(32, 44, 72),
@@ -20,14 +20,14 @@ C.VaiTro = {
 	},
 	BayCho = {
 		Ten = "Bảy Chọ",
-		ShirtId = 93911578699740, -- textures/BayCho_Shirt.png
+		ShirtId = 105994667296472, -- textures/BayCho_Shirt.png
 		PantsId = 136212454155208, -- textures/BayCho_Pants.png
 		MauDuPhong = { Ao = Color3.fromRGB(91, 134, 196), Quan = Color3.fromRGB(31, 42, 68), Giay = Color3.fromRGB(238, 238, 238) },
 		PhuKien = { "BangDo", "CoiTheThao", "BoDam", "ChumChia" },
 	},
 	Takudo = {
 		Ten = "Master Takudo",
-		ShirtId = 131995407012731, -- textures/Takudo_Shirt.png
+		ShirtId = 113819761081755, -- textures/Takudo_Shirt.png
 		PantsId = 118901174477366, -- textures/Takudo_Pants.png
 		MauDuPhong = { Ao = Color3.fromRGB(43, 47, 56), Quan = Color3.fromRGB(26, 28, 34), Giay = Color3.fromRGB(36, 38, 44) },
 		-- Không mang chìa khoá: chìa kêu lách cách, trái với "chạy êm" của role
@@ -35,7 +35,7 @@ C.VaiTro = {
 	},
 	VuaSinhTon = {
 		Ten = "Vua Sinh Tồn",
-		ShirtId = 106629745467049, -- textures/VuaSinhTon_Shirt.png
+		ShirtId = 123659144195192, -- textures/VuaSinhTon_Shirt.png
 		PantsId = 136373620947229, -- textures/VuaSinhTon_Pants.png
 		MauDuPhong = { Ao = Color3.fromRGB(79, 90, 58), Quan = Color3.fromRGB(38, 47, 69), Giay = Color3.fromRGB(42, 33, 24) },
 		MauMu = Color3.fromRGB(32, 44, 72),
