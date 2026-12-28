@@ -2,7 +2,7 @@
 -- Controllers/Presentation/HUD/Teammates (cụm K7 Trình bày, phía client)
 -- Phần 5 · Đồng đội (hàng ngang ngay dưới thanh Sanity, canh phải theo mép Sanity, tối đa 3 người)
 --   Mỗi ô rộng cố định: avatar tròn nhỏ ở trên, tên ngắn canh giữa bên dưới (cắt bằng "…" để không đè ô bên cạnh).
---   Avatar là chân dung role dựng từ model 3D khối (Attribute Role → LOOK.RolePortraits); mỗi role một người, không trùng.
+--   Avatar là chân dung role dựng từ model 3D khối (Attribute Role → RoleDefs.Portrait); mỗi role một người, không trùng.
 --   Chưa có role (hoặc mã role lạ) thì hiện chân dung Bảo vệ (LOOK.DefaultPortrait);
 --   chữ cái đầu tên trên nền màu riêng chỉ còn hiện khi để trống cả hai ảnh.
 --   Viền quanh avatar đổi màu theo sanity của người đó (mốc Config.Sanity.Tiers, cùng màu với phần Sanity),
@@ -17,6 +17,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local RoleDefs = require(ReplicatedStorage.Shared.Defs.RoleDefs)
 local Util = require(script.Parent.Util)
 
 local plainFrame = Util.plainFrame
@@ -49,13 +50,6 @@ local LOOK = {
 	NameGap = 6, -- khoảng giữa viền avatar và tên
 	TextColor = Color3.fromRGB(255, 255, 255),
 	TextStrokeTransparency = 0.3,
-	-- Chân dung role 256×256 (thư mục RolePortraits). Khoá phải trùng mã role trong Attribute Role
-	RolePortraits = {
-		ThayCung = "rbxassetid://78431365439440",
-		BayCho = "rbxassetid://120299198269454",
-		Takudo = "rbxassetid://86708516967812",
-		Mario = "rbxassetid://101480217781004",
-	} :: { [string]: string },
 	DefaultPortrait = "rbxassetid://118545205340489", -- Bảo vệ: người chưa có role; để "" thì dùng chữ cái đầu tên
 	InitialSize = 18,
 	InitialColors = { -- nền chữ cái đầu, mỗi người một màu theo UserId
@@ -390,7 +384,8 @@ local function renderSlot(slot: Slot, dt: number, now: number)
 
 	-- Ảnh: chân dung role; chưa có role thì chân dung Bảo vệ; để trống cả hai thì chữ cái đầu tên
 	local role = inst:GetAttribute("Role")
-	local image = if type(role) == "string" then look.RolePortraits[role] or "" else ""
+	local def = if type(role) == "string" then RoleDefs[role] else nil
+	local image = if def then def.Portrait else ""
 	if image == "" then
 		image = look.DefaultPortrait
 	end
@@ -441,7 +436,7 @@ local function runDemo()
 		c.Parent = folder
 		return c
 	end
-	local a = mate("A", "Minh", 101, "Mario")
+	local a = mate("A", "Minh", 101, "VuaSinhTon")
 	local b = mate("B", "Khoa_TheGuard", 102, "Takudo")
 	local c = mate("C", "Linh", 103)
 	rosterDirty = true

@@ -27,6 +27,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local RoleDefs = require(ReplicatedStorage.Shared.Defs.RoleDefs)
 
 local EndTransition = {}
 
@@ -642,8 +643,9 @@ local function runSequence(won: boolean, reason: string, getData: () -> { [strin
 				Size = UDim2.fromOffset(w1, main.H * k),
 				ZIndex = 2,
 			})
+			local roleDef = RoleDefs[tostring(entry.role)]
 			local role = label(holder, {
-				Text = tostring(entry.role or ""),
+				Text = if roleDef then roleDef.Name else "",
 				TextSize = small.Size * k,
 				TextColor3 = look.Muted,
 				TextXAlignment = Enum.TextXAlignment.Left,
