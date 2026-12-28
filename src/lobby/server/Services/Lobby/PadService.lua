@@ -1,12 +1,16 @@
 --!strict
 -- Ô lên xe ở lobby (Workspace/Lobby/KhuDem/Dem1..3/O_*). Mỗi ô có attribute Dem và SoNguoi.
--- Đủ SoNguoi người thì đếm ngược COUNTDOWN_SECONDS rồi teleport cả nhóm sang place của đêm (NIGHT_PLACE).
+-- Đủ SoNguoi người thì đếm ngược COUNTDOWN_SECONDS rồi mở phòng chọn nhân vật (openRoom). Người lên ô đầu tiên là
+-- chủ phòng; mỗi nhân vật một người. Mọi người khác sẵn sàng thì chủ phòng bấm Start, cả nhóm mới teleport sang
+-- place của đêm (NIGHT_PLACE). Trong phòng nhân vật bị neo; có người rời thì phòng đi tiếp với số còn lại.
 -- Có người bước ra trong lúc đếm thì hủy đếm. Đêm chưa mở (PlayerData.UnlockedNight) thì không cho lên.
--- Teleport data gửi đúng dạng NightDirector bên Map đọc: { Night, Players }.
+-- Teleport data gửi đúng dạng NightDirector bên Map đọc: { Night, Players, Roles }, Roles là [UserId dạng chuỗi] = mã role (RoleService đọc).
 -- Quick Join (Remote QuickJoin: night, size): người chơi chọn đêm và số người (size 0 = nhanh nhất), server chọn ô
 -- đúng cỡ đông người nhất rồi đưa nhân vật lên ô; phần còn lại do poll lo như đi bộ vào.
 -- Mỗi ô có attribute Members (số người đang đứng) và Launching để bảng Quick Join phía client hiện số người chờ.
 -- Người đang đứng trên ô có attribute PadNight, PadCount, PadCapacity, PadDepartAt (giờ server) để HUD vẽ bảng chờ.
+-- Người trong phòng chọn có thêm PadRoom (số thứ tự ô), PadHost, PadReady và Role để RoomController vẽ bảng chọn.
+-- PadDeparting = true từ lúc chủ phòng bấm Start: client giữ màn đen + loading cho tới khi sang place đêm.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -15,6 +19,7 @@ local TeleportService = game:GetService("TeleportService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Places = require(ReplicatedStorage.Shared.Places)
 local PlayerData = require(ReplicatedStorage.Shared.PlayerData)
+local RoleDefs = require(ReplicatedStorage.Shared.Defs.RoleDefs)
 
 local COUNTDOWN_SECONDS = 3 -- đủ người thì 3 giây là đi
 local POLL_SECONDS = 0.2
@@ -47,6 +52,7 @@ type Pad = {
 	countdownEndsAt: number?,
 	departAt: number?, -- cùng thời điểm với countdownEndsAt nhưng theo workspace:GetServerTimeNow() để client tự đếm
 	launching: boolean,
+	picking: boolean, -- đang mở phòng chọn nhân vật
 	labels: { [string]: TextLabel },
 	car: number, -- số xe in trên bảng (attribute CarNumber của ô)
 	zone: BasePart?, -- part con tên VungSang: ẩn khi ô trống, hiện khi có người đứng để người khác thấy
@@ -97,11 +103,21 @@ local function setPadAttributes(p: Player, pad: Pad?)
 		p:SetAttribute("PadCount", #pad.members)
 		p:SetAttribute("PadCapacity", pad.capacity)
 		p:SetAttribute("PadDepartAt", pad.departAt)
+		if pad.picking or pad.launching then
+			p:SetAttribute("PadRoom", table.find(pads, pad))
+			p:SetAttribute("PadHost", pad.members[1] == p)
+			p:SetAttribute("PadDeparting", pad.launching or nil)
+		end
 	else
 		p:SetAttribute("PadNight", nil)
 		p:SetAttribute("PadCount", nil)
 		p:SetAttribute("PadCapacity", nil)
 		p:SetAttribute("PadDepartAt", nil)
+		p:SetAttribute("PadRoom", nil)
+		p:SetAttribute("PadHost", nil)
+		p:SetAttribute("PadReady", nil)
+		p:SetAttribute("PadDeparting", nil)
+		p:SetAttribute("Role", nil)
 	end
 end
 
@@ -145,17 +161,21 @@ end
 -- Bảng ô 3 dòng (nhãn Ten, DemNguoc, TrangThai trong BangO):
 --   chưa đủ người   CAR 4 - 1/4 PLAYERS / WAITING (kem) / NEED 3 MORE
 --   đang đếm ngược  CAR 4 - 4/4 PLAYERS / 10, 9, 8... (cam) / STARTING
+--   đang chọn role  CAR 4 - 4/4 PLAYERS / PICKING / CHARACTERS
 --   xe vừa chạy     CAR 4 - 0/4 PLAYERS / GO! (cam) / (trống)
 local function refreshBoard(pad: Pad)
 	refreshZone(pad)
 	pad.part:SetAttribute("Members", #pad.members)
-	pad.part:SetAttribute("Launching", pad.launching)
+	pad.part:SetAttribute("Launching", pad.launching or pad.picking)
 	local unit = if pad.capacity == 1 then "PLAYER" else "PLAYERS"
 	setLabel(pad, "Ten", `CAR {pad.car} - {#pad.members}/{pad.capacity} {unit}`)
 	local endsAt = pad.countdownEndsAt
 	if pad.launching then
 		setLabel(pad, "DemNguoc", "GO!", BOARD_ACTIVE)
 		setLabel(pad, "TrangThai", "")
+	elseif pad.picking then
+		setLabel(pad, "DemNguoc", "PICKING", BOARD_ACTIVE)
+		setLabel(pad, "TrangThai", "CHARACTERS")
 	elseif endsAt then
 		local seconds = math.max(0, math.ceil(endsAt - os.clock()))
 		setLabel(pad, "DemNguoc", tostring(seconds), BOARD_ACTIVE)
@@ -188,6 +208,7 @@ local function collectPads()
 				countdownEndsAt = nil,
 				departAt = nil,
 				launching = false,
+				picking = false,
 				labels = findLabels(d),
 				car = 0,
 				zone = nil,
@@ -222,6 +243,9 @@ local function tryJoin(p: Player, pad: Pad)
 	elseif pad.night > MAX_OPEN_NIGHT or data.UnlockedNight < pad.night then
 		-- Tường Blocker đã chặn ở phía client; lọt vào được (lag, hack) thì chỉ không nhận lên xe, không đẩy ra
 		return
+	elseif pad.picking then
+		notice(p, "This group is getting ready. Pick another bus.")
+		pushOut(p, pad)
 	elseif pad.launching then
 		notice(p, "This bus just left. Wait for the next one.")
 		pushOut(p, pad)
@@ -240,6 +264,10 @@ local function teleportGroup(group: { Player }, night: number): (boolean, string
 	for _, p in group do
 		PlayerData.Release(p) -- server Map mới tải được dữ liệu
 	end
+	local roles = {}
+	for _, p in group do
+		roles[tostring(p.UserId)] = p:GetAttribute("Role")
+	end
 	local lastError = "?"
 	for attempt = 1, TELEPORT_ATTEMPTS do
 		local present = {}
@@ -257,7 +285,7 @@ local function teleportGroup(group: { Player }, night: number): (boolean, string
 			if SAME_UNIVERSE[placeId] then
 				options.ReservedServerAccessCode = TeleportService:ReserveServer(placeId)
 			end
-			options:SetTeleportData({ Night = night, Players = #present })
+			options:SetTeleportData({ Night = night, Players = #present, Roles = roles })
 			TeleportService:TeleportAsync(placeId, present, options)
 		end)
 		if ok then
@@ -270,8 +298,53 @@ local function teleportGroup(group: { Player }, night: number): (boolean, string
 	return false, lastError
 end
 
+-- Phòng chọn nhân vật ------------------------------------------------------------
+
+local function setAnchored(p: Player, anchored: boolean)
+	local root = rootOf(p)
+	if root then
+		root.Anchored = anchored
+	end
+end
+
+local function openRoom(pad: Pad)
+	pad.picking = true
+	pad.countdownEndsAt = nil
+	pad.departAt = nil
+	for _, p in pad.members do
+		setAnchored(p, true) -- phím di chuyển không làm rơi khỏi ô lúc đang xem bảng
+	end
+end
+
+-- Chủ phòng phải có nhân vật; người khác phải có nhân vật và đã sẵn sàng
+local function canStart(pad: Pad): boolean
+	for i, p in pad.members do
+		if p:GetAttribute("Role") == nil or (i > 1 and p:GetAttribute("PadReady") ~= true) then
+			return false
+		end
+	end
+	return #pad.members > 0
+end
+
+local function pickRole(p: Player, role: string)
+	local pad = padOf[p]
+	if pad == nil or not pad.picking or RoleDefs[role] == nil then
+		return
+	end
+	if pad.members[1] ~= p and p:GetAttribute("PadReady") then
+		return -- đã sẵn sàng thì bỏ sẵn sàng rồi mới đổi
+	end
+	for _, other in pad.members do
+		if other ~= p and other:GetAttribute("Role") == role then
+			return
+		end
+	end
+	p:SetAttribute("Role", role)
+end
+
 local function launch(pad: Pad)
-	pad.launching = true -- đặt trước lần yield đầu tiên để poll không gọi launch lần nữa
+	pad.launching = true -- đặt trước lần yield đầu tiên để Start không gọi launch lần nữa
+	pad.picking = false
 	local group = table.clone(pad.members)
 	for _, p in group do
 		teleporting[p] = true
@@ -281,6 +354,7 @@ local function launch(pad: Pad)
 	if RunService:IsStudio() then
 		-- Studio không teleport được: chỉ báo rồi mở lại ô để test tiếp
 		print(`[PadService] Studio: giả lập xuất phát Đêm {pad.night}, {#group} người`)
+		task.wait(2) -- đủ lâu để xem màn loading
 		for _, p in group do
 			teleporting[p] = nil
 			notice(p, `(Studio) Night {pad.night} bus departed. The live game teleports to the map here.`, true)
@@ -303,8 +377,10 @@ local function launch(pad: Pad)
 		if padOf[p] == pad then
 			padOf[p] = nil
 		end
-		if p.Parent ~= nil then
+		-- Teleport đã nhận lệnh thì giữ nguyên (màn đen) tới khi rời server; hỏng thì TeleportInitFailed dọn
+		if p.Parent ~= nil and not teleporting[p] then
 			setPadAttributes(p, nil)
+			setAnchored(p, false)
 		end
 	end
 	table.clear(pad.members)
@@ -315,6 +391,30 @@ local function launch(pad: Pad)
 	refreshBoard(pad)
 end
 
+local function roomAction(p: Player, action: string)
+	local pad = padOf[p]
+	if pad == nil or not pad.picking then
+		return
+	end
+	if action == "Ready" then
+		if p:GetAttribute("Role") ~= nil then
+			p:SetAttribute("PadReady", true)
+		end
+	elseif action == "Unready" then
+		p:SetAttribute("PadReady", nil)
+	elseif action == "Start" then
+		if pad.members[1] == p and canStart(pad) then
+			launch(pad)
+		end
+	elseif action == "Leave" then
+		table.remove(pad.members, table.find(pad.members, p)) -- người kế tiếp thành chủ phòng
+		padOf[p] = nil
+		setPadAttributes(p, nil)
+		setAnchored(p, false)
+		pushOut(p, pad)
+	end
+end
+
 -- Quick Join ---------------------------------------------------------------------
 
 -- size 1..4: ô đúng sức chứa đó, chưa đầy, không đang chạy; nhiều ô cùng cỡ (4 người A, B) thì chọn ô đông hơn.
@@ -323,7 +423,7 @@ local function pickPad(night: number, size: number): Pad?
 	local best: Pad? = nil
 	local bestKey = -math.huge
 	for _, pad in pads do
-		if pad.night ~= night or pad.launching or #pad.members >= pad.capacity then
+		if pad.night ~= night or pad.launching or pad.picking or #pad.members >= pad.capacity then
 			continue
 		end
 		local key
@@ -387,7 +487,8 @@ local function poll()
 		for i = #pad.members, 1, -1 do
 			local p = pad.members[i]
 			local root = rootOf(p)
-			if p.Parent == nil or root == nil or not isInside(pad, root.Position) then
+			-- Trong phòng chọn chỉ bỏ người đã rời game; chết hay hồi sinh vẫn giữ chỗ
+			if p.Parent == nil or (not pad.picking and (root == nil or not isInside(pad, root.Position))) then
 				table.remove(pad.members, i)
 				padOf[p] = nil
 				if p.Parent ~= nil then
@@ -414,15 +515,17 @@ local function poll()
 		end
 	end
 
-	-- 3) Đủ người thì đếm ngược, thiếu người thì hủy đếm
+	-- 3) Đủ người thì đếm ngược rồi mở phòng chọn, thiếu người thì hủy đếm
 	for _, pad in pads do
-		if not pad.launching then
+		if pad.picking then
+			pad.picking = #pad.members > 0 -- mọi người rời hết thì đóng phòng
+		elseif not pad.launching then
 			if #pad.members >= pad.capacity then
 				if pad.countdownEndsAt == nil then
 					pad.countdownEndsAt = os.clock() + COUNTDOWN_SECONDS
 					pad.departAt = workspace:GetServerTimeNow() + COUNTDOWN_SECONDS
 				elseif os.clock() >= (pad.countdownEndsAt :: number) then
-					task.spawn(launch, pad)
+					openRoom(pad)
 				end
 			else
 				pad.countdownEndsAt = nil
@@ -437,6 +540,8 @@ function PadService.Start()
 	collectPads()
 
 	Net.OnServer("QuickJoin", quickJoin)
+	Net.OnServer("PickRole", pickRole)
+	Net.OnServer("RoomAction", roomAction)
 
 	Players.PlayerRemoving:Connect(function(p: Player)
 		padOf[p] = nil
@@ -450,6 +555,8 @@ function PadService.Start()
 			return
 		end
 		teleporting[p] = nil
+		setPadAttributes(p, nil)
+		setAnchored(p, false)
 		warn(`[PadService] Teleport của {p.Name} thất bại: {result.Name} {message}`)
 		task.spawn(PlayerData.Load, p)
 		notice(p, "Teleport to the map failed. Please board again.", true)

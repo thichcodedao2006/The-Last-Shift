@@ -367,7 +367,8 @@ local function macDo(player, character)
 		character.AncestryChanged:Wait()
 	end
 
-	local tenVt = player:GetAttribute(CH.ThuocTinhVaiTro)
+	local yeuCau = player:GetAttribute(CH.ThuocTinhVaiTro)
+	local tenVt = yeuCau
 	if not CH.VaiTro[tenVt] then tenVt = CH.VaiTroMacDinh end
 	local vt = CH.VaiTro[tenVt]
 
@@ -394,6 +395,10 @@ local function macDo(player, character)
 	f.Parent = character
 	character:SetAttribute("VaiTro", tenVt)
 	dangMac[character] = nil
+	-- Vai trò đổi trong lúc đang mặc thì tín hiệu đổi đã bị bỏ qua ở trên: mặc lại theo vai trò mới
+	if player:GetAttribute(CH.ThuocTinhVaiTro) ~= yeuCau then
+		macDo(player, character)
+	end
 end
 
 local function khiCoNguoiChoi(player)

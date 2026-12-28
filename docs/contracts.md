@@ -87,7 +87,8 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player | `Stamina` | 0–1 | Người chơi | HUD, FX |
 | Player | `Battery`, `FlashlightOn` | 0–1, true/false | Người chơi | HUD, Quái vật |
 | Player | `Item1`, `Item2` | mã đồ hoặc `""` | Người chơi | HUD |
-| Player | `Role` | mã role | Người chơi | HUD, Screens |
+| Player | `Role` | mã role trong `Defs/RoleDefs` (`ThayCung`, `BayCho`, `Takudo`, `VuaSinhTon`), nil nếu chưa chọn | Người chơi (`RoleService`, đọc teleport data); ở place Lobby là Meta (`PadService`) | HUD, Screens |
+| Player | `VaiTro` | cùng mã với `Role` | Người chơi (`RoleService`) | `MacDongPhuc` (mặc đồ) |
 | Player | `InSafeZone` | true/false | Thế giới | HUD, FX, Sanity |
 | Player | `NoiseLevel` | 0–3 | Thế giới | HUD (biểu tượng ồn) |
 | Player | `ChasedBy`, `ShadeGaze` | mã quái hoặc `""`, 0–1 | Quái vật | Audio, FX, phụ đề (`Story`) |
@@ -111,7 +112,8 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player | `TaskCarry` | vật của task đang cầm, cách nhau dấu phẩy (`"ChiaXe"`, `"HoSo"`, `"Chia:<KeyId>"`) hoặc `""` | Luật của đêm | HUD |
 | Vật đã đăng ký | `InteractId`, `InteractText`, `InteractRange` và tag `Interactable` | mã, chữ, stud | Người chơi | Prompt giữ E |
 | Player (place Lobby) | `PadNight`, `PadCount`, `PadCapacity`, `PadDepartAt` | đêm của ô đang đứng, số người trên ô, sức chứa, giờ server xuất phát (nil khi chưa đếm ngược); cả 4 là nil khi không đứng trên ô | Meta (`PadService`) | HUD lobby (`NoticeController` ẩn nút Quick Join khi đang trên ô) |
-| Ô lên xe trong `Lobby/KhuDem` (BasePart có `Dem`, `SoNguoi`) | `Members`, `Launching` | số người đang đứng, true/false | Meta (`PadService`) | HUD lobby (bảng Quick Join hiện số người chờ) |
+| Player (place Lobby) | `PadRoom`, `PadHost`, `PadReady`, `PadDeparting` | số thứ tự ô khi phòng chọn nhân vật đang mở, true nếu là chủ phòng, true khi đã sẵn sàng, true từ lúc chủ phòng bấm Start tới khi rời server; nil khi không ở trong phòng | Meta (`PadService`) | `RoomController`, `TeleportScreen` |
+| Ô lên xe trong `Lobby/KhuDem` (BasePart có `Dem`, `SoNguoi`) | `Members`, `Launching` | số người đang đứng, true khi đang chọn nhân vật hoặc xe đang chạy | Meta (`PadService`) | HUD lobby (bảng Quick Join hiện số người chờ) |
 | Ô lên xe trong `Lobby/KhuDem` | `Dem`, `SoNguoi`, `CarNumber` | đêm 1–3, sức chứa 1–4, số xe in trên bảng ô | Builder (đặt tay trong place Lobby) | Meta (`PadService`), HUD lobby |
 | Player | `CryGirlDone` | true khi đêm nay đã bị bé gái khóc vồ, nil nếu chưa | Quái vật (`CryingGirlService`) | `CryingGirlFx` (không hiện bé nữa) |
 | Player (chỉ trên máy người chơi, không lên server) | `LockPins` | số chốt đã ăn trong mini game bẻ khoá, 0–3 | Trình bày (`MinigameUI/Lockpick`) | `TaskScareFx` (gõ cửa dồn dần) |
@@ -137,6 +139,8 @@ Mọi Remote khai báo trong `Shared/Net/Remotes`; server chỉ nhận gói đú
 | `Fx` | server → client | loại, tham số | Trình bày nghe | Luật của đêm, Quái vật gửi: jumpscare, chớp, rung. `"ItemNotice", chữ`: ItemService báo dùng đồ không được, Hotbar hiện trên ô đang chọn. `"CryGirl", anchor`: `CryingGirlService` báo người bấm E đã quay đi, `CryingGirlFx` cho bé vồ (nếu client chưa tự vồ). `"BallBounce", ball, strength` (0–1): `BasketballService` báo bóng rổ vừa chạm đất, `Basketball` phát tiếng. `"BellRing", bell`: `BellService` báo có người bấm chuông kho quân trang, `Bell` phát tiếng tại chuông. `"BellScare"`: `BellService` báo người này bấm chuông đủ số lần, `BellScareFx` chạy cảnh hù 2D. `"TaskScare", cảnh, node`: `TaskScareService` báo người đang làm task gặp cảnh kinh dị gắn với task Đêm 1, `TaskScareFx` dựng cục bộ |
 | `Announce` | server → client | khóa chữ, tham số | Trình bày nghe | Loa báo trước 30 phút, dòng nhắc trên HUD |
 | `QuickJoin` | client → server | night, size (`0` là nhanh nhất, `1`–`4` là sức chứa ô) | Meta (`PadService`) | Chỉ có ở place Lobby. Server tự kiểm đêm đã mở và không vượt `MAX_OPEN_NIGHT`, chọn ô rồi đưa nhân vật lên ô; `perSecond = 1` |
+| `PickRole` | client → server | mã role | Meta (`PadService`) | Chỉ có ở place Lobby. Server kiểm đang ở trong phòng, mã có thật, chưa ai trong phòng chọn; `perSecond = 6` |
+| `RoomAction` | client → server | `"Ready"`, `"Unready"`, `"Start"`, `"Leave"` | Meta (`PadService`) | Chỉ có ở place Lobby. `Start` chỉ nhận từ chủ phòng khi mọi người đã sẵn sàng; `perSecond = 6` |
 | `LobbyNotice` | server → client | chuỗi thông báo | HUD lobby nghe | Chỉ có ở place Lobby. Có trong code từ trước nhưng chưa ghi vào bảng; `perSecond = 0` |
 Định dạng khai báo:
 
