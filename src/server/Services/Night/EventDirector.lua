@@ -397,6 +397,10 @@ local function rollPunish(p: Player)
 	if root == nil then
 		return
 	end
+	-- mất sanity xong thì gục / chết (đêm có thể đã kết thúc), hoặc đang trong cảnh hù khác: không cho ma lao ra nữa
+	if services.PlayerState.Get(p) ~= "Alive" or not services.ScareService.Hold(p, ROLL.ScareHoldSeconds) then
+		return
+	end
 	local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 	look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
 	local at = root.Position + look * ROLL.ScareDistance

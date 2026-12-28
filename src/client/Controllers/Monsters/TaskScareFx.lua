@@ -19,6 +19,9 @@ local DOOR_TAG = "Door"
 local LAMP_TAG = "PowerGrid"
 local DOOR_SOUND = "Mot_CuaKeo"
 local STINGER = "Hu_ThoHienMa"
+local WHISPER = "Mot_ThiTham"
+local SWITCH_SOUND = "Mot_CongTac"
+local TASK_LAMP_TAG = "DenTheoTask"
 local DARK = Color3.fromRGB(35, 35, 35) -- mặt đèn pha lúc tắt
 local WATER = Color3.fromRGB(10, 12, 14)
 
@@ -62,8 +65,9 @@ local function rayParams(): RaycastParams
 	return params
 end
 
--- Mặt sàn tại pos nếu đủ chỗ cho một người đứng và camera nhìn thấy cả chân lẫn thân
-local function standAt(pos: Vector3): Vector3?
+-- Mặt sàn tại pos nếu đủ chỗ cho một người đứng và camera nhìn thấy cả chân lẫn thân.
+-- low: độ cao thấp nhất phải nhìn thấy (stud, mặc định 1.5 là tới chân)
+local function standAt(pos: Vector3, low: number?): Vector3?
 	local params = rayParams()
 	local hit = workspace:Raycast(pos + Vector3.new(0, 2, 0), Vector3.new(0, -14, 0), params)
 	if hit == nil then
@@ -77,7 +81,7 @@ local function standAt(pos: Vector3): Vector3?
 		return nil
 	end
 	local eye = workspace.CurrentCamera.CFrame.Position
-	for _, height in { 1.5, 5 } do
+	for _, height in { low or 1.5, 5 } do
 		if workspace:Raycast(eye, hit.Position + Vector3.new(0, height, 0) - eye, params) then
 			return nil
 		end
@@ -512,6 +516,157 @@ local function stage(node: Instance)
 	all(1)
 end
 
+-- Behind: ma đứng sau lưng ---------------------------------------------------------------
+
+local function interacting(): boolean
+	local id = player:GetAttribute("InteractId")
+	return type(id) == "string" and id ~= ""
+end
+
+local function interrupted(): boolean
+	local chased = player:GetAttribute("ChasedBy")
+	return player:GetAttribute("State") ~= "Alive" or (type(chased) == "string" and chased ~= "")
+end
+
+local function behind(_node: Instance)
+	local c = C.Behind
+	local started = os.clock()
+	while interacting() and os.clock() - started < c.CloseWaitSeconds do
+		task.wait(0.05)
+	end
+	task.wait(c.DelaySeconds)
+	local root = rootPart()
+	if root == nil or interrupted() or interacting() then
+		return
+	end
+	local back = -lookFlat()
+	local feet: Vector3? = nil
+	for _, distance in c.Distances do
+		for _, angle in c.Angles do
+			feet = feet or standAt(root.Position + CFrame.Angles(0, math.rad(angle), 0):VectorToWorldSpace(back) * distance)
+		end
+	end
+	local ghost = feet and controllers.ScareFx.Ghost(feet)
+	if feet == nil or ghost == nil then
+		return
+	end
+	local deadline = os.clock() + c.WaitSeconds
+	while lookFlat():Dot(flat(feet - workspace.CurrentCamera.CFrame.Position)) < c.LookDot do
+		task.wait()
+		if os.clock() > deadline or interrupted() or interacting() then
+			ghost.hide(0) -- không quay lại: ma mất mà người chơi không biết
+			return
+		end
+	end
+	controllers.Audio.PlayAt(WHISPER, feet + Vector3.new(0, 4, 0))
+	task.wait(c.ShowSeconds)
+	ghost.hide(c.FadeSeconds)
+end
+
+-- Relight: bấm công tắc xong, đèn tự sáng lại một nhịp -------------------------------------
+
+-- Đèn đang bật quanh người chơi, nhìn thấy được (không lấy đèn phòng bên)
+local function lampsAround(range: number): { Lamp }
+	local eye = workspace.CurrentCamera.CFrame.Position
+	local params = rayParams()
+	local found: { Lamp } = {}
+	local used: { [Instance]: boolean } = {}
+	for _, part in workspace:GetPartBoundsInRadius(eye, range) do
+		for _, light in part:GetChildren() do
+			if light:IsA("Light") and light.Enabled and light.Brightness > 0 and not used[part] then
+				local hit = workspace:Raycast(eye, part.Position - eye, params)
+				if hit == nil or (hit.Position - part.Position).Magnitude < 1.5 then
+					used[part] = true
+					-- phần Neon là part anh em trong cùng bộ đèn
+					local model = part.Parent
+					table.insert(found, lampOf(if model and model:IsA("Model") and #model:GetChildren() <= 8 then model else part))
+				end
+			end
+		end
+	end
+	return found
+end
+
+local function relight(node: Instance)
+	local c = C.Relight
+	task.wait(c.DelaySeconds)
+	local id = node:GetAttribute("NodeId")
+	local lamps: { Lamp } = {}
+	for _, inst in CollectionService:GetTagged(TASK_LAMP_TAG) do
+		if inst:IsDescendantOf(workspace) and inst:GetAttribute("TatKhiXongNode") == id then
+			table.insert(lamps, lampOf(inst))
+		end
+	end
+	-- Công tắc quạt, cầu dao: không có đèn riêng, đèn quanh đó đang sáng thì cho tắt phụt trước
+	local ownLamps = #lamps > 0
+	if not ownLamps then
+		lamps = lampsAround(c.LampRange)
+	end
+	local root = rootPart()
+	local nightState = ReplicatedStorage:FindFirstChild("NightState")
+	if root == nil or #lamps == 0 or interrupted() or (nightState and nightState:GetAttribute("PowerOut") == true) then
+		return
+	end
+	local function setAll(scale: number)
+		for _, lamp in lamps do
+			setLamp(lamp, scale)
+		end
+	end
+	if not ownLamps then
+		setAll(0)
+		controllers.Audio.PlayAt(SWITCH_SOUND, lamps[1].position)
+		task.wait(c.DarkSeconds)
+	end
+	-- Chờ trong tối tới khi trong khung hình có chỗ trống (công tắc ở sát tường: lúc người chơi quay ra). Bàn ghế che
+	-- chân cũng được
+	local feet: Vector3? = nil
+	local waitUntil = os.clock() + c.TurnWaitSeconds
+	while feet == nil and os.clock() < waitUntil and not interrupted() do
+		for _, angle in c.Angles do
+			for _, distance in c.Distances do
+				local spot = if feet then nil
+					else standAt(root.Position + CFrame.Angles(0, math.rad(angle), 0):VectorToWorldSpace(lookFlat()) * distance, 3.5)
+				-- standAt bỏ qua vật không va chạm (cánh cửa đang mở) nên phải xét lại bằng mắt
+				if spot and controllers.ScareFx.InView(spot + Vector3.new(0, 5, 0), true)
+					and controllers.ScareFx.InView(spot + Vector3.new(0, 4, 0), true) then
+					feet = spot
+				end
+			end
+		end
+		if feet == nil then
+			task.wait(0.1)
+		end
+	end
+	local ghost = if feet == nil or interrupted() then nil else controllers.ScareFx.Ghost(feet)
+	if feet == nil or ghost == nil then
+		setAll(1)
+		return
+	end
+	-- TaskLightService đã đưa Brightness đèn của công tắc về 0 và tối phần Neon; ở đây chỉ bật tạm trên máy này rồi trả lại
+	for _, lamp in lamps do
+		for light in lamp.lights do
+			light.Brightness = c.Brightness
+		end
+		for face, color in lamp.faces do
+			face.Color = if ownLamps then c.FaceColor else color
+		end
+		controllers.Audio.PlayAt(SWITCH_SOUND, lamp.position)
+	end
+	controllers.Audio.PlayAt(WHISPER, feet + Vector3.new(0, 4, 0))
+	local deadline = os.clock() + c.WaitSeconds
+	while os.clock() < deadline and not interrupted()
+		and lookFlat():Dot(flat(feet - workspace.CurrentCamera.CFrame.Position)) < c.LookDot do
+		task.wait()
+	end
+	task.wait(c.ShowSeconds)
+	ghost.hide(0)
+	if not ownLamps then
+		setAll(0)
+		task.wait(c.BlinkSeconds)
+	end
+	setAll(1) -- về đúng số lúc đầu (đèn của công tắc: vừa tắt, 0)
+end
+
 local SCENES: { [string]: (node: Instance) -> () } = {
 	Shelf = shelf :: any,
 	Knock = knock,
@@ -520,6 +675,8 @@ local SCENES: { [string]: (node: Instance) -> () } = {
 	Flood = flood,
 	Speakers = speakers,
 	Stage = stage,
+	Behind = behind,
+	Relight = relight,
 }
 
 function TaskScareFx.Init(c: { [string]: any })

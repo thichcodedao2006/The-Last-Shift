@@ -46,6 +46,9 @@ local MIRROR_FOV = 18 -- độ: ống kính camera trong gương (hẹp: cắt b
 local MIRROR_FAR = 12 -- stud: camera lúc đầu (mặt quái nhỏ, ở xa trong gương)
 local MIRROR_NEAR = 4.4 -- stud: camera lúc lao tới (2,6 → 4,4: mặt cao ~2,4/3 gương, không bị viền gương cắt)
 local GRAB_DISTANCE = 1.7 -- stud: mặt quái cách camera lúc bám mặt người chơi (cửa hé)
+local VIEW_INSET = 0.06 -- phần chiều ngang màn hình ở mỗi mép không tính là đang nhìn thấy
+local VIEW_MAX_PASS = 8
+local VIEW_BLOCKED_SECONDS = 1
 local GRAB_LUNGE = 0.25 -- giây: lao từ sau cửa vào camera
 local GRAB_STEP = "ScareFxGrab"
 local WARM_SECONDS = 2 -- vẽ thử model trong khung ẩn bấy nhiêu giây cho máy nạp xong mesh và da
@@ -328,6 +331,74 @@ local function fadeAndDestroy(model: Model, seconds: number)
 	end)
 end
 
+-- `point` có nằm trong khung hình không (trừ viền VIEW_INSET); clear: và không bị vật đặc che (kính, part trong thì nhìn
+-- xuyên qua). ignore: con ma đang xét
+function ScareFx.InView(point: Vector3, clear: boolean?, ignore: Instance?): boolean
+	local camera = workspace.CurrentCamera
+	if camera == nil then
+		return false
+	end
+	local size = camera.ViewportSize
+	local at = camera:WorldToViewportPoint(point)
+	local inset = size.X * VIEW_INSET
+	if at.Z <= 0 or at.X < inset or at.X > size.X - inset or at.Y < 0 or at.Y > size.Y then
+		return false
+	end
+	if not clear then
+		return true
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local list: { Instance } = {}
+	for _, other in Players:GetPlayers() do
+		if other.Character then
+			table.insert(list, other.Character)
+		end
+	end
+	if ignore then
+		table.insert(list, ignore)
+	end
+	params.FilterDescendantsInstances = list
+	local from = camera.CFrame.Position
+	for _ = 1, VIEW_MAX_PASS do
+		local hit = workspace:Raycast(from, point - from, params)
+		if hit == nil then
+			return true
+		end
+		if hit.Instance:IsA("Terrain") or hit.Instance.Transparency < 0.3 then
+			return false
+		end
+		params:AddToFilter(hit.Instance)
+	end
+	return false
+end
+
+-- Chờ mặt ma vào khung hình, tối đa `seconds` giây. Trong khung hình mà bị che (cánh cửa đang quay) quá VIEW_BLOCKED_SECONDS
+-- thì cũng tính là thấy. false: không nhìn tới, hoặc bị dí / gục giữa chừng
+local function waitInView(model: Model, seconds: number): boolean
+	local head = model:FindFirstChild("Head")
+	local began = os.clock()
+	local framed = 0
+	while model.Parent ~= nil and os.clock() - began < seconds do
+		local chased = player:GetAttribute("ChasedBy")
+		if player:GetAttribute("State") ~= "Alive" or (type(chased) == "string" and chased ~= "") then
+			return false
+		end
+		local point = if head and head:IsA("BasePart") then head.Position else model:GetPivot().Position
+		if ScareFx.InView(point, true, model) then
+			return true
+		end
+		local dt = RunService.Heartbeat:Wait()
+		if ScareFx.InView(point) then
+			framed += dt
+			if framed >= VIEW_BLOCKED_SECONDS then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Cho quái ngoài đời trông giống mặt trong gương (ViewportFrame): da xám xanh lạnh, tối và phẳng,
 -- hốc mắt đen, ánh sáng lạnh rọi thẳng vào mặt từ phía trước (nhấp nháy)
 local function ghostLook(model: Model)
@@ -355,12 +426,14 @@ local function ghostLook(model: Model)
 	local light = Instance.new("PointLight")
 	light.Color = FACE_LIGHT
 	light.Range = 7
-	light.Brightness = 2.2
+	light.Brightness = Config.Scare.FaceLightBrightness
 	light.Shadows = false
 	light.Parent = front
 	task.spawn(function()
 		while light.Parent do
-			light.Brightness = if math.random() < 0.25 then 0.5 else 2.2
+			light.Brightness = if math.random() < 0.25
+				then Config.Scare.FaceLightFlicker
+				else Config.Scare.FaceLightBrightness
 			task.wait(0.06 + math.random() * 0.08)
 		end
 	end)
@@ -546,7 +619,8 @@ end
 
 -- Cửa hé: quái từ sau cửa lao thẳng vào camera, bám sát mặt người chơi và lắc GrabSeconds rồi biến mất.
 -- Animation Door chỉ phát lúc lao tới; tới nơi thì hai tay đặt lên vai người chơi, lắc tới lui (grabPose).
-local function scareDoor(spot: CFrame, hold: number?)
+-- turn: quay camera về phía ma trong TurnSeconds trước, rồi ma mới lao (ma tới từ ngoài khung hình)
+local function scareDoor(spot: CFrame, hold: number?, turn: boolean?)
 	waitReady()
 	local base = template()
 	local camera = workspace.CurrentCamera
@@ -578,7 +652,9 @@ local function scareDoor(spot: CFrame, hold: number?)
 	local _, track = playAnim(model, "Door")
 	local stopPose: (() -> ())? = nil
 	local grabSeconds = hold or Config.Scare.GrabSeconds
-	local started = os.clock()
+	local turnSeconds = if turn then Config.Scare.TurnSeconds else 0
+	local started = os.clock() + turnSeconds
+	local startRotation = camera.CFrame.Rotation
 	-- chạy trước rung camera (Camera + 2): lấy hướng camera chưa rung, quái rung riêng
 	RunService:UnbindFromRenderStep(GRAB_STEP)
 	RunService:BindToRenderStep(GRAB_STEP, Enum.RenderPriority.Camera.Value + 1, function()
@@ -587,6 +663,13 @@ local function scareDoor(spot: CFrame, hold: number?)
 			return
 		end
 		local t = os.clock() - started
+		if t < 0 then
+			local a = 1 + t / turnSeconds
+			local at = camera.CFrame.Position
+			local face = CFrame.lookAt(at, model:GetPivot():PointToWorldSpace(headOffset())).Rotation
+			camera.CFrame = CFrame.new(at) * startRotation:Lerp(face, a * a * (3 - 2 * a))
+			return
+		end
 		local cam = camera.CFrame
 		local target = cam.Position + cam.LookVector * GRAB_DISTANCE
 		if t < GRAB_LUNGE then
@@ -605,10 +688,10 @@ local function scareDoor(spot: CFrame, hold: number?)
 			stopPose = grabPose(model)
 		end
 	end)
-	task.delay(GRAB_LUNGE, function()
+	task.delay(turnSeconds + GRAB_LUNGE, function()
 		shake(grabSeconds, Config.Scare.GrabShake, true)
 	end)
-	task.delay(GRAB_LUNGE + grabSeconds, function()
+	task.delay(turnSeconds + GRAB_LUNGE + grabSeconds, function()
 		RunService:UnbindFromRenderStep(GRAB_STEP)
 		if stopPose then
 			stopPose()
@@ -632,6 +715,11 @@ local function scareDoorStand(spot: CFrame, hold: number?)
 	model.Parent = workspace
 	RunService.Heartbeat:Wait() -- cho khớp đặt part đúng chỗ rồi mới tính dáng
 	local stopPose = standPose(model)
+	if not waitInView(model, Config.Scare.DoorSeenWaitSeconds) then
+		stopPose()
+		model:Destroy() -- mở cửa mà không nhìn vào: ma mất, không ai biết
+		return
+	end
 	play2D(STINGER) -- âm giật mình giống lúc bị quái phát hiện (ChaseStinger), tối đa SoundSeconds
 	playAt(WHISPER, spot.Position)
 	task.delay(hold or Config.Scare.DoorStandSeconds, function()
@@ -1088,6 +1176,11 @@ local function flashGhost(feet: Vector3)
 	model.Parent = workspace
 	RunService.Heartbeat:Wait() -- cho khớp đặt part đúng chỗ rồi mới tính dáng
 	local stopPose = standPose(model)
+	if not waitInView(model, Config.Scare.BreathSeenWaitSeconds) then
+		stopPose()
+		model:Destroy()
+		return
+	end
 	local voice = feet + Vector3.new(0, 4, 0)
 	stinger("Hu_ThoHienMa")
 	playAt("Hu_MaGao", voice)
@@ -1307,9 +1400,9 @@ end
 function ScareFx.Play(kind: string, arg: any, hold: number?, extra: any?)
 	if kind == "Door" and typeof(arg) == "CFrame" then
 		if extra == "Stand" then
-			scareDoorStand(arg, hold)
+			task.spawn(scareDoorStand, arg, hold) -- chờ người chơi nhìn tới, không giữ chỗ gọi
 		else
-			scareDoor(arg, hold)
+			scareDoor(arg, hold, extra == "Turn")
 		end
 	elseif kind == "Mirror" and typeof(arg) == "Instance" and arg:IsA("BasePart") then
 		scareMirror(arg, hold, if typeof(extra) == "Instance" then extra else nil)
@@ -1354,6 +1447,36 @@ function ScareFx.Silhouette(feet: Vector3): (() -> ())?
 		stopPose()
 		model:Destroy()
 	end
+end
+
+-- Ma thật (không phải bóng đen) đứng yên ở `feet`, đầu nhìn theo camera; `at`: hướng quay người, không có thì quay về
+-- người chơi. Không kèm âm. Yield một nhịp Heartbeat; trả về model và hàm làm tan (giây), nil nếu chưa có model
+function ScareFx.Ghost(feet: Vector3, at: CFrame?): { model: Model, hide: (fade: number?) -> () }?
+	waitReady()
+	local base = template()
+	local camera = workspace.CurrentCamera
+	if base == nil or camera == nil then
+		return nil
+	end
+	local model = base:Clone()
+	prepare(model)
+	local cam = camera.CFrame.Position
+	place(model, at or CFrame.lookAt(feet, Vector3.new(cam.X, feet.Y, cam.Z)))
+	ghostLook(model)
+	model.Parent = workspace
+	RunService.Heartbeat:Wait() -- cho khớp đặt part đúng chỗ rồi mới tính dáng
+	local stopPose = standPose(model)
+	return {
+		model = model,
+		hide = function(fade: number?)
+			stopPose()
+			if fade and fade > 0 then
+				fadeAndDestroy(model, fade)
+			else
+				model:Destroy()
+			end
+		end,
+	}
 end
 
 function ScareFx.Ajar(leaf: Instance, open: boolean)
