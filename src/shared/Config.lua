@@ -1131,6 +1131,10 @@ Config.Story = {
 	LateMinutes = 3,              -- vào muộn hơn phút game này thì không phát lại thẻ đầu đêm và băng chú Tư
 	CardSeconds = 3,              -- thẻ đầu đêm
 	CaughtSeconds = 3,            -- câu khi bị bắt, hiện sau cảnh bắt
+	-- Giọng máy tạm cho câu chưa có file (StoryDefs.Voices)
+	EchoVoiceVolume = 0.45,       -- ✻ tiếng vọng nhỏ hơn lời nói thật
+	VoiceExtraSeconds = 2,        -- giọng đọc chưa xong thì giữ chữ thêm tối đa bấy nhiêu giây
+	PrepareVoiceSeconds = 12,     -- trong trận boss: cách nhau bấy nhiêu giây tạo sẵn một câu của màn kết
 	-- Điểm danh xong bấy nhiêu giây thì loa gọi thêm Lê Hoài An; người vừa bị phạt thì chờ lâu hơn cho qua cảnh hù
 	RollCall = { DelaySeconds = 2, MissedDelaySeconds = 5, NameSeconds = 2, NoAnswerSeconds = 3 },
 	Intro = {

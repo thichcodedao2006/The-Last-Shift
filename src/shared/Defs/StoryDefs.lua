@@ -8,7 +8,12 @@
 local DeepFreeze = require(script.Parent.Parent.Util.DeepFreeze)
 
 -- Speaker của dòng thắng Speaker của cả câu; không có thì là phụ đề mô tả, vd "[Someone shouts in the distance]"
-export type Line = { En: string, Vi: string, Seconds: number, Speaker: string? }
+-- Say, SayAs: lời và người nói cho giọng máy khi khác phụ đề (câu chỉ có tiếng, câu mô tả)
+export type Line = { En: string, Vi: string, Seconds: number, Speaker: string?, Say: string?, SayAs: string? }
+
+-- Giọng máy của Roblox (AudioTextToSpeech), dùng TẠM khi câu chưa có file trong AudioDefs. VoiceId: danh sách giọng
+-- trong tài liệu Roblox; Pitch: nửa cung; Speed: nhịp đọc. Người không có trong bảng Voices thì chỉ có chữ
+export type Voice = { VoiceId: string, Pitch: number?, Speed: number?, Volume: number? }
 
 export type Cue = {
 	Id: string, -- mỗi mã phát một lần mỗi đêm
@@ -29,6 +34,17 @@ export type TaskCue = { Group: string, Step: number, Any: boolean?, Cue: Cue } -
 
 local TU = "UNCLE TU"
 local LOUDSPEAKER = "LOUDSPEAKER"
+
+local Voices: { [string]: Voice } = {
+	[TU] = { VoiceId = "5", Pitch = -3, Speed = 0.95, Volume = 1.4 },
+	[LOUDSPEAKER] = { VoiceId = "4", Pitch = -1, Volume = 1.4 },
+	["DUTY DESK"] = { VoiceId = "3", Volume = 1.2 },
+	BAO = { VoiceId = "1", Pitch = -3, Volume = 1.4 },
+	KHOA = { VoiceId = "7", Volume = 1.2 },
+	MAI = { VoiceId = "6", Volume = 1.2 },
+	TUNG = { VoiceId = "3", Pitch = -2, Volume = 1.2 },
+	AN = { VoiceId = "8", Pitch = 3, Speed = 0.95, Volume = 1.2 },
+}
 
 -- Bảy người của Tiểu đội 9, theo thứ tự gọi tên. An luôn đứng cuối
 local Squad: { string } = { "Bao", "Luc", "Tin", "Khoa", "Mai", "Tung", "Le Hoai An" }
@@ -99,18 +115,18 @@ local Opening: { [number]: Cue } = {
 -- Tiếng Tiểu đội 9 vọng lại đúng giờ của đêm cũ (phút game). Đêm 1 bị nghẹt nên phần lớn chỉ có tiếng
 local Clock: { [number]: { ClockCue } } = {
 	[1] = {
-		{ Minute = 10, Cue = { Id = "VO_DA_01_N1", Voice = "VO_DA_01_N1", Priority = 0, Echo = true, Lines = { { En = "", Vi = "Tiểu đội 9, vào vị trí.", Seconds = 3 } } } },
-		{ Minute = 65, Cue = { Id = "VO_DA_02_N1", Voice = "VO_DA_02_N1", Priority = 0, Echo = true, Lines = { { En = "[Someone shouts in the distance]", Vi = "Có đèn! Đằng kia có đèn!", Seconds = 3.5 } } } },
-		{ Minute = 90, Cue = { Id = "VO_DA_03_N1", Voice = "VO_DA_03_N1", Priority = 0, Echo = true, Lines = { { En = "", Vi = "Mật khẩu? Không ai đáp. Vào.", Seconds = 5 } } } },
-		{ Minute = 125, Cue = { Id = "VO_DA_04_N1", Voice = "VO_DA_04_N1", Priority = 0, Echo = true, Lines = { { En = "[A girl's voice, crackling like a radio]", Vi = "Máy bay đang tới. Mình còn rút kịp.", Seconds = 4 } } } },
-		{ Minute = 135, Cue = { Id = "VO_DA_05_N1", Voice = "VO_DA_05_N1", Priority = 0, Echo = true, Lines = { { En = "", Vi = "Không rút. Tắt hết đèn.", Seconds = 3 } } } },
-		{ Minute = 165, Cue = { Id = "VO_DA_06_N1", Voice = "VO_DA_06_N1", Priority = 0, Echo = true, Lines = { { En = "", Vi = "An, vào thùng này. Nghe gọi tên thì hẵng ra.", Seconds = 4 } } } },
+		{ Minute = 10, Cue = { Id = "VO_DA_01_N1", Voice = "VO_DA_01_N1", Priority = 0, Echo = true, Lines = { { En = "", Vi = "Tiểu đội 9, vào vị trí.", SayAs = "BAO", Say = "Squad 9, take your posts.", Seconds = 3 } } } },
+		{ Minute = 65, Cue = { Id = "VO_DA_02_N1", Voice = "VO_DA_02_N1", Priority = 0, Echo = true, Lines = { { En = "[Someone shouts in the distance]", Vi = "Có đèn! Đằng kia có đèn!", SayAs = "KHOA", Say = "A light! There's a light over there!", Seconds = 3.5 } } } },
+		{ Minute = 90, Cue = { Id = "VO_DA_03_N1", Voice = "VO_DA_03_N1", Priority = 0, Echo = true, Lines = { { En = "", Vi = "Mật khẩu? Không ai đáp. Vào.", SayAs = "TUNG", Say = "Password? No answer. Go in.", Seconds = 5 } } } },
+		{ Minute = 125, Cue = { Id = "VO_DA_04_N1", Voice = "VO_DA_04_N1", Priority = 0, Echo = true, Lines = { { En = "[A girl's voice, crackling like a radio]", Vi = "Máy bay đang tới. Mình còn rút kịp.", SayAs = "AN", Say = "Planes are coming. We still have time to pull back.", Seconds = 4 } } } },
+		{ Minute = 135, Cue = { Id = "VO_DA_05_N1", Voice = "VO_DA_05_N1", Priority = 0, Echo = true, Lines = { { En = "", Vi = "Không rút. Tắt hết đèn.", SayAs = "BAO", Say = "We stay. Kill every light.", Seconds = 3 } } } },
+		{ Minute = 165, Cue = { Id = "VO_DA_06_N1", Voice = "VO_DA_06_N1", Priority = 0, Echo = true, Lines = { { En = "", Vi = "An, vào thùng này. Nghe gọi tên thì hẵng ra.", SayAs = "BAO", Say = "An, into this crate. Don't come out until you hear your name.", Seconds = 4 } } } },
 	},
 	[2] = {
 		{ Minute = 10, Cue = { Id = "VO_DA_01", Voice = "VO_DA_01", Speaker = "BAO", Priority = 0, Echo = true, Lines = { { En = "Squad 9, take your posts.", Vi = "Tiểu đội 9, vào vị trí.", Seconds = 3 } } } },
 		{ Minute = 65, Cue = { Id = "VO_DA_02", Voice = "VO_DA_02", Speaker = "KHOA", Priority = 0, Echo = true, Lines = { { En = "A light! There's a light over there!", Vi = "Có đèn! Đằng kia có đèn!", Seconds = 3 } } } },
 		{ Minute = 90, Cue = { Id = "VO_DA_03", Voice = "VO_DA_03", Priority = 0, Echo = true, Lines = {
-			{ Speaker = "MAI", En = "Password?", Vi = "Mật khẩu?", Seconds = 2.4 },
+			{ Speaker = "MAI", En = "Password?", Vi = "Mật khẩu?", Say = "Pass word?", Seconds = 2.4 },
 			{ Speaker = "TUNG", En = "No answer. Go in.", Vi = "Không ai đáp. Vào.", Seconds = 2.8 },
 		} } },
 		{ Minute = 125, Cue = { Id = "VO_DA_04", Voice = "VO_DA_04", Speaker = "AN", Priority = 0, Echo = true, Lines = { { En = "Planes are coming. We still have time to pull back.", Vi = "Máy bay đang tới. Mình còn rút kịp.", Seconds = 4 } } } },
@@ -185,6 +201,8 @@ local RollCall = {
 	Voice = "VO_LOA_03",
 	Sound = "Mot_LoaThongBao",
 	Name = "LE HOAI AN",
+	Say = "Hoai An.", -- giọng loa; Roblox từ chối đọc "Le Hoai An"
+	SayAs = LOUDSPEAKER,
 	NoAnswer = "NO ANSWER",
 }
 
@@ -213,15 +231,18 @@ local NightEnd = {
 
 -- Kết khi thắng boss: chú Tư gọi đủ bảy tên, ai đáp thì tên sáng lên
 local Ending = {
+	SayAs = TU, -- giọng máy gọi bảy tên và đọc các câu kết
 	Dismiss = { Voice = "VO_TU_07", En = "Squad 9, all seven present.\nThe war is over. At ease.", Vi = "Tiểu đội 9, đủ bảy. Chiến tranh hết rồi. Nghỉ." },
 	Log = { En = "That night I was asleep in the rear dugout.\nIn the morning, every one of us woke up.", Vi = "Đêm đó chú ngủ ở hầm phía sau. Sáng dậy, cả đơn vị còn nguyên." },
 	Card = "SHIFT OVER",
+	CallSay = { "Bao.", "Luc.", "Tin.", "Khoa.", "Mai.", "Tung.", "Hoai An." }, -- lời cho giọng máy, theo thứ tự Squad
 	CrateSound = "Mot_DatThung", -- nắp thùng An trốn mở ra, ngay trước khi An đáp
 	CallVoice = { "VO_TU_06_BAO", "VO_TU_06_LUC", "VO_TU_06_TIN", "VO_TU_06_KHOA", "VO_TU_06_MAI", "VO_TU_06_TUNG", "VO_TU_06_AN" },
 	AnswerVoice = { "VO_CO_BAO", "VO_CO_LUC", "VO_CO_TIN", "VO_CO_KHOA", "VO_CO_MAI", "VO_CO_TUNG", "VO_CO_AN" },
 }
 
 return DeepFreeze({
+	Voices = Voices,
 	Squad = Squad,
 	Intro = Intro,
 	NightCard = NightCard,

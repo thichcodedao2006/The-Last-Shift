@@ -61,6 +61,17 @@ local function sound(id: string?): any
 	return controllers.Audio.Play2D(id)
 end
 
+-- Màn kết: chưa có file thì giọng máy đọc (StoryDefs.Voices)
+local function endingSpeech(text: string): string
+	return (string.gsub(text, "\n", " "))
+end
+
+local function endingSay(id: string?, text: string)
+	if sound(id) == nil and controllers.Audio then
+		controllers.Audio.Speak(endingSpeech(text), StoryDefs.Voices[StoryDefs.Ending.SayAs])
+	end
+end
+
 local function newLabel(parent: Instance, size: number, box: UDim2, y: number): TextLabel
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
@@ -317,7 +328,7 @@ function StoryScreen.Ending()
 		end
 		for i, label in names do
 			local last = i == #names
-			sound(defs.CallVoice[i])
+			endingSay(defs.CallVoice[i], defs.CallSay[i])
 			fade(label, 0.3, { TextTransparency = LOOK.WaitingTransparency })
 			if not pause(screen, if last then spec.LastCallSeconds else spec.CallSeconds) then
 				return false
@@ -332,7 +343,7 @@ function StoryScreen.Ending()
 			end
 		end
 		screen.message.Position = UDim2.fromScale(0.5, 0.56)
-		sound(defs.Dismiss.Voice)
+		endingSay(defs.Dismiss.Voice, defs.Dismiss.En)
 		if not say(screen, defs.Dismiss.En, spec.DismissSeconds) then
 			return false
 		end
@@ -340,10 +351,32 @@ function StoryScreen.Ending()
 			fade(label, 0.5, { TextTransparency = 1 })
 		end
 		screen.message.Position = UDim2.fromScale(0.5, 0.5)
+		endingSay(nil, defs.Log.En)
 		return say(screen, defs.Log.En, spec.LogSeconds) and say(screen, defs.Card, spec.CardSeconds, LOOK.CardSize)
 	end
 	play()
 	leave(screen, spec.FadeSeconds)
+end
+
+-- Tạo sẵn giọng màn kết trong lúc đánh boss, rải ra vì Roblox giới hạn số câu mỗi phút
+function StoryScreen.PrepareEnding()
+	local defs = StoryDefs.Ending
+	local texts: { string } = {}
+	for i, name in defs.CallSay do
+		if not AudioDefs.Sounds[defs.CallVoice[i]] then
+			table.insert(texts, name)
+		end
+	end
+	if not AudioDefs.Sounds[defs.Dismiss.Voice] then
+		table.insert(texts, endingSpeech(defs.Dismiss.En))
+	end
+	table.insert(texts, endingSpeech(defs.Log.En))
+	for _, text in texts do
+		task.wait(Config.Story.PrepareVoiceSeconds)
+		if controllers.Audio then
+			controllers.Audio.PrepareSpeech(text, StoryDefs.Voices[defs.SayAs])
+		end
+	end
 end
 
 function StoryScreen.Init(c: { [string]: any })
