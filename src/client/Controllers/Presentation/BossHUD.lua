@@ -325,13 +325,14 @@ function BossHUD.Start()
 		local phase = state:GetAttribute("Phase")
 		local inFight = player:GetAttribute("BossIn") == true and (phase == "Fight" or phase == "Retry")
 		local showResult = phase == "Ended" and endedAt > 0 and os.clock() - endedAt < RESULT_SECONDS
-		local perPlayer = state:GetAttribute("PerPlayer") or 3
+		local maxCarry = state:GetAttribute("MaxCarry") or 3
+		local teamDone = (state:GetAttribute("Got") or 0) >= (state:GetAttribute("Need") or 0)
 		local carrying = player:GetAttribute("BossCarry") or 0
 		setLocked(inFight)
 		for _, board in bars do
 			board.Enabled = inFight
 		end
-		updateOutlines(inFight and phase == "Fight" and carrying < perPlayer)
+		updateOutlines(inFight and phase == "Fight" and carrying < maxCarry and not teamDone)
 		gui.Enabled = inFight or showResult
 		if not gui.Enabled then
 			return
@@ -379,7 +380,7 @@ function BossHUD.Start()
 			table.insert(messages, { text = `{what} in {at}s`, color = LAMP })
 		end
 		if escape then
-			table.insert(messages, { text = "Everyone has their uniforms. Leave together through one door.", color = OLIVE })
+			table.insert(messages, { text = "All uniforms collected. Leave together through one door.", color = OLIVE })
 		end
 		for i, l in notices do
 			local m = messages[i]
@@ -399,10 +400,10 @@ function BossHUD.Start()
 			set(mine, "Get to the same door as everyone else.", OLIVE)
 		elseif got >= need and zonesLit < zonesNeed then
 			set(mine, `Crank the breakers: {zonesNeed} lights on at once.`, LAMP)
-		elseif carrying >= perPlayer then
-			set(mine, `You carry {carrying}/{perPlayer}. Help the others.`, OLIVE)
+		elseif carrying >= maxCarry then
+			set(mine, `You carry {carrying}/{maxCarry}. Help the others.`, OLIVE)
 		else
-			set(mine, `You carry {carrying}/{perPlayer}. Stay in the light.`, DIM)
+			set(mine, `You carry {carrying}/{maxCarry}. Stay in the light.`, DIM)
 		end
 
 		if phase == "Retry" then

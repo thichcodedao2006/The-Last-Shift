@@ -1168,7 +1168,8 @@ Config.Boss = {
 	SanityFloor = 25,               -- trong trận sanity không xuống dưới mức này: không ai chết hẳn
 	LightRadius = 22,               -- ✻ stud: bán kính vùng sáng mỗi đèn (ngang), Shade không vào
 
-	UniformsPerPlayer = 3,          -- mỗi người phải mang đủ bấy nhiêu bộ (4 người: 12 bộ)
+	UniformsNeed = { 3, 5, 7, 10 }, -- ✻ tổng số bộ cả nhóm phải mang, theo số người trong trận 1–4 (cũ 3 bộ mỗi người, Tiến 29/12)
+	MaxCarry = 3,                   -- mỗi người mang tối đa bấy nhiêu bộ (MaxCarry × số người phải >= UniformsNeed)
 	-- ✻ hệ số tốc độ người chơi (đi lẫn chạy) suốt trận khi mang 0 / 1 / 2 / 3 bộ (góp ý 20/12: nhanh hơn cho hợp cỡ map,
 	-- mang nặng bớt chậm; cũ { 1, 0.85, 0.70, 0.55 })
 	CarrySpeed = { 1.1, 1.05, 1.0, 0.95 },

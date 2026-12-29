@@ -502,18 +502,16 @@ end
 
 -- Trận boss ---------------------------------------------------------------------
 
--- Bộ thứ `carry` của mình là đồ của ai: chia đều bảy tên theo thứ tự người trong trận
-local function packOwner(carry: number): string
-	local ids: { number } = {}
+-- Bộ vừa nhặt là đồ của ai: bộ thứ mấy của cả nhóm thì lấy tên thứ mấy trong bảy tên
+local function packOwner(): string
+	local total = 0
 	for _, p in Players:GetPlayers() do
-		if p:GetAttribute("BossIn") == true then
-			table.insert(ids, p.UserId)
+		local count = p:GetAttribute("BossCarry")
+		if p:GetAttribute("BossIn") == true and type(count) == "number" then
+			total += count
 		end
 	end
-	table.sort(ids)
-	local rank = table.find(ids, player.UserId) or 1
-	local index = (rank - 1) * Config.Boss.UniformsPerPlayer + carry - 1
-	return StoryDefs.Squad[index % #StoryDefs.Squad + 1]
+	return StoryDefs.Squad[(math.max(total, 1) - 1) % #StoryDefs.Squad + 1]
 end
 
 local function watchBoss(boss: Instance)
@@ -545,7 +543,7 @@ local function watchBoss(boss: Instance)
 				Id = `ST_BOSS_TAKE_{takes}`,
 				Priority = 3,
 				Urgent = true,
-				Lines = { { En = string.gsub(StoryDefs.Boss.Take, "{name}", packOwner(carry)), Vi = "", Seconds = 2.6 } },
+				Lines = { { En = string.gsub(StoryDefs.Boss.Take, "{name}", packOwner()), Vi = "", Seconds = 2.6 } },
 			})
 		end
 		lastCarry = carry
