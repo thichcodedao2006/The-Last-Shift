@@ -1119,6 +1119,32 @@ Config.Minimap = {
 	SpeedMult = 0.5, -- đang giữ M xem sơ đồ thì tốc độ nhân bấy nhiêu (Presentation/Minimap, MovementService)
 }
 
+-- Nhạc nền ambience theo đêm, quái ở gần, trận boss và lobby (Presentation/AmbienceMusic, LobbyAudio)
+Config.Music = {
+	LobbyFadeInSeconds = 2, -- lobby: mờ vào êm
+	LobbyFadeOutSeconds = 1.2, -- lobby: nhỏ dần khi xe khởi hành sang đêm
+
+	-- Nhạc nền chính theo đêm (phát ngẫu nhiên có khoảng lặng kiểu Minecraft)
+	InitialDelaySeconds = { 8, 18 }, -- chờ bấy nhiêu giây sau khi đêm chạy rồi mới bật bài chính đầu tiên
+	GapSeconds = { 25, 55 }, -- khoảng lặng ngẫu nhiên giữa hai bài chính
+	MainFadeInSeconds = 3,
+	MainFadeOutSeconds = 1.2, -- mờ ra nhanh khi bị quái tới gần / vào boss / hết đêm cắt ngang
+
+	-- Nhạc khi có quái ở gần (hysteresis + giữ thêm một lúc sau khi đã đi đủ xa rồi mới tắt cho mượt)
+	MonsterEnterRange = 65, -- stud: quái vào trong tầm này (hoặc đang bị dí) thì bật nhạc quái gần
+	MonsterExitRange = 85, -- stud: ra xa hơn tầm này mới bắt đầu đếm thời gian rời đi
+	MonsterLingerSeconds = 6, -- giữ nhạc thêm bấy nhiêu giây sau khi đã đứng đủ xa rồi mới mờ tắt
+	MonsterFadeInSeconds = 1.5,
+	MonsterFadeOutSeconds = 3.5,
+	AfterMonsterGapSeconds = { 12, 25 }, -- nhạc quái gần tắt xong nghỉ một chút rồi mới quay lại nhạc chính
+
+	-- Trận boss Shade
+	BossFadeInSeconds = 2,
+	BossFadeOutSeconds = 2.5,
+
+	CheckSeconds = 0.25, -- nhịp kiểm tra khoảng cách quái
+}
+
 -- Phát cốt truyện Tiểu đội 9 (Tiến 25/12; client Presentation/Story và Presentation/StoryScreen). Câu chữ ở
 -- Defs/StoryDefs. Chỉ hiện chữ và tiếng: không đổi quái, task, đồng hồ hay sanity.
 Config.Story = {

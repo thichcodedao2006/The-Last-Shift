@@ -28,6 +28,11 @@ export type MonsterAudio = {
 	LoopAfterTasks: { [string]: number }?, -- AIState → âm lặp chỉ phát khi đêm đã xong ít nhất bấy nhiêu task
 }
 
+export type NightMusic = {
+	Main: { string }, -- phát ngẫu nhiên theo khoảng nghỉ (kiểu Minecraft)
+	NearMonster: { string }, -- chỉ bật khi có quái ở gần
+}
+
 local Sounds: { [string]: Sound } = {
 	-- Guard
 	Guard_Patrol = { Asset = "", Volume = 0.8, Looping = true, Group = "Monster", MinDistance = 5, MaxDistance = 60 },
@@ -141,6 +146,26 @@ local Sounds: { [string]: Sound } = {
 	Than_ThoGap = { Asset = "rbxassetid://137794937623196", Volume = 0.6, Looping = true },
 	Than_NhipTim = { Asset = "rbxassetid://83037903718293", Volume = 1.4, Looping = true }, -- chưa cấp quyền cho universe; (0,7 → 1,4, Thành 02/12) to gấp đôi
 	Nhac_RuotDuoi = { Asset = "", Volume = 0.6, Looping = true, Group = "Music" }, -- chưa có file
+
+	-- Nhạc nền ambience (Controllers/Presentation/AmbienceMusic và Lobby/Controllers/Presentation/LobbyAudio).
+	-- Âm lượng đã cân theo RMS thực tế (so với Nen_GioNhe) để không lấn bước chân / tiếng gõ / thì thầm.
+	-- Lobby
+	Nhac_Lobby = { Asset = "rbxassetid://130478304096848", Volume = 1.35, Looping = true, Group = "Music" }, -- "you're finally found the secret safe room..." (DistrokidOfficial, 89s)
+	-- Quái ở gần (dùng chung Đêm 1 & Đêm 2; CallsDarkness chỉ dùng Đêm 2)
+	Nhac_QuaiGan_IntoTheDark = { Asset = "rbxassetid://1840021049", Volume = 0.3, Group = "Music" }, -- "Into the Dark (60)" (APMOfficial, 60s)
+	Nhac_QuaiGan_FeelingUneasy = { Asset = "rbxassetid://117508801974613", Volume = 0.22, Group = "Music" }, -- "FEELING UNEASY" (DistrokidOfficial, 156s)
+	Nhac_QuaiGan_CallsDarkness = { Asset = "rbxassetid://9038333031", Volume = 0.18, Group = "Music" }, -- "Calls Into the Darkness (B)" (APMOfficial, 83s)
+	-- Đêm 1: ambience chính (phát ngẫu nhiên kiểu Minecraft)
+	Nhac_Dem1_BetweenPillars = { Asset = "rbxassetid://9045015792", Volume = 0.55, Group = "Music" }, -- "Between The Pillars" (APMOfficial, 120s)
+	Nhac_Dem1_IntoTheVoid = { Asset = "rbxassetid://9038128309", Volume = 0.28, Group = "Music" }, -- "Into The Void Drone Mix No Bass" (APMOfficial, 104s)
+	Nhac_Dem1_Corridors = { Asset = "rbxassetid://121329066160375", Volume = 0.16, Group = "Music" }, -- "CORRIDORS" (DistrokidOfficial, 293s)
+	Nhac_Dem1_EerieAmbience = { Asset = "rbxassetid://9112775414", Volume = 0.45, Group = "Music" }, -- "Eerie Ambience 2 (SFX)" (ProSoundEffects, 64s)
+	-- Đêm 2: ambience chính (không gộp với Đêm 1)
+	Nhac_Dem2_MajesticPower = { Asset = "rbxassetid://9040208531", Volume = 0.28, Group = "Music" }, -- "Majestic Power (e)" (APMOfficial, 118s)
+	Nhac_Dem2_DarkDrone12 = { Asset = "rbxassetid://9043359699", Volume = 0.16, Group = "Music" }, -- "DARK DRONE 12" (APMOfficial, 340s)
+	Nhac_Dem2_HollowRumble3 = { Asset = "rbxassetid://9112795583", Volume = 0.32, Group = "Music" }, -- "Hollow Rumble 3 (SFX)" (ProSoundEffects, 123s)
+	-- Trận boss Shade
+	Nhac_BossShade = { Asset = "rbxassetid://113763933653390", Volume = 0.26, Looping = true, Group = "Music" }, -- "Dark Tension Pulse" (APMOfficial, 153s)
 
 	-- Hù (Monsters/ScareFx, Config.Scare). Asset = "": chưa có file, cảnh hù vẫn chạy, chỉ thiếu tiếng.
 	-- Nên có vài bản cho mỗi âm: Asset = { "rbxassetid://…", "rbxassetid://…" } để mỗi lần bốc ngẫu nhiên.
@@ -268,11 +293,43 @@ local Hiding: { Enter: { [string]: string }, Exit: { [string]: string } } = {
 	},
 }
 
--- Âm nền 2D: Indoor khi camera trong khối tag Building, Outdoor khi ở ngoài, Always phát suốt
+-- Âm nền 2D môi trường: Indoor khi camera trong khối tag Building, Outdoor khi ở ngoài, Always phát suốt
 local Ambience: { [string]: { string } } = {
 	Indoor = { "Nen_PhongTrong" },
 	Outdoor = { "Nen_DemNgoaiTroi", "Nen_GioNhe" },
-	Always = { "Drone_KinhDi" },
+	Always = {},
+}
+
+-- Nhạc nền ambience theo bối cảnh (mỗi thời điểm chỉ phát tối đa 1 bài trong AmbienceMusic)
+local Music = {
+	Lobby = "Nhac_Lobby",
+	BossShade = "Nhac_BossShade",
+	ByNight = {
+		[1] = {
+			Main = {
+				"Nhac_Dem1_BetweenPillars",
+				"Nhac_Dem1_IntoTheVoid",
+				"Nhac_Dem1_Corridors",
+				"Nhac_Dem1_EerieAmbience",
+			},
+			NearMonster = {
+				"Nhac_QuaiGan_IntoTheDark",
+				"Nhac_QuaiGan_FeelingUneasy",
+			},
+		},
+		[2] = {
+			Main = {
+				"Nhac_Dem2_MajesticPower",
+				"Nhac_Dem2_DarkDrone12",
+				"Nhac_Dem2_HollowRumble3",
+			},
+			NearMonster = {
+				"Nhac_QuaiGan_CallsDarkness",
+				"Nhac_QuaiGan_IntoTheDark",
+				"Nhac_QuaiGan_FeelingUneasy",
+			},
+		},
+	} :: { [number]: NightMusic },
 }
 
 -- Bước chân theo tên Enum.Material của sàn; vật liệu không có trong bảng thì dùng Default
@@ -315,6 +372,7 @@ return DeepFreeze({
 	Carry = Carry,
 	Hiding = Hiding,
 	Ambience = Ambience,
+	Music = Music,
 	Footsteps = Footsteps,
 
 })
