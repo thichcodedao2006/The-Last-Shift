@@ -59,6 +59,7 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K4 | Bốc task đầu đêm | `TaskPicker.Choose(night, seed, nodes)`: đường 41 → các nhóm → 41 lệch quá `Config.Task.Route.ByNight[đêm].Tolerance` so với bộ gốc thì bốc lại seed kế tiếp (tối đa `MaxTries` lần); seed thật và quãng đường in trong Output. `Config.Task.RulesByNight[đêm].Groups` giới hạn nhóm được bốc trong đêm, không phụ thuộc `Dem` trên node |
 | K4 | Attribute Builder đặt trên `TaskNode` | Tối thiểu `MauTask`, `Nhom`, `Step`, `Building`, `Zone`, `Dem`; nên có `Phong` (tên phòng hiện trong sổ tay, vd `"Phòng GV 1"`). `HoldGiay`, `Kieu`, `NenGiay`, `NoiseRadius`/`On` không bắt buộc: thiếu thì lấy `Hold`, `Minigame`, `Rhythm`, `Noise` của bước trong `Defs/TaskDefs` |
 | K4 | Attribute `TaskId`, `Active`, `Done`, `TienDo` trên `TaskNode` | `TaskService` ghi lúc chạy cho node được bốc; Builder không đặt. `Done` true khi node xong, false khi task lùi bước: Thế giới đọc cùng `MoDauDem` để mở vật đầu đêm và đóng khi xong. `Story` đọc để hiện manh mối cốt truyện cho người đứng gần. `TienDo` 0–100 là tiến độ canh nhịp (node có `NenGiay`) |
+| K3 | Tag `ItemPickup` | `ItemService` gắn lúc chạy cho Model đồ nằm trên đất; `Presentation/ItemGlint` đọc để vẽ vệt loáng trắng quét qua món đồ |
 | K4 | Tag `TaskStep` | `TaskService` gắn lúc chạy cho `TaskNode` của bước đang mở và đăng ký tag này với `InteractionService`; Builder không gắn tay |
 | K4 | `SanityService.Get(p)` | trả về `number` |
 | K4 | `SanityService.Died` | `(p: Player)` |

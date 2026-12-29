@@ -1098,7 +1098,7 @@ Config.Interaction = {
 }
 
 Config.TaskHighlight = {
-	SeeThroughRange = 40, -- stud: node có Attribute VienXuyenTuong = true thì viền vàng thấy xuyên tường trong bán kính này
+	SeeThroughRange = 60, -- stud: node có Attribute VienXuyenTuong = true thì viền vàng thấy xuyên tường trong bán kính này
 }
 
 Config.Door = {
