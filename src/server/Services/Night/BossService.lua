@@ -15,7 +15,7 @@
 --   - Shade: quái MonsterAI loại "Shade_<nấc>" (Config.Shade_<nấc>), hành vi riêng qua
 --     MonsterAI.SetBehavior: chỉ lượn ở điểm tối, không dí người đứng trong sáng; đứng trúng chỗ sáng thì nhảy ra điểm
 --     tối gần nhất. Mạnh dần:
---       · Nấc theo số bộ cả nhóm đang mang (góp ý 20/12, Config.Boss.ShadeVsRun): solo cầm 1 bộ thì Shade chạy bằng
+--       · Nấc theo số bộ cả nhóm đang mang (góp ý 20/12, Config.Boss.ShadeVsRun): càng nhiều bộ thì Shade chạy càng sát
 --         người chơi. Lên xuống theo số bộ (đổi sang loại quái nấc mới tại chỗ).
 --       · Ăn đèn: Shade đứng ở mép vùng sáng của một đèn (không phải đèn cửa) ShadeEatSeconds thì đèn chập rồi tắt
 --         (bật lại được ở cầu dao).

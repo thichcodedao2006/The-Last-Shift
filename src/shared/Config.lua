@@ -1161,7 +1161,7 @@ Config.Story = {
 -- Trận boss Shade (Nam · Services/Night/BossService). Số gốc theo bản thiết kế của Sang ("Trận boss Shade kho 27"),
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
 Config.Boss = {
-	FightSeconds = 270,             -- ✻ đồng hồ trận 4:30 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12; 4:00 → 4:30, 21/12)
+	FightSeconds = 330,             -- ✻ đồng hồ trận 5:30 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12; 4:00 → 4:30, 21/12; 4:30 → 5:30, dễ hơn 29/12)
 	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
 	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
 	TickSeconds = 0.1,
@@ -1178,7 +1178,7 @@ Config.Boss = {
 	PickRange = 8,
 	ExtraOnFloor = 1,               -- ✻ gói trên sàn = số bộ cả nhóm còn thiếu + 1
 
-	HauntCount = 6,                 -- ✻ số cụm đồ bị ám mỗi lượt (chọn ngẫu nhiên trong Model có BossHauntable)
+	HauntCount = 4,                 -- ✻ (6 → 4, 29/12) số cụm đồ bị ám mỗi lượt (chọn ngẫu nhiên trong Model có BossHauntable)
 	HauntViewRange = 30,            -- ✻ stud: nhìn vào cụm đồ trong tầm này thì nó rung
 	HauntLookAngle = 20,            -- ✻ độ: hướng nhìn lệch tâm cụm đồ tối đa (cộng thêm góc nửa cụm đồ)
 	HauntSeconds = 1,               -- cứ nhìn vào cụm đồ đang rung liên tục bấy nhiêu giây thì ma nữ lao ra
@@ -1194,14 +1194,14 @@ Config.Boss = {
 	CutWarnSeconds = 50,            -- ✻ báo trước (60 → 50, 21/12)
 	CutOffSeconds = 15,             -- ✻ tắt, cầu dao khoá (30 → 15, cân bằng 21/12)
 	WarnBlinkPerSecond = 1.6,       -- đèn sắp bị cắt chớp chậm
-	CutCount = { 2, 2, 3, 4 },      -- ✻ số đèn bị cắt mỗi đợt (sảnh gấp đôi, 11 đèn có cầu dao)
+	CutCount = { 1, 1, 2, 2 },      -- ✻ (cũ { 2, 2, 3, 4 }, dễ hơn 29/12) số đèn bị cắt mỗi đợt (sảnh gấp đôi, 11 đèn có cầu dao)
 	-- Vùng sáng (góp ý 20/12, thay cầu dao bật tắt): mỗi đèn có cầu dao là một vùng, thanh tiến độ 0–1. Giữ E vặn
 	-- thì thanh lên; thả ra thì thanh tụt chậm. Thanh từ ZoneLitAt trở lên thì vùng sáng. Đợt cắt đèn: vùng tắt ngay,
 	-- thanh tụt về 0 trong ZoneCutDrainSeconds. Thắng = mọi người đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
-	SwitchHoldSeconds = { 6, 8, 10, 10 }, -- ✻ giây vặn thanh từ 0 lên đầy (cũ { 9, 12, 15, 15 }, cân bằng 21/12)
-	ZonesToWin = { 3, 4, 5, 6 },    -- ✻ số vùng phải sáng cùng lúc để mở cổng
+	SwitchHoldSeconds = { 4, 5, 6, 6 }, -- ✻ giây vặn thanh từ 0 lên đầy (cũ { 6, 8, 10, 10 }, dễ hơn 29/12)
+	ZonesToWin = { 2, 3, 3, 4 },    -- ✻ (cũ { 3, 4, 5, 6 }, dễ hơn 29/12) số vùng phải sáng cùng lúc để mở cổng
 	ZoneLitAt = 0.7,                -- thanh từ mức này trở lên thì vùng có đèn
-	ZoneDrainSeconds = 240,         -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây (đầy → tắt ≈ 72 giây; cũ 150)
+	ZoneDrainSeconds = 360,         -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây (đầy → tắt ≈ 108 giây; cũ 240)
 	ZoneCutDrainSeconds = 5,        -- ✻ đợt cắt đèn: thanh về 0 trong bấy nhiêu giây
 	SelfReviveSeconds = { 15, 20, 30, 30 }, -- ✻ nằm bò tự đứng dậy sau bấy nhiêu giây
 	DarkPointSpacing = 6,           -- stud: lưới điểm lượn của Shade trên sàn sảnh boss
@@ -1211,13 +1211,13 @@ Config.Boss = {
 
 	-- Shade nhanh theo số bộ cả nhóm đang mang (góp ý 20/12). Nấc = số bộ đang mang × 3 / số bộ cần (solo: nấc = số bộ),
 	-- lên xuống theo số bộ; nấc 3 = cổng mở (mọi người đủ bộ). Tốc độ đuổi nấc k = RunSpeed × CarrySpeed[k] × ShadeVsRun[k]:
-	-- nấc 0 chậm hơn người chơi, nấc 1 bằng, nấc 3 nhanh hơn (Config.Shade_<nấc>)
-	ShadeVsRun = { 0.91, 1.03, 1.07, 1.11 }, -- ✻ (cũ { 0.88, 1.0, 1.04, 1.08 }, +0,03 ngày 21/12)
+	-- mọi nấc chậm hơn người đang chạy, càng nhiều bộ thì càng sát (Config.Shade_<nấc>)
+	ShadeVsRun = { 0.85, 0.92, 0.95, 0.98 }, -- ✻ (cũ { 0.91, 1.03, 1.07, 1.11 }, dễ hơn 29/12)
 	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao
 	-- ~10 stud tới trước (Shade phóng to ×1,15 ngày 20/12, cao 7,5; trước là 8,7), nên tầm 12 thì mặt Shade dừng
 	-- cách mắt người bị bắt ~2 stud (vừa khung hình)
 	ShadeScareRange = 12,           -- ✻
-	ShadeEatSeconds = 4,            -- ✻ Shade đứng ở mép vùng sáng một đèn bấy nhiêu giây thì đèn bị ăn…
+	ShadeEatSeconds = 6,            -- ✻ (4 → 6, 29/12) Shade đứng ở mép vùng sáng một đèn bấy nhiêu giây thì đèn bị ăn…
 	ShadeEatEdge = 4,               -- ✻ …"mép" = từ LightRadius - 1 tới LightRadius + bấy nhiêu stud
 	ShadeEatFlickerSeconds = 1.5,   -- đèn chập bấy nhiêu giây rồi tắt (gạt cầu dao lúc này thì cứu được)
 	PickNoise = 40,                 -- ✻ stud: nhặt quân trang phát tiếng ồn bán kính này (NoiseService), Shade tới xem
@@ -1247,7 +1247,7 @@ local function shadeFor(level: number)
 	return {
 		PatrolSpeed = math.floor(chase * boss.ShadeWanderRatio * 10 + 0.5) / 10,
 		ChaseStartSpeed = chase,  -- không tăng tốc dần
-		ChaseSpeed = chase,       -- nấc 0 / 1 / 2: 20 / 21,6 / 21,4 (người chơi chạy 22 / 21 / 20)
+		ChaseSpeed = chase,       -- nấc 0 / 1 / 2 / 3: 18,7 / 19,3 / 19 / 18,6 (người chơi chạy 22 / 21 / 20 / 19)
 		AlertSeconds = 0.3,
 		SightRange = boss.ShadeSightRange,
 		SightAngle = 220,
