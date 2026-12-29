@@ -32,6 +32,7 @@ export type Handle = {
 	SetVolume: (self: Handle, scale: number) -> (), -- hệ số nhân thêm, 1 = đúng như AudioDefs
 	Seek: (self: Handle, position: number) -> (), -- tua tới giây này của file
 	IsPlaying: (self: Handle) -> boolean,
+	IsAlive: (self: Handle) -> boolean, -- true cả khi đang tải lẫn đang phát; false khi đã kết thúc hoặc bị dừng
 }
 
 -- Một âm đang phát: giữ lại để SetGroupVolume chỉnh âm lượng
@@ -192,6 +193,9 @@ local function makeHandle(entry: Live, root: Instance): Handle
 	end
 	function handle.IsPlaying(_self: any): boolean
 		return entry.player.IsPlaying and entry.player:IsDescendantOf(game)
+	end
+	function handle.IsAlive(_self: any): boolean
+		return entry.player:IsDescendantOf(game)
 	end
 	return (handle :: any) :: Handle
 end
