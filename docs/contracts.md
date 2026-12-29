@@ -180,9 +180,9 @@ Chỉ module `PlayerState` (cụm Luật của đêm) ghi Attribute `State`; c�
 
 1. `MonsterAI` không bắt người đang nằm bò, đang miễn nhiễm (`KnockdownService.IsImmune`) hoặc đang trong tủ; bắt được thì phát `Caught(monster, p)`.
 2. `KnockdownService` nghe `Caught`. Người đó cầm pháo chuột thì `ItemService.Consume`, `MonsterAI.Stun(monster, 5)` và sanity −10; nếu không thì `PlayerState.Request(p, "Downed")` và ghi `DownedUntil`.
-3. Lúc bò: sanity trừ mỗi giây theo đêm (tổng tối đa 30/35/40), `MovementService.SetCrawl(p, true)`, client vẽ viền HELP từ `State`.
+3. Lúc gục: sanity mất ngay 10/15 theo đêm (chừa lại ít nhất 5), rồi −1 mỗi 2 giây (`Config.Knockdown`), `MovementService.SetCrawl(p, true)`, client vẽ viền HELP từ `State`.
 4. Đồng đội giữ E 3 giây (handler `KnockdownService` đăng ký với `InteractionService`) hoặc dùng băng gạc thì `Revive`, kèm 5 giây miễn nhiễm; quái rời đi tuần hướng khác.
-5. Hết 30 giây thì tự đứng dậy; sanity về 0 lúc nào thì `PlayerState` chuyển `Dead` và client sang xem đồng đội.
+5. Hết 15/20/30/30 giây theo số người chưa chết 1–4 thì tự đứng dậy; sanity về 0 lúc nào thì `PlayerState` chuyển `Dead` và client sang xem đồng đội.
 
 ### Hết đêm
 

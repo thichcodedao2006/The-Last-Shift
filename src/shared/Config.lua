@@ -266,8 +266,13 @@ Config.Hiding = {
 }
 
 Config.Knockdown = {
-	DownedSeconds = 30,
-	SanityLossByNight = { 30, 35 }, -- tổng sanity mất khi nằm bò, theo đêm 1/2
+	-- (Tiến 29/12) Trước: nằm 30 giây với mọi nhóm, sanity trừ đều tổng 30/35 theo đêm, nên cứu nhanh gần như không mất gì
+	-- (spam cứu). Giờ mất ngay một cú rồi mới trừ dần; nhóm 3–4 người nằm hết giờ thì tổng là 25/30.
+	DownedSeconds = 30,           -- lâu nhất; minimap lấy làm trọn vòng đếm ngược
+	DownedSecondsByPlayers = { 15, 20, 30, 30 }, -- ✻ tự đứng dậy sau bấy nhiêu giây, theo số người chưa chết 1–4 (như Boss.SelfReviveSeconds)
+	HitLossByNight = { 10, 15 },  -- ✻ sanity mất ngay lúc gục, theo đêm 1/2
+	HitLeaves = 5,                -- ✻ cú mất ngay không kéo sanity xuống dưới mức này, để còn kịp cứu
+	DrainEverySeconds = 2,        -- ✻ rồi −1 mỗi bấy nhiêu giây
 	ReviveHoldSeconds = 3,
 	ImmuneSeconds = 3,            -- (5 → 3, Thành 02/12) bất tử bấy nhiêu giây sau khi đứng dậy
 }
