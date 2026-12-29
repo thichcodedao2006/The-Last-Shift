@@ -153,7 +153,7 @@ local Tasks: { [string]: TaskTemplate } = {
 		},
 	},
 	-- Đêm 2 · D ★ Dọn phòng TĐ9, KTX 25 tầng 2, mở khi C xong. Người giữ phòng ở trong phòng 203 cho tới khi bị
-	-- chuông kho 30 dụ đi. Bước 4: cửa phòng 203 (node MoDauDem) mở sẵn và khoá đầu đêm, xong thì đóng và khoá.
+	-- chuông kho 30 dụ đi. Bước 4: cửa phòng 203 (node MoDauDem) mở sẵn và khoá đầu đêm, xong thì đóng, không khoá.
 	DonPhong = {
 		Name = "Squad 9 room",
 		Kind = "Chain",

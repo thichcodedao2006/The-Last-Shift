@@ -16,7 +16,8 @@
 -- Cửa của task (node TaskNode có MoDauDem = true và VatPath trỏ tới Model tag Door, vd Đóng khối 01 Đông):
 --   TaskService ghi Active / Done lên node được bốc (xem TaskService). Ở đây theo dõi node đó:
 --     - Đêm nay bốc trúng (Active = true, Done = false): mở mọi cánh và khóa, chờ người làm task đóng.
---     - Làm xong bước (Done = true): đóng mọi cánh và khóa.
+--     - Làm xong bước (Done = true): đóng mọi cánh, KHÔNG khoá (Tiến 29/12): ai còn ở trong phòng vẫn tự mở ra được.
+--       Riêng cửa sổ (LoaiCua = "CuaSo") vẫn khoá, không ai đi qua đó.
 --     - Không bốc trúng (Active = nil): mở khóa, cánh giữ như trong Studio, người chơi đóng mở bình thường.
 --   Bước bẻ khoá (Lockpick trong TaskDefs, vd Dọn dẹp dãy nhà; Thành 02/12) thì ngược lại:
 --     - Bốc trúng, chưa xong: ĐÓNG mọi cánh và khoá; người chơi chơi mini game bẻ khoá (MG8) ở node.
@@ -405,12 +406,11 @@ local function taskDoorOf(node: Instance): DoorData?
 	return if current then doors[current] else nil
 end
 
--- Cửa khoá khi xong bước (node có KhoaCuaKhiXong = true; trước 02/12 là Khoá cửa chính Hội trường TatLoa_12_B5_1,
+-- Cửa đóng khi xong bước (node có KhoaCuaKhiXong = true; trước 02/12 là Khoá cửa chính Hội trường TatLoa_12_B5_1,
 -- nay bước đó đổi thành bẻ khoá ở đầu task, doorsNear dùng chung cho bẻ khoá cửa 2 cánh):
---   Làm xong (Active và Done): cánh nào đang mở thì đóng lại, rồi khoá; người chơi và quái không mở được nữa.
---   Cửa đang đóng thì chỉ khoá.
---   Task lùi bước (Done về false): mở khoá cửa đã khoá theo task, cánh giữ nguyên.
--- VatPath trỏ tới tên cửa. Mọi Model tag Door cùng tên, cùng thư mục, trong LOCK_NEAR stud quanh node đều khoá
+--   Làm xong (Active và Done): cánh nào đang mở thì đóng lại. Không khoá (Tiến 29/12): trước đây khoá luôn nên ai còn
+--   trong phòng bị nhốt tới hết đêm.
+-- VatPath trỏ tới tên cửa. Mọi Model tag Door cùng tên, cùng thư mục, trong LOCK_NEAR stud quanh node đều đóng
 -- (cửa 2 cánh tách thành 2 Model cùng tên, như CuaChinh của Hội trường).
 local LOCK_NEAR = 10
 local lockNodeWatched: { [Instance]: boolean } = {}
@@ -472,9 +472,14 @@ local function syncTaskDoor(node: Instance)
 	end
 	if node:GetAttribute("Active") == true then
 		local done = node:GetAttribute("Done") == true
-		door.model:SetAttribute("Locked", true)
+		if not done then
+			door.model:SetAttribute("Locked", true)
+		end
 		for _, leaf in door.leaves do
 			setLeafOpen(leaf, not done)
+		end
+		if done then
+			door.model:SetAttribute("Locked", door.model:GetAttribute("LoaiCua") == "CuaSo") -- cửa phòng: không nhốt ai
 		end
 	else
 		door.model:SetAttribute("Locked", false)
@@ -516,22 +521,16 @@ local function syncKeyDoor(node: Instance)
 end
 
 local function syncLockNode(node: Instance)
-	local doneNow = node:GetAttribute("Active") == true and node:GetAttribute("Done") == true
-	for _, door in doorsNear(node) do
-		if doneNow then
-			for _, leaf in door.leaves do
-				setLeafOpen(leaf, false) -- cánh đang đóng thì không làm gì
-			end
-			door.model:SetAttribute("KhoaBoiTask", true)
-			door.model:SetAttribute("Locked", true)
-		elseif door.model:GetAttribute("KhoaBoiTask") == true then
-			door.model:SetAttribute("KhoaBoiTask", nil)
-			door.model:SetAttribute("Locked", false)
+	if node:GetAttribute("Active") ~= true or node:GetAttribute("Done") ~= true then
+		return
+	end
+	local list = doorsNear(node)
+	for _, door in list do
+		for _, leaf in door.leaves do
+			setLeafOpen(leaf, false) -- cánh đang đóng thì không làm gì
 		end
 	end
-	if doneNow then
-		print(`[DoorService] {node.Name} xong: đóng và khoá {#doorsNear(node)} cửa`)
-	end
+	print(`[DoorService] {node.Name} xong: đóng {#list} cửa`)
 end
 
 local function watchLockNode(node: Instance)
