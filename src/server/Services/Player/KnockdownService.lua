@@ -2,10 +2,10 @@
 -- Luật nằm bò sau khi bị quái bắt:
 --   - MonsterAI.Caught → PlayerState "Downed". Mọi đường vào Downed (kể cả /debug state Downed)
 --     đều đi qua PlayerState.Changed nên cùng một luồng: ghi DownedUntil, gắn tag Revivable lên character.
---   - Lúc nằm: trừ sanity theo thời gian đã nằm, tổng SanityLossByNight[đêm] sau DownedSeconds
---     (tính từ thời gian đã nằm chứ không cộng dồn dt, nên hết 30 giây Đêm 1 mất đúng 30).
+--   - Lúc nằm (Tiến 29/12): mất ngay HitLossByNight[đêm] sanity (chừa lại ít nhất HitLeaves để còn kịp cứu),
+--     rồi −1 mỗi DrainEverySeconds (tính từ thời gian đã nằm chứ không cộng dồn dt).
 --     Sanity về 0 thì SanityService chuyển Dead; service này chỉ dọn dẹp.
---   - Hết DownedSeconds tự đứng dậy (how = "auto"); đồng đội giữ E 3 giây để cứu (how = "hold").
+--   - Hết DownedSecondsByPlayers[số người chưa chết] tự đứng dậy (how = "auto"); đồng đội giữ E 3 giây để cứu (how = "hold").
 --     Cả hai đều được miễn nhiễm ImmuneSeconds (MonsterAI.catchable đọc IsImmune).
 --   - Thời gian cứu luôn đúng ReviveHoldSeconds: InteractionService nhân với TaskHoldTime của role,
 --     nên HoldSeconds chia ngược lại hệ số đó.
@@ -32,8 +32,8 @@ type Down = {
 	character: Model?, -- character đang mang tag Revivable
 	since: number,     -- giờ server lúc bắt đầu nằm
 	untilTime: number, -- giờ server tự đứng dậy (= Attribute DownedUntil)
-	total: number,     -- tổng sanity phải mất nếu nằm hết giờ
-	lost: number,      -- đã trừ bao nhiêu
+	hit: number,       -- sanity mất ngay lúc gục
+	lost: number,      -- đã trừ bao nhiêu, gồm cả hit
 	posAt: number,     -- lần cuối ghi DownedPos (giờ server)
 }
 
@@ -53,9 +53,27 @@ local function nightIndex(): number
 	return if typeof(night) == "number" and night >= 1 then night else 1
 end
 
-local function lossForNight(night: number): number
-	local list = Config.Knockdown.SanityLossByNight
-	return list[math.clamp(night, 1, #list)]
+local function pick(list: { number }, index: number): number
+	return list[math.clamp(index, 1, #list)]
+end
+
+-- Người của đêm chưa Dead, tính cả người vừa gục: càng ít người cứu được thì nằm càng ngắn
+local function teamSize(): number
+	local director = services.NightDirector
+	local list = if director then director.Players() else Players:GetPlayers()
+	local count = 0
+	for _, p in list do
+		if services.PlayerState.Get(p) ~= "Dead" then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Sanity mất ngay lúc gục. Đang ở dưới HitLeaves sẵn thì không mất
+local function hitLoss(p: Player, night: number): number
+	local cfg = Config.Knockdown
+	return math.clamp(services.SanityService.Get(p) - cfg.HitLeaves, 0, pick(cfg.HitLossByNight, night))
 end
 
 local function ownerOf(target: Instance): Player?
@@ -92,11 +110,13 @@ local function startDown(p: Player)
 	local t = now()
 	local character = p.Character
 	local night = nightIndex()
+	local team = teamSize()
+	local seconds = pick(Config.Knockdown.DownedSecondsByPlayers, team)
 	local down: Down = {
 		character = character,
 		since = t,
-		untilTime = t + Config.Knockdown.DownedSeconds,
-		total = lossForNight(night),
+		untilTime = t + seconds,
+		hit = hitLoss(p, night),
 		lost = 0,
 		posAt = t,
 	}
@@ -108,7 +128,10 @@ local function startDown(p: Player)
 		CollectionService:AddTag(character, REVIVE_TAG)
 	end
 	services.TelemetryService.Log("Downed", { player = p.UserId, night = night })
-	print(`[Knockdown] {p.Name} nằm bò {Config.Knockdown.DownedSeconds}s, sẽ mất {down.total} sanity (đêm {night})`)
+	print(
+		`[Knockdown] {p.Name} nằm bò {seconds}s, mất ngay {down.hit} sanity rồi −1 mỗi {Config.Knockdown.DrainEverySeconds}s`
+			.. ` (đêm {night}, {team} người)`
+	)
 	KnockdownService.Downed:Fire(p)
 end
 
@@ -141,14 +164,13 @@ function KnockdownService.IsImmune(p: Player): boolean
 	return untilTime ~= nil and now() < untilTime
 end
 
--- Mỗi frame: trừ sanity theo thời gian đã nằm, hết giờ thì tự đứng dậy
+-- Mỗi frame: trừ sanity (cú mất ngay rồi trừ dần theo thời gian đã nằm), hết giờ thì tự đứng dậy
 
 local function update()
 	local t = now()
-	local seconds = Config.Knockdown.DownedSeconds
 	for p, down in downs do
-		local elapsed = math.min(t - down.since, seconds)
-		local due = math.floor(elapsed / seconds * down.total + 1e-6)
+		local elapsed = math.min(t, down.untilTime) - down.since
+		local due = down.hit + math.floor(elapsed / Config.Knockdown.DrainEverySeconds + 1e-6)
 		if due > down.lost then
 			local delta = due - down.lost
 			down.lost = due
@@ -206,7 +228,7 @@ local function registerDebug()
 			any = true
 			print(
 				`[Debug] {p.Name}: nằm, còn {string.format("%.1f", down.untilTime - t)}s`
-					.. ` · đã mất {down.lost}/{down.total} sanity · cứu được: {down.character ~= nil}`
+					.. ` · đã mất {down.lost} sanity (mất ngay {down.hit}) · cứu được: {down.character ~= nil}`
 			)
 		end
 		for p, untilTime in immuneUntil do
