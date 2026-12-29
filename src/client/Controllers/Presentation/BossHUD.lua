@@ -7,7 +7,7 @@
 --     (HUD/Clock.DownedHint).
 --   - Ngay trên thanh túi đồ (HUD/Hotbar): số bộ cả nhóm và lượt, việc của mình. Ẩn tạm khi vòng giữ E
 --     (InteractionPrompt, 75% chiều cao màn hình) đang hiện, để không đè chữ của vòng giữ E trên màn hình thấp.
---   - Giữa màn hình: hết giờ / đánh lại, kết quả.
+--   - Giữa màn hình: bảng cách chơi (đầu lượt 1, BossState.GuideUntil), hết giờ / đánh lại, kết quả.
 --   - Viền gói quân trang trong tầm OUTLINE_RANGE (khi mình còn mang được thêm).
 --   - Thanh tiến độ vùng sáng nổi trên mỗi cầu dao (tag BossSwitch, Attribute BossCharge), vạch ở ZoneLitAt.
 --   - Trong trận tắt phím R/J (sổ nhiệm vụ) và M/Tab (sơ đồ), ẩn 2 nút R, M bên phải màn hình.
@@ -16,6 +16,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 
@@ -37,6 +38,7 @@ local BOTTOM_Y = -122 -- mép dưới khối dưới: ngay trên thanh túi đ�
 -- Co giãn theo màn hình giống HUD/init.updateScale (21/12): trước đây số px cố định nên màn to (game thật toàn màn
 -- hình) thanh túi đồ phóng to đè lên chữ "Uniforms · Lights · Attempt", còn khung Studio nhỏ thì không thấy lỗi.
 local DESIGN_SIZE = Vector2.new(1920, 1080) -- HUD/Util.DesignSize
+local GUIDE_MIN_SCALE = 0.7 -- bảng cách chơi: màn nhỏ (điện thoại) vẫn phải đọc được
 local MIN_SCALE, MAX_SCALE = 0.5, 1.4 -- HUD/Hotbar LOOK.MinScale, HUD/Util.MaxScale
 local HOTBAR_SCALE = 1.5 -- HUD/Hotbar LOOK.Scale: thanh túi đồ phóng thêm bấy nhiêu lần
 
@@ -272,6 +274,39 @@ function BossHUD.Start()
 	local banner = line(middle, "Banner", 48, 40)
 	moveTo(banner, 0)
 
+	-- Bảng cách chơi: chỉ hiện trong GuideSeconds đầu lượt 1
+	local guide = Instance.new("Frame")
+	guide.Name = "Guide"
+	guide.AnchorPoint = Vector2.new(0.5, 1)
+	guide.Position = UDim2.fromScale(0.5, 0.6) -- mép dưới nằm trên phụ đề (Presentation/Story: 0,685)
+	guide.Size = UDim2.fromOffset(760, 240)
+	guide.BackgroundColor3 = Color3.new(0, 0, 0)
+	guide.BackgroundTransparency = 0.3
+	guide.BorderSizePixel = 0
+	guide.Visible = false
+	guide.Parent = gui
+	local guideCorner = Instance.new("UICorner")
+	guideCorner.CornerRadius = UDim.new(0, 6)
+	guideCorner.Parent = guide
+	local guideScale = Instance.new("UIScale")
+	guideScale.Parent = guide
+	local guideLines: { Line } = {}
+	for i, y in { 12, 54, 86, 118, 158, 202 } do
+		local l = line(guide, `Guide{i}`, 30, if i == 1 then 30 else 21)
+		moveTo(l, y)
+		table.insert(guideLines, l)
+	end
+	local function showGuide(seconds: number, need: number, zonesNeed: number)
+		local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		local hold = if touch then "Hold the button" else "Hold E"
+		set(guideLines[1], "HOW TO SURVIVE", INK)
+		set(guideLines[2], `1. Collect {need} uniforms as a team. {hold} to take one.`, INK)
+		set(guideLines[3], `2. {hold} at the breakers. Keep {zonesNeed} lights on at once.`, INK)
+		set(guideLines[4], "3. The gates open. Leave together through the same gate.", INK)
+		set(guideLines[5], "The Shade hunts in the dark. If a shelf shakes, look away.", RED)
+		set(guideLines[6], `The clock starts in {math.ceil(seconds)}s`, LAMP)
+	end
+
 	-- Co giãn: chữ theo tỉ lệ màn hình, khối dưới bám mép trên thanh túi đồ (đã phóng HOTBAR_SCALE)
 	local fit = 1
 	for _, g in { top, bottom, middle } do
@@ -289,6 +324,7 @@ function BossHUD.Start()
 		for _, g in { top, bottom, middle } do
 			(g:FindFirstChild("FitScale") :: UIScale).Scale = fit
 		end
+		guideScale.Scale = math.max(fit, GUIDE_MIN_SCALE)
 		bottom.Position = UDim2.new(0.5, 0, 1, BOTTOM_Y * fit * HOTBAR_SCALE)
 	end
 	rescale()
@@ -325,15 +361,17 @@ function BossHUD.Start()
 		local phase = state:GetAttribute("Phase")
 		local inFight = player:GetAttribute("BossIn") == true and (phase == "Fight" or phase == "Retry")
 		local showResult = phase == "Ended" and endedAt > 0 and os.clock() - endedAt < RESULT_SECONDS
-		local perPlayer = state:GetAttribute("PerPlayer") or 3
+		local maxCarry = state:GetAttribute("MaxCarry") or 3
+		local teamDone = (state:GetAttribute("Got") or 0) >= (state:GetAttribute("Need") or 0)
 		local carrying = player:GetAttribute("BossCarry") or 0
 		setLocked(inFight)
 		for _, board in bars do
 			board.Enabled = inFight
 		end
-		updateOutlines(inFight and phase == "Fight" and carrying < perPlayer)
+		updateOutlines(inFight and phase == "Fight" and carrying < maxCarry and not teamDone)
 		gui.Enabled = inFight or showResult
 		if not gui.Enabled then
+			guide.Visible = false
 			return
 		end
 		refreshRefs()
@@ -345,6 +383,7 @@ function BossHUD.Start()
 			local won = state:GetAttribute("Result") == "Won"
 			top.Visible = false
 			bottom.Visible = false
+			guide.Visible = false
 			set(banner, if won then "Squad 9, dismissed." else "The Shade has won.", if won then OLIVE else RED)
 			return
 		end
@@ -358,6 +397,12 @@ function BossHUD.Start()
 		local escape = state:GetAttribute("EscapeOpen") == true
 
 		local remaining = (state:GetAttribute("EndsAt") or now) - now
+		local guideLeft = (state:GetAttribute("GuideUntil") or 0) - now
+		guide.Visible = phase == "Fight" and guideLeft > 0
+		if guide.Visible then
+			showGuide(guideLeft, need, state:GetAttribute("ZonesNeed") or 0)
+			remaining = math.min(remaining, Config.Boss.FightSeconds) -- đồng hồ đứng yên tới khi bảng tắt
+		end
 		set(clock, fmt(remaining), if remaining <= 30 then RED else INK)
 
 		-- Dòng báo dưới đồng hồ: cắt đèn, mở cổng; dòng trống thì dòng sau dồn lên
@@ -379,7 +424,7 @@ function BossHUD.Start()
 			table.insert(messages, { text = `{what} in {at}s`, color = LAMP })
 		end
 		if escape then
-			table.insert(messages, { text = "Everyone has their uniforms. Leave together through one door.", color = OLIVE })
+			table.insert(messages, { text = "All uniforms collected. Leave together through one door.", color = OLIVE })
 		end
 		for i, l in notices do
 			local m = messages[i]
@@ -398,11 +443,11 @@ function BossHUD.Start()
 		if escape then
 			set(mine, "Get to the same door as everyone else.", OLIVE)
 		elseif got >= need and zonesLit < zonesNeed then
-			set(mine, `Crank the breakers: {zonesNeed} lights on at once.`, LAMP)
-		elseif carrying >= perPlayer then
-			set(mine, `You carry {carrying}/{perPlayer}. Help the others.`, OLIVE)
+			set(mine, `Now the breakers: hold until {zonesNeed} lights are on at once.`, LAMP)
+		elseif carrying >= maxCarry then
+			set(mine, `You carry {carrying}/{maxCarry}. Help the others.`, OLIVE)
 		else
-			set(mine, `You carry {carrying}/{perPlayer}. Stay in the light.`, DIM)
+			set(mine, `Find {need - got} more in the dark. You carry {carrying}/{maxCarry}.`, DIM)
 		end
 
 		if phase == "Retry" then

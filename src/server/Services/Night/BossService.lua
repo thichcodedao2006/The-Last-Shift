@@ -2,11 +2,11 @@
 -- Services/Night/BossService (Nam) · trận boss Shade ở sảnh boss riêng (Workspace.KhuBoss, gấp đôi kho 27)
 -- Luật (Nam chốt 17/12, dựa trên bản thiết kế của Sang):
 --   - Trường gọi BossService.Start(players) sau khi tập hợp. Cả nhóm được đưa tới cửa Bắc sảnh boss.
---   - Mỗi người phải mang đủ Config.Boss.UniformsPerPlayer bộ quân trang (giữ E nhặt). Gói không gắn tên: ai nhặt
---     cũng được, mỗi người mang tối đa UniformsPerPlayer. Tốc độ người chơi trong trận theo số bộ đang mang
+--   - Cả nhóm phải mang đủ tổng Config.Boss.UniformsNeed[số người] bộ quân trang (giữ E nhặt, Tiến 29/12). Gói không
+--     gắn tên: ai nhặt cũng được, mỗi người mang tối đa MaxCarry. Trong map luôn dư ExtraOnFloor bộ. Tốc độ người chơi trong trận theo số bộ đang mang
 --     (Config.Boss.CarrySpeed, MovementService.AddSpeed: đi lẫn chạy).
 --   - Bị gục (Shade bắt hoặc đồ bị ám hù) thì rơi DropOnDown bộ tại chỗ, số còn lại về điểm cũ (góp ý 20/12).
---   - Mọi người đủ bộ VÀ cùng lúc có Config.Boss.ZonesToWin vùng sáng (góp ý 20/12): 2 cổng (Bắc, Nam) mở. Cả nhóm
+--   - Cả nhóm đủ bộ VÀ cùng lúc có Config.Boss.ZonesToWin vùng sáng (góp ý 20/12): 2 cổng (Bắc, Nam) mở. Cả nhóm
 --     cùng đứng trong vùng thoát của MỘT cổng thì thắng.
 --   - Hết Config.Boss.FightSeconds: thua lượt. Được đánh lại Config.Boss.MaxAttempts - 1 lần (về cửa, sanity như lúc
 --     vào trận, quân trang, đèn, cổng, đồ bị ám đặt lại). Hết lượt thì thua.
@@ -15,7 +15,7 @@
 --   - Shade: quái MonsterAI loại "Shade_<nấc>" (Config.Shade_<nấc>), hành vi riêng qua
 --     MonsterAI.SetBehavior: chỉ lượn ở điểm tối, không dí người đứng trong sáng; đứng trúng chỗ sáng thì nhảy ra điểm
 --     tối gần nhất. Mạnh dần:
---       · Nấc theo số bộ cả nhóm đang mang (góp ý 20/12, Config.Boss.ShadeVsRun): solo cầm 1 bộ thì Shade chạy bằng
+--       · Nấc theo số bộ cả nhóm đang mang (góp ý 20/12, Config.Boss.ShadeVsRun): càng nhiều bộ thì Shade chạy càng sát
 --         người chơi. Lên xuống theo số bộ (đổi sang loại quái nấc mới tại chỗ).
 --       · Ăn đèn: Shade đứng ở mép vùng sáng của một đèn (không phải đèn cửa) ShadeEatSeconds thì đèn chập rồi tắt
 --         (bật lại được ở cầu dao).
@@ -36,7 +36,7 @@
 --     (IsLit), vì LightingService chỉ đọc tag LightZone lúc khởi động.
 -- Kết thúc: BossService.Ended:Fire(won, reason) với reason "Done" | "Timeout" | "NoPlayers" | "Stopped".
 -- HUD đọc Attribute của ReplicatedStorage.BossState và BossIn, BossCarry trên Player.
--- Lệnh debug (Studio): /debug boss start | win | lose | stop | fill (mình mang đủ bộ) | lights (vặn đầy mọi vùng)
+-- Lệnh debug (Studio): /debug boss start | win | lose | stop | fill (mình mang đủ phần còn thiếu, tối đa MaxCarry) | lights (vặn đầy mọi vùng)
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -790,7 +790,7 @@ local function setup()
 		Text = "Take uniform",
 		DoneSound = true,
 		CanUse = function(p: Player, _target: Instance): boolean
-			return fighting and inFight[p] == true and (carry[p] or 0) < B.UniformsPerPlayer
+			return fighting and inFight[p] == true and (carry[p] or 0) < B.MaxCarry and held() < need
 		end,
 		OnComplete = function(p: Player, target: Instance)
 			BossService._Pick(p, target)
@@ -848,6 +848,10 @@ local function setup()
 		if i then
 			table.remove(roster, i)
 		end
+		if fighting and i and #roster > 0 then -- bớt người: tính lại số bộ cần, rải bù bộ người đó mang theo
+			need = byCount(B.UniformsNeed)
+			refill()
+		end
 		if fighting and #roster == 0 then
 			BossService._Finish(false, "NoPlayers")
 		end
@@ -859,7 +863,7 @@ end
 local function publish()
 	state:SetAttribute("Need", need)
 	state:SetAttribute("Got", held())
-	state:SetAttribute("PerPlayer", B.UniformsPerPlayer)
+	state:SetAttribute("MaxCarry", B.MaxCarry)
 	state:SetAttribute("EscapeOpen", escapeOpen)
 	state:SetAttribute("Attempt", attempt)
 	state:SetAttribute("MaxAttempts", B.MaxAttempts)
@@ -984,13 +988,9 @@ local function startCut()
 	print(`[BossService] báo cắt đèn {table.concat(ids, ", ")} sau {B.CutWarnSeconds} giây`)
 end
 
+-- Cả nhóm đang mang đủ tổng số bộ
 local function allCarrying(): boolean
-	for _, p in roster do
-		if (carry[p] or 0) < B.UniformsPerPlayer then
-			return false
-		end
-	end
-	return #roster > 0
+	return #roster > 0 and held() >= need
 end
 
 -- Cả nhóm đứng trong vùng thoát của cùng một cổng
@@ -1252,12 +1252,12 @@ local function tick()
 		end
 	end
 
-	-- Mọi người đủ bộ và đủ vùng sáng: mở cổng (mở rồi thì để mở tới hết lượt)
+	-- Cả nhóm đủ bộ và đủ vùng sáng: mở cổng (mở rồi thì để mở tới hết lượt)
 	if not escapeOpen and allCarrying() and zonesLit() >= byCount(B.ZonesToWin) then
 		escapeOpen = true
 		setGatesOpen(true)
 		state:SetAttribute("ShadePhaseAt", now())
-		print("[BossService] mọi người đủ quân trang, đủ vùng sáng: mở cổng Bắc, Nam")
+		print("[BossService] cả nhóm đủ quân trang, đủ vùng sáng: mở cổng Bắc, Nam")
 		-- Nấc cuối: Shade không sợ sáng, vẫn dí như quái thường (tìm đường, tường che tầm nhìn)
 		phase = #B.ShadeVsRun - 1
 		spawnShade(if shade and shade.Parent then shade:GetPivot() else nil)
@@ -1332,7 +1332,9 @@ runAttempt = function(n: number)
 		task.spawn(sendToDoor, p, i)
 	end
 	spawnShade()
-	fightStart = now()
+	-- Lượt đầu chừa GuideSeconds đọc bảng cách chơi (BossHUD): đồng hồ, lịch cắt đèn tính từ sau đó
+	fightStart = now() + (if n == 1 then B.GuideSeconds else 0)
+	state:SetAttribute("GuideUntil", if n == 1 then fightStart else 0)
 	endsAt = fightStart + B.FightSeconds
 	state:SetAttribute("Phase", "Fight")
 	state:SetAttribute("RetryAt", 0)
@@ -1370,7 +1372,7 @@ function BossService.Start(players: { Player }?)
 		warn("[BossService] Start không có người chơi")
 		return
 	end
-	need = #roster * B.UniformsPerPlayer
+	need = byCount(B.UniformsNeed)
 	fighting = true
 	state:SetAttribute("Result", "")
 	runAttempt(1)
@@ -1394,7 +1396,7 @@ function BossService._Pick(p: Player, target: Instance)
 		return
 	end
 	local n = carry[p] or 0
-	if n >= B.UniformsPerPlayer then
+	if n >= B.MaxCarry or held() >= need then
 		return
 	end
 	carry[p] = n + 1
@@ -1406,7 +1408,7 @@ function BossService._Pick(p: Player, target: Instance)
 		services.NoiseService.Emit(target.Position, B.PickNoise, "task", p) -- Shade nghe được, tới xem
 	end
 	target:Destroy()
-	print(`[BossService] {p.Name} mang {carry[p]}/{B.UniformsPerPlayer} bộ (cả nhóm {held()}/{need})`)
+	print(`[BossService] {p.Name} mang {carry[p]}/{B.MaxCarry} bộ (cả nhóm {held()}/{need})`)
 	refill()
 	publish()
 end
@@ -1470,7 +1472,7 @@ function BossService.Init(s: { [string]: any })
 			elseif action == "stop" then
 				BossService.Stop()
 			elseif action == "fill" and fighting and inFight[p] then
-				carry[p] = B.UniformsPerPlayer
+				carry[p] = math.clamp(need - held() + (carry[p] or 0), 0, B.MaxCarry)
 				applySpeed(p)
 				refill()
 			elseif action == "lights" and fighting then

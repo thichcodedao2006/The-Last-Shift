@@ -15,6 +15,8 @@
 --   Audio.Attach(id, parent) → Handle?     âm 3D gắn trên BasePart/Attachment, đi theo vật
 --   Audio.SetGroupVolume(group, v), Audio.GetGroupVolume(group)
 --   Audio.WarmStinger(id)                  tải sẵn âm 2D lúc vào game (gọi trước Start cũng được)
+--   Audio.Speak(text, voice, scale) → Handle?  giọng máy đọc câu chữ (StoryDefs.Voices), không vị trí
+--   Audio.PrepareSpeech(text, voice)      tạo sẵn giọng cho câu sắp đọc (Roblox giới hạn 1 + 6 × số người, câu mỗi phút)
 --   Audio.PlayStinger(id)                  phát âm 2D đã tải sẵn ngay lập tức (chưa tải xong thì như Play2D)
 --   Handle:Stop(fade?), Handle:SetVolume(scale), Handle:IsPlaying()
 local Players = game:GetService("Players")
@@ -23,9 +25,11 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local AudioDefs = require(ReplicatedStorage.Shared.Defs.AudioDefs)
+local StoryDefs = require(ReplicatedStorage.Shared.Defs.StoryDefs)
 local Trove = require(ReplicatedStorage.Shared.Util.Trove)
 
 type Sound = AudioDefs.Sound
+type Voice = StoryDefs.Voice
 
 export type Handle = {
 	Stop: (self: Handle, fade: number?) -> (),
@@ -40,6 +44,7 @@ type Live = { player: AudioPlayer, def: Sound, scale: number }
 
 local Audio = {}
 
+local SPEECH_WAIT = 3 -- giây: giọng máy tạo lâu hơn thế thì bỏ, chữ đã qua rồi
 local FADE_SECONDS = 0.3 -- đổi âm lặp của quái: nhỏ dần âm cũ trong bấy nhiêu giây
 local LOAD_TIMEOUT = 10 -- giây: file chưa tải xong thì cảnh báo và dọn
 local OUTPUT_WAIT = 5 -- giây: chờ engine tạo SoundService.AudioDeviceOutput
@@ -49,6 +54,7 @@ local player = Players.LocalPlayer
 local warned: { [string]: boolean } = {}
 local groupVolume: { [string]: number } = table.clone(AudioDefs.GroupVolumes)
 local live: { [Live]: boolean } = {}
+local speech: { [string]: AudioTextToSpeech } = {} -- câu đã tạo giọng sẵn, chờ đọc
 local deviceOutput: AudioDeviceOutput? = nil
 local monsterTroves: { [Model]: Trove.Trove } = {}
 local pendingKind: { [Model]: RBXScriptConnection } = {}
@@ -227,6 +233,76 @@ function Audio.Play2D(id: string): Handle?
 	connect(entry.player, getOutput())
 	playWhenReady(id, entry, entry.player)
 	return makeHandle(entry, entry.player)
+end
+
+-- Giọng máy. Tạo giọng ngay lúc dựng; hỏng (quá giới hạn, mất mạng) thì ghi Attribute Failed, chỉ mất tiếng, chữ vẫn hiện
+local function newSpeech(text: string, voice: Voice): AudioTextToSpeech
+	local tts = Instance.new("AudioTextToSpeech")
+	tts.Name = "Speech"
+	tts.AutoLocalize = false
+	tts.VoiceId = voice.VoiceId
+	tts.Pitch = voice.Pitch or 0
+	tts.Speed = voice.Speed or 1
+	tts.Text = text
+	tts.Parent = SoundService
+	connect(tts, getOutput())
+	task.spawn(function()
+		local ok, status = pcall(function()
+			return tts:LoadAsync()
+		end)
+		if not ok or status ~= Enum.AssetFetchStatus.Success then
+			tts:SetAttribute("Failed", true)
+			warnOnce("speech", `[Audio] Không tạo được giọng máy: {status}`)
+		end
+	end)
+	return tts
+end
+
+local function speechKey(text: string, voice: Voice): string
+	return `{voice.VoiceId}|{voice.Pitch or 0}|{text}`
+end
+
+function Audio.PrepareSpeech(text: string, voice: Voice)
+	local key = speechKey(text, voice)
+	if speech[key] == nil then
+		speech[key] = newSpeech(text, voice)
+	end
+end
+
+function Audio.Speak(text: string, voice: Voice, scale: number?): Handle?
+	local key = speechKey(text, voice)
+	local tts = speech[key]
+	speech[key] = nil
+	if tts == nil or tts:GetAttribute("Failed") == true then
+		if tts then
+			tts:Destroy()
+		end
+		tts = newSpeech(text, voice)
+	end
+	local entry: Live = { player = tts :: any, def = { Asset = "", Volume = voice.Volume }, scale = scale or 1 }
+	tts.Volume = volumeOf(entry)
+	live[entry] = true
+	tts.Destroying:Connect(function()
+		live[entry] = nil
+	end)
+	tts.Ended:Once(function()
+		tts:Destroy()
+	end)
+	task.spawn(function()
+		local giveUpAt = os.clock() + SPEECH_WAIT
+		while not tts.IsLoaded and tts:GetAttribute("Failed") ~= true and os.clock() < giveUpAt do
+			task.wait(0.05)
+		end
+		if not tts:IsDescendantOf(game) then
+			return -- đã Stop trong lúc chờ
+		end
+		if tts.IsLoaded then
+			tts:Play()
+		else
+			tts:Destroy()
+		end
+	end)
+	return makeHandle(entry, tts)
 end
 
 -- Âm 3D gắn trên BasePart hoặc Attachment, đi theo vật. Âm một lần tự dọn khi phát xong;

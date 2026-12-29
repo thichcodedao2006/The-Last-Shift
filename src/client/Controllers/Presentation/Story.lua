@@ -27,6 +27,7 @@ type Entry = { cue: Cue, at: number, panelUntil: number? } -- at: câu kế ti�
 local Story = {}
 
 local STORY = Config.Story
+local PREPARE_NEXT_DELAY = 1.5 -- giây: câu đang nói tạo giọng xong rồi mới tạo câu kế
 
 -- Thông số hình ảnh (px trên khung thiết kế 1920×1080), không phải số cân bằng game
 local LOOK = {
@@ -201,6 +202,19 @@ local function playSound(id: string?)
 	end
 end
 
+-- Giọng máy khi câu chưa có file tiếng. Người nói không có trong StoryDefs.Voices thì im
+local function voiceOf(cue: Cue, line: StoryDefs.Line): (StoryDefs.Voice?, string)
+	local who = line.SayAs or line.Speaker or cue.Speaker
+	return if who then StoryDefs.Voices[who] else nil, line.Say or line.En
+end
+
+local function speak(who: string, text: string)
+	local voice = StoryDefs.Voices[who]
+	if voice and controllers.Audio then
+		controllers.Audio.Speak(text, voice)
+	end
+end
+
 -- Hàng đợi phụ đề ---------------------------------------------------------------
 
 local function nightNumber(): number
@@ -223,7 +237,7 @@ local function push(cue: Cue)
 	end
 	local worth = hasSound(cue.Voice)
 	for _, line in cue.Lines do
-		worth = worth or line.En ~= ""
+		worth = worth or line.En ~= "" or line.Say ~= nil
 	end
 	if worth then
 		played[cue.Id] = true
@@ -305,10 +319,29 @@ local function talk(entry: Entry)
 		if line.En ~= "" then
 			setSubtitle(line.Speaker or cue.Speaker, line.En, cue.Echo == true)
 		end
+		local spoken: any = nil
+		if not hasSound(cue.Voice) and controllers.Audio then
+			local voice, text = voiceOf(cue, line)
+			if voice and text ~= "" then
+				spoken = controllers.Audio.Speak(text, voice, if cue.Echo then STORY.EchoVoiceVolume else 1)
+			end
+			local following = cue.Lines[entry.at]
+			if following then
+				local nextVoice, nextText = voiceOf(cue, following)
+				if nextVoice and nextText ~= "" then
+					-- Tạo hai giọng cùng lúc thì Roblox từ chối câu sau
+					task.delay(PREPARE_NEXT_DELAY, controllers.Audio.PrepareSpeech, nextText, nextVoice)
+				end
+			end
+		end
 		local untilAt = os.clock() + line.Seconds
-		while os.clock() < untilAt do
+		-- Giọng máy chưa đọc xong thì giữ chữ thêm chút
+		while os.clock() < untilAt or (spoken and spoken:IsPlaying() and os.clock() < untilAt + STORY.VoiceExtraSeconds) do
 			task.wait(0.1)
 			if started ~= generation then
+				if spoken then
+					spoken:Stop(0.3)
+				end
 				return -- hết đêm: chỗ gọi đã dọn chữ
 			end
 		end
@@ -488,7 +521,11 @@ local function onRollCallDone()
 		return
 	end
 	playSound(StoryDefs.RollCall.Sound)
-	playSound(StoryDefs.RollCall.Voice)
+	if hasSound(StoryDefs.RollCall.Voice) then
+		playSound(StoryDefs.RollCall.Voice)
+	else
+		speak(StoryDefs.RollCall.SayAs, StoryDefs.RollCall.Say)
+	end
 	local token = openCard(StoryDefs.RollCall.Name)
 	if not holdCard(token, spec.NameSeconds) then
 		return
@@ -502,18 +539,16 @@ end
 
 -- Trận boss ---------------------------------------------------------------------
 
--- Bộ thứ `carry` của mình là đồ của ai: chia đều bảy tên theo thứ tự người trong trận
-local function packOwner(carry: number): string
-	local ids: { number } = {}
+-- Bộ vừa nhặt là đồ của ai: bộ thứ mấy của cả nhóm thì lấy tên thứ mấy trong bảy tên
+local function packOwner(): string
+	local total = 0
 	for _, p in Players:GetPlayers() do
-		if p:GetAttribute("BossIn") == true then
-			table.insert(ids, p.UserId)
+		local count = p:GetAttribute("BossCarry")
+		if p:GetAttribute("BossIn") == true and type(count) == "number" then
+			total += count
 		end
 	end
-	table.sort(ids)
-	local rank = table.find(ids, player.UserId) or 1
-	local index = (rank - 1) * Config.Boss.UniformsPerPlayer + carry - 1
-	return StoryDefs.Squad[index % #StoryDefs.Squad + 1]
+	return StoryDefs.Squad[(math.max(total, 1) - 1) % #StoryDefs.Squad + 1]
 end
 
 local function watchBoss(boss: Instance)
@@ -524,6 +559,9 @@ local function watchBoss(boss: Instance)
 		if fighting() then
 			dropEchoes()
 			push(StoryDefs.Boss.Start)
+			if boss:GetAttribute("Attempt") == 1 then
+				task.spawn(controllers.StoryScreen.PrepareEnding)
+			end
 		end
 	end)
 	for name, cue in { CutWarn = StoryDefs.Boss.Planes, CutOff = StoryDefs.Boss.LightsOut } do
@@ -545,7 +583,7 @@ local function watchBoss(boss: Instance)
 				Id = `ST_BOSS_TAKE_{takes}`,
 				Priority = 3,
 				Urgent = true,
-				Lines = { { En = string.gsub(StoryDefs.Boss.Take, "{name}", packOwner(carry)), Vi = "", Seconds = 2.6 } },
+				Lines = { { En = string.gsub(StoryDefs.Boss.Take, "{name}", packOwner()), Vi = "", Seconds = 2.6 } },
 			})
 		end
 		lastCarry = carry
@@ -588,7 +626,11 @@ local function onEnded()
 			line = defs.SomeLost
 		end
 	end
-	playSound(line.Voice)
+	if hasSound(line.Voice) then
+		playSound(line.Voice)
+	else
+		speak(line.Speaker, line.En)
+	end
 	setSubtitle(line.Speaker, line.En, false)
 	local question = defs.Question[nightNumber()]
 	if question then
