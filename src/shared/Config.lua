@@ -1161,7 +1161,8 @@ Config.Story = {
 -- Trận boss Shade (Nam · Services/Night/BossService). Số gốc theo bản thiết kế của Sang ("Trận boss Shade kho 27"),
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
 Config.Boss = {
-	FightSeconds = 330,             -- ✻ đồng hồ trận 5:30 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12; 4:00 → 4:30, 21/12; 4:30 → 5:30, dễ hơn 29/12)
+	FightSeconds = 240,             -- ✻ đồng hồ trận 4:00 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12; 4:00 → 4:30, 21/12; 4:30 → 4:00, Tiến 29/12)
+	GuideSeconds = 12,              -- ✻ lượt đầu: bảng cách chơi hiện bấy nhiêu giây, xong đồng hồ trận và lịch cắt đèn mới chạy
 	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
 	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
 	TickSeconds = 0.1,

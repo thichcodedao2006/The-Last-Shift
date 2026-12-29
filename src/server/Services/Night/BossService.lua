@@ -1332,7 +1332,9 @@ runAttempt = function(n: number)
 		task.spawn(sendToDoor, p, i)
 	end
 	spawnShade()
-	fightStart = now()
+	-- Lượt đầu chừa GuideSeconds đọc bảng cách chơi (BossHUD): đồng hồ, lịch cắt đèn tính từ sau đó
+	fightStart = now() + (if n == 1 then B.GuideSeconds else 0)
+	state:SetAttribute("GuideUntil", if n == 1 then fightStart else 0)
 	endsAt = fightStart + B.FightSeconds
 	state:SetAttribute("Phase", "Fight")
 	state:SetAttribute("RetryAt", 0)
