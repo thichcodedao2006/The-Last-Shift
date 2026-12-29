@@ -11,6 +11,7 @@ local DeepFreeze = require(script.Parent.Parent.Util.DeepFreeze)
 
 export type Sound = {
 	Asset: string | { string }, -- "rbxassetid://…", hoặc danh sách để bốc ngẫu nhiên
+	Region: { number }?, -- { giây đầu, giây cuối }: chỉ phát đoạn này của file (nhiều câu thoại chung một file)
 	Volume: number?, -- mặc định 1
 	Looping: boolean?, -- mặc định false: phát một lần rồi tự dọn
 	Group: string?, -- nhóm âm lượng trong GroupVolumes, mặc định "SFX"
@@ -32,6 +33,11 @@ export type NightMusic = {
 	Main: { string }, -- phát ngẫu nhiên theo khoảng nghỉ (kiểu Minecraft)
 	NearMonster: { string }, -- chỉ bật khi có quái ở gần
 }
+
+-- Giọng thoại (Qwen3-TTS, Tiến 30/12): nhiều câu chung một file, mỗi câu một Region. File gốc: squad9_chu_tu.ogg và
+-- squad9_tieng_vong.ogg. Để "" thì StoryDefs đọc bằng giọng máy của Roblox (Voices)
+local VOICE_TU = ""
+local VOICE_ECHO = ""
 
 local Sounds: { [string]: Sound } = {
 	-- Guard
@@ -208,6 +214,71 @@ local Sounds: { [string]: Sound } = {
 	Hu_MaRu = { Asset = "", Volume = 0.8, Looping = true, MinDistance = 4, MaxDistance = 60 }, -- tiếng rú lặp khi ma đuổi
 	Hu_KenTapHop = { Asset = "", Volume = 0.7, Group = "Ambience" }, -- 2D: kèn tập hợp vang xa, 4–6 giây (dùng kèn, không dùng còi để khỏi lẫn với Guard)
 	Hu_BuocDeuXa = { Asset = "", Volume = 0.6, Group = "Ambience" }, -- 2D: cả trung đội bước đều ở xa, 6–10 giây
+
+	-- Lời dẫn mở màn Đêm 1
+	VO_MO_01 = { Asset = VOICE_TU, Region = { 0.50, 7.98 }, Volume = 1.5, Group = "Voice" },
+	VO_MO_02 = { Asset = VOICE_TU, Region = { 8.50, 14.46 }, Volume = 1.5, Group = "Voice" },
+	VO_MO_03 = { Asset = VOICE_TU, Region = { 14.98, 20.88 }, Volume = 1.5, Group = "Voice" },
+	VO_MO_04 = { Asset = VOICE_TU, Region = { 21.40, 26.02 }, Volume = 1.5, Group = "Voice" },
+	VO_MO_05 = { Asset = VOICE_TU, Region = { 26.54, 33.19 }, Volume = 1.5, Group = "Voice" },
+	-- Chú Tư: băng cassette, cuối đêm, gọi tên ở màn kết
+	VO_TU_01 = { Asset = VOICE_TU, Region = { 33.71, 56.10 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_02 = { Asset = VOICE_TU, Region = { 81.65, 86.83 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_03 = { Asset = VOICE_TU, Region = { 87.35, 91.65 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_04 = { Asset = VOICE_TU, Region = { 56.62, 68.58 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_05 = { Asset = VOICE_TU, Region = { 69.10, 81.13 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_06_AN = { Asset = VOICE_TU, Region = { 106.66, 109.11 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_06_BAO = { Asset = VOICE_TU, Region = { 92.17, 94.00 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_06_KHOA = { Asset = VOICE_TU, Region = { 99.31, 101.54 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_06_LUC = { Asset = VOICE_TU, Region = { 94.52, 96.34 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_06_MAI = { Asset = VOICE_TU, Region = { 102.06, 103.81 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_06_TIN = { Asset = VOICE_TU, Region = { 96.86, 98.79 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_06_TUNG = { Asset = VOICE_TU, Region = { 104.33, 106.14 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_07 = { Asset = VOICE_TU, Region = { 109.63, 116.36 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_08 = { Asset = VOICE_TU, Region = { 116.88, 124.01 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_09 = { Asset = VOICE_TU, Region = { 140.85, 146.56 }, Volume = 1.5, Group = "Voice" },
+	VO_TU_10 = { Asset = VOICE_TU, Region = { 147.08, 151.67 }, Volume = 1.5, Group = "Voice" },
+	-- Bảy người đáp ở màn kết
+	VO_CO_AN = { Asset = VOICE_TU, Region = { 137.59, 140.33 }, Volume = 1.3, Group = "Voice" },
+	VO_CO_BAO = { Asset = VOICE_TU, Region = { 124.53, 126.36 }, Volume = 1.3, Group = "Voice" },
+	VO_CO_KHOA = { Asset = VOICE_TU, Region = { 130.99, 132.60 }, Volume = 1.3, Group = "Voice" },
+	VO_CO_LUC = { Asset = VOICE_TU, Region = { 126.89, 128.43 }, Volume = 1.3, Group = "Voice" },
+	VO_CO_MAI = { Asset = VOICE_TU, Region = { 133.12, 134.82 }, Volume = 1.3, Group = "Voice" },
+	VO_CO_TIN = { Asset = VOICE_TU, Region = { 128.95, 130.47 }, Volume = 1.3, Group = "Voice" },
+	VO_CO_TUNG = { Asset = VOICE_TU, Region = { 135.34, 137.07 }, Volume = 1.3, Group = "Voice" },
+	-- Tiếng vọng của đêm cũ (_N1 là bản nghẹt của Đêm 1)
+	VO_DA_01 = { Asset = VOICE_ECHO, Region = { 0.50, 6.40 }, Volume = 0.9, Group = "Voice" },
+	VO_DA_01_N1 = { Asset = VOICE_ECHO, Region = { 146.74, 152.64 }, Volume = 0.7, Group = "Voice" },
+	VO_DA_02 = { Asset = VOICE_ECHO, Region = { 6.92, 12.26 }, Volume = 0.9, Group = "Voice" },
+	VO_DA_02_N1 = { Asset = VOICE_ECHO, Region = { 153.16, 158.50 }, Volume = 0.7, Group = "Voice" },
+	VO_DA_03 = { Asset = VOICE_ECHO, Region = { 12.78, 19.43 }, Volume = 0.9, Group = "Voice" },
+	VO_DA_03_N1 = { Asset = VOICE_ECHO, Region = { 159.02, 165.67 }, Volume = 0.7, Group = "Voice" },
+	VO_DA_04 = { Asset = VOICE_ECHO, Region = { 19.95, 26.70 }, Volume = 0.9, Group = "Voice" },
+	VO_DA_04_N1 = { Asset = VOICE_ECHO, Region = { 166.19, 172.94 }, Volume = 0.7, Group = "Voice" },
+	VO_DA_05 = { Asset = VOICE_ECHO, Region = { 27.22, 33.11 }, Volume = 0.9, Group = "Voice" },
+	VO_DA_05_N1 = { Asset = VOICE_ECHO, Region = { 173.46, 179.35 }, Volume = 0.7, Group = "Voice" },
+	VO_DA_06 = { Asset = VOICE_ECHO, Region = { 33.63, 41.06 }, Volume = 0.9, Group = "Voice" },
+	VO_DA_06_N1 = { Asset = VOICE_ECHO, Region = { 179.87, 187.30 }, Volume = 0.7, Group = "Voice" },
+	VO_DA_07 = { Asset = VOICE_ECHO, Region = { 41.58, 48.18 }, Volume = 0.9, Group = "Voice" },
+	-- Loa sân, bộ đàm
+	VO_LOA_01 = { Asset = VOICE_ECHO, Region = { 48.70, 55.54 }, Volume = 1.3, Group = "Voice" },
+	VO_LOA_03 = { Asset = VOICE_ECHO, Region = { 56.06, 60.28 }, Volume = 1.3, Group = "Voice" },
+	VO_LOA_04 = { Asset = VOICE_ECHO, Region = { 60.80, 65.78 }, Volume = 1.3, Group = "Voice" },
+	VO_LOA_05 = { Asset = VOICE_ECHO, Region = { 66.30, 69.84 }, Volume = 1.3, Group = "Voice" },
+	VO_LOA_06 = { Asset = VOICE_ECHO, Region = { 70.36, 79.34 }, Volume = 1.3, Group = "Voice" },
+	-- Trận boss
+	VO_BAO_01 = { Asset = VOICE_ECHO, Region = { 79.86, 85.18 }, Volume = 1.5, Group = "Voice" },
+	VO_LAY_AN = { Asset = VOICE_ECHO, Region = { 113.02, 117.02 }, Volume = 1.3, Group = "Voice" },
+	VO_LAY_BAO = { Asset = VOICE_ECHO, Region = { 85.70, 89.95 }, Volume = 1.3, Group = "Voice" },
+	VO_LAY_KHOA = { Asset = VOICE_ECHO, Region = { 99.44, 103.40 }, Volume = 1.3, Group = "Voice" },
+	VO_LAY_LUC = { Asset = VOICE_ECHO, Region = { 90.47, 94.36 }, Volume = 1.3, Group = "Voice" },
+	VO_LAY_MAI = { Asset = VOICE_ECHO, Region = { 103.92, 107.99 }, Volume = 1.3, Group = "Voice" },
+	VO_LAY_TIN = { Asset = VOICE_ECHO, Region = { 94.88, 98.92 }, Volume = 1.3, Group = "Voice" },
+	VO_LAY_TUNG = { Asset = VOICE_ECHO, Region = { 108.51, 112.50 }, Volume = 1.3, Group = "Voice" },
+	-- Giấy tờ nhặt được
+	ST_N1_FILE07 = { Asset = VOICE_ECHO, Region = { 117.54, 124.95 }, Volume = 1.5, Group = "Voice" },
+	ST_N2_LETTER = { Asset = VOICE_ECHO, Region = { 140.32, 146.22 }, Volume = 1.5, Group = "Voice" },
+	ST_N2_ROSTER = { Asset = VOICE_ECHO, Region = { 125.47, 139.80 }, Volume = 1.5, Group = "Voice" },
 }
 
 local Monsters: { [string]: MonsterAudio } = {
@@ -351,10 +422,43 @@ local Footsteps: { [string]: string } = {
 -- Âm lượng mặc định của từng nhóm (0–1). Master nhân với mọi nhóm.
 
 
+-- Chuỗi hiệu ứng cho giọng máy (StoryDefs.Voices.Effect): nối lần lượt từ giọng tới loa. Giọng thu sẵn thì đã xử lý
+-- trong file, không dùng bảng này. Tail: số giây còn vang sau khi đọc xong
+export type VoiceEffect = { Tail: number, Chain: { { Class: string, Set: { [string]: any } } } }
+local VoiceEffects: { [string]: VoiceEffect } = {
+	-- Băng cassette của chú Tư: mất tiếng trầm và tiếng cao, hơi rè
+	Tape = { Tail = 0.6, Chain = {
+		{ Class = "AudioFilter", Set = { FilterType = Enum.AudioFilterType.Highpass12dB, Frequency = 170 } },
+		{ Class = "AudioFilter", Set = { FilterType = Enum.AudioFilterType.Lowpass12dB, Frequency = 4300 } },
+		{ Class = "AudioDistortion", Set = { Level = 0.2 } },
+		{ Class = "AudioReverb", Set = { DecayTime = 0.6, WetLevel = -15 } },
+	} },
+	-- Loa sân: tiếng mỏng, vỡ, dội lại từ các toà nhà
+	Loudspeaker = { Tail = 2.5, Chain = {
+		{ Class = "AudioFilter", Set = { FilterType = Enum.AudioFilterType.Highpass24dB, Frequency = 430 } },
+		{ Class = "AudioFilter", Set = { FilterType = Enum.AudioFilterType.Lowpass24dB, Frequency = 3500 } },
+		{ Class = "AudioDistortion", Set = { Level = 0.5 } },
+		{ Class = "AudioEcho", Set = { DelayTime = 0.17, Feedback = 0.32, WetLevel = -7 } },
+		{ Class = "AudioReverb", Set = { DecayTime = 2.2, WetLevel = -12 } },
+	} },
+	-- Bộ đàm
+	Radio = { Tail = 0.3, Chain = {
+		{ Class = "AudioFilter", Set = { FilterType = Enum.AudioFilterType.Highpass24dB, Frequency = 480 } },
+		{ Class = "AudioFilter", Set = { FilterType = Enum.AudioFilterType.Lowpass24dB, Frequency = 2900 } },
+		{ Class = "AudioDistortion", Set = { Level = 0.45 } },
+	} },
+	-- Tiếng vọng của đêm cũ: tối, vang dài
+	Ghost = { Tail = 4, Chain = {
+		{ Class = "AudioFilter", Set = { FilterType = Enum.AudioFilterType.Lowpass12dB, Frequency = 3000 } },
+		{ Class = "AudioReverb", Set = { DecayTime = 4.5, WetLevel = -3, DryLevel = -3, HighCutFrequency = 4500 } },
+	} },
+}
+
 -- Âm lượng mặc định của từng nhóm (0–1). Master nhân với mọi nhóm.
 local GroupVolumes: { [string]: number } = {
 	Master = 1,
 	SFX = 1,
+	Voice = 1, -- lời thoại
 	Monster = 1,
 	UI = 1,
 	Ambience = 1,
@@ -364,6 +468,7 @@ local GroupVolumes: { [string]: number } = {
 return DeepFreeze({
 	Sounds = Sounds,
 	Monsters = Monsters,
+	VoiceEffects = VoiceEffects,
 	GroupVolumes = GroupVolumes,
 	Objects = Objects,
 	Doors = Doors,
