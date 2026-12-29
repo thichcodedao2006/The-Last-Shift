@@ -134,6 +134,31 @@ Config.Stamina = {
 	CrawlSpeed = 4,               -- nằm bò
 	RunSeconds = 15,              -- chạy liên tục tối đa 15 giây
 	RefillSeconds = 9,            -- hồi từ 0 lên đầy mất 9 giây
+	MaxRunBoost = 1.35,           -- trần tăng tốc lúc chạy, tính chung chỉ số nhân vật và đồ (Bảy Chọ dùng băng cổ chân)
+}
+
+-- Chỉ số riêng của từng nhân vật (GDD v1.0 mục 2.6, Tiến 30/12). Khoá trùng Defs/RoleDefs; chỉ số không ghi thì bằng 1.
+-- RoleService.Stat đọc bảng này:
+--   MaxSanity       × sanity tối đa (100)
+--   RunSpeed        × tốc độ chạy (20)
+--   StaminaDuration × số giây chạy liền (15)
+--   StaminaRefill   × tốc độ hồi stamina
+--   RestRatio       chạy cạn sức thì hồi tới phần này của thanh là chạy lại được (1 = phải hồi đầy)
+--   RunNoise        × tầm quái nghe thấy lúc chạy
+Config.Roles = {
+	ThayCung = { MaxSanity = 1.25 },                            -- 125 sanity
+	BayCho = { RunSpeed = 1.2, StaminaDuration = 0.6 },         -- chạy 24 stud/giây, chỉ được 9 giây
+	Takudo = {                                                  -- quái nghe trong 15 stud thay vì 25, chạy được 18,75 giây
+		RunNoise = 0.6, StaminaDuration = 1.25, StaminaRefill = 1.25,
+		RestRatio = 0.15,                                       -- ✻ cạn thì thở chừng 1 giây rồi chạy tiếp
+	},
+	VuaSinhTon = {},                                            -- xem SelfSave
+} :: { [string]: { [string]: number } }
+-- Vua Sinh Tồn: bị quái bắt thì tự thoát, không nằm bò; dùng xong chờ CooldownSeconds mới có lại
+Config.SelfSave = {
+	Role = "VuaSinhTon",
+	CooldownSeconds = 480,        -- 8 phút
+	ImmuneSeconds = 5,            -- quái không bắt lại được trong bấy nhiêu giây
 }
 
 Config.Flashlight = {
@@ -469,6 +494,7 @@ Config.Guard = {
 	SpawnMinSafeDistance = 60,    -- …và cách khu an toàn ít nhất bấy nhiêu stud
 	ReverseChance = 0.3,        -- tới cuối tuyến 30% đảo chiều
 	StayOutdoors = true,        -- chỉ vào nhà khi đang dí: nghe ồn / mất dấu trong tòa thì tới chỗ ngoài trời sát tường gần nhất (Thành 02/12)
+	IndoorChance = { 0, 0.5 },  -- ✻ theo đêm 1/2 (Tiến 30/12): phần lần nghe ồn / mất dấu trong tòa mà Guard vào tận nơi xem
 	LureIgnoreCount = 2,        -- chống dụ (Thành 02/12): nghe ồn trong cùng một tòa lần thứ bấy nhiêu thì bỏ qua tòa đó (ồn task không tính)…
 	LureWindowSeconds = 60,     -- …mỗi lần cách lần trước không quá bấy nhiêu giây…
 	LureIgnoreSeconds = 60,     -- …bỏ qua tiếng ồn của tòa đó bấy nhiêu giây, còn ồn thì gia hạn
@@ -1068,6 +1094,9 @@ Config.Night = {
 	-- (khu riêng không có task, chỉ dùng cho con này). Đêm 1: Guard sân cờ (tuyến Khu4_Dem1_SanCo) sau 2 task.
 	LateSpawns = {
 		[1] = { { Zone = 4, AfterTasks = 2 } },
+		-- (Tiến 30/12) Đêm 2 thêm hai con: khu 5 (phía bắc: 18, 36, trạm điện 24) sau task đầu, khu 6 (phía đông: 25, 27,
+		-- 28, 30, 32) sau 4 task. Chơi một mình chỉ có 4 task nên không gặp con thứ hai
+		[2] = { { Zone = 5, AfterTasks = 1 }, { Zone = 6, AfterTasks = 4 } },
 	} :: { [number]: { { Zone: number, AfterTasks: number } } },
 	-- (Tiến 19/12) Đêm có boss (thay cho mở cổng 6h): từ BossAssemblyMinute (xong hết task thì đồng hồ nhảy tới đây,
 	--   Config.Clock.JumpOnAllDoneByNight) mọi người tập hợp ở khu an toàn BossAssemblyZone. Mọi người còn sống đều
@@ -1165,23 +1194,22 @@ Config.Story = {
 	RollCall = { DelaySeconds = 2, MissedDelaySeconds = 5, NameSeconds = 2, NoAnswerSeconds = 3 },
 	Intro = {
 		Nights = { [1] = true } :: { [number]: boolean }, -- đêm có màn mở đầu; cần StartDelayByNight của đêm đó
-		LineSeconds = 5,
 		FadeSeconds = 0.5,
 		SkipHoldSeconds = 0.8,
 	},
-	-- Màn kết khi thắng boss. Tổng khoảng 29 giây; server chờ thêm ExtraResultSeconds (NightProgress) để bảng tổng kết
+	-- Màn kết khi thắng boss. Tổng khoảng 35 giây; server chờ thêm ExtraResultSeconds (NightProgress) để bảng tổng kết
 	-- bên dưới vẫn đủ thời gian đọc trước khi về lobby
 	Ending = {
 		DelaySeconds = 0.8,
 		FadeSeconds = 1,
-		CallSeconds = 0.8,        -- gọi tên tới lúc đáp
-		AnswerSeconds = 0.8,      -- đáp xong tới tên kế
+		CallSeconds = 1.1,        -- gọi tên tới lúc đáp
+		AnswerSeconds = 0.9,      -- đáp xong tới tên kế
 		LastCallSeconds = 3,      -- An chần chừ bấy nhiêu giây rồi mới đáp
-		LastAnswerSeconds = 1.4,
-		DismissSeconds = 4.5,
-		LogSeconds = 5.5,
+		LastAnswerSeconds = 2,
+		DismissSeconds = 6,
+		LogSeconds = 6.6,
 		CardSeconds = 2.5,
-		ExtraResultSeconds = 30,
+		ExtraResultSeconds = 36,
 	},
 }
 
@@ -1210,7 +1238,8 @@ Config.Boss = {
 	PickRange = 8,
 	ExtraOnFloor = 1,               -- ✻ gói trên sàn = số bộ cả nhóm còn thiếu + 1
 
-	HauntCount = 4,                 -- ✻ (6 → 4, 29/12) số cụm đồ bị ám mỗi lượt (chọn ngẫu nhiên trong Model có BossHauntable)
+	-- ✻ số cụm đồ bị ám theo nấc Shade 0–3 (chọn ngẫu nhiên trong Model có BossHauntable; Tiến 30/12, cũ 4 suốt trận)
+	HauntCount = { 4, 5, 6, 6 },
 	HauntViewRange = 30,            -- ✻ stud: nhìn vào cụm đồ trong tầm này thì nó rung
 	HauntLookAngle = 20,            -- ✻ độ: hướng nhìn lệch tâm cụm đồ tối đa (cộng thêm góc nửa cụm đồ)
 	HauntSeconds = 1,               -- cứ nhìn vào cụm đồ đang rung liên tục bấy nhiêu giây thì ma nữ lao ra
@@ -1231,25 +1260,27 @@ Config.Boss = {
 	-- thì thanh lên; thả ra thì thanh tụt chậm. Thanh từ ZoneLitAt trở lên thì vùng sáng. Đợt cắt đèn: vùng tắt ngay,
 	-- thanh tụt về 0 trong ZoneCutDrainSeconds. Thắng = mọi người đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
 	SwitchHoldSeconds = { 4, 5, 6, 6 }, -- ✻ giây vặn thanh từ 0 lên đầy (cũ { 6, 8, 10, 10 }, dễ hơn 29/12)
-	ZonesToWin = { 2, 3, 3, 4 },    -- ✻ (cũ { 3, 4, 5, 6 }, dễ hơn 29/12) số vùng phải sáng cùng lúc để mở cổng
+	ZonesToWin = { 3, 4, 5, 6 },    -- ✻ số vùng phải sáng cùng lúc để mở cổng ({ 2, 3, 3, 4 } hôm 29/12 dễ quá, Tiến trả về số cũ 30/12)
 	ZoneLitAt = 0.7,                -- thanh từ mức này trở lên thì vùng có đèn
-	ZoneDrainSeconds = 360,         -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây (đầy → tắt ≈ 108 giây; cũ 240)
+	ZoneDrainSeconds = { 360, 300, 240, 240 }, -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây, theo nấc Shade 0–3 (nấc 0: đầy → tắt ≈ 108 giây)
 	ZoneCutDrainSeconds = 5,        -- ✻ đợt cắt đèn: thanh về 0 trong bấy nhiêu giây
 	SelfReviveSeconds = { 15, 20, 30, 30 }, -- ✻ nằm bò tự đứng dậy sau bấy nhiêu giây
 	DarkPointSpacing = 6,           -- stud: lưới điểm lượn của Shade trên sàn sảnh boss
 	ShadeWanderRatio = 0.55,        -- ✻ lượn = 55% tốc độ đuổi
-	ShadeSightRange = 20,           -- ✻ thấy người trong tối trong bấy nhiêu stud thì đuổi
+	ShadeSightRange = { 20, 24, 28, 32 }, -- ✻ thấy người trong tối trong bấy nhiêu stud thì đuổi, theo nấc Shade 0–3
 	ShadeLightStareSeconds = 5,     -- ✻ người đứng trong đèn: Shade đứng ngoài mép nhìn bấy nhiêu giây rồi về lượn
 
-	-- Shade nhanh theo số bộ cả nhóm đang mang (góp ý 20/12). Nấc = số bộ đang mang × 3 / số bộ cần (solo: nấc = số bộ),
-	-- lên xuống theo số bộ; nấc 3 = cổng mở (mọi người đủ bộ). Tốc độ đuổi nấc k = RunSpeed × CarrySpeed[k] × ShadeVsRun[k]:
-	-- mọi nấc chậm hơn người đang chạy, càng nhiều bộ thì càng sát (Config.Shade_<nấc>)
-	ShadeVsRun = { 0.85, 0.92, 0.95, 0.98 }, -- ✻ (cũ { 0.91, 1.03, 1.07, 1.11 }, dễ hơn 29/12)
+	-- Càng gần mở cổng thì trận càng khó (Tiến 30/12; trước đó nấc chỉ tính theo số bộ, và mọi nấc chậm hơn người chạy).
+	-- Tiến độ = trung bình của (số bộ cả nhóm đang mang / số bộ cần) và (số vùng đang sáng / số vùng cần).
+	-- Nấc 0 lúc đầu, nấc 1 từ 1/3 tiến độ, nấc 2 từ 2/3, nấc 3 khi cổng mở; mất bộ hay mất đèn thì xuống nấc.
+	-- Mỗi nấc: Shade nhanh hơn (Config.Shade_<nấc>), nhìn xa hơn, ăn đèn nhanh hơn, đèn tụt nhanh hơn, thêm đồ bị ám.
+	-- Người chơi chạy 22 / 21 / 20 / 19 stud/giây khi mang 0 / 1 / 2 / 3 bộ.
+	ShadeSpeed = { 18.7, 19.6, 20.4, 21 }, -- ✻ stud/giây lúc đuổi, theo nấc (bản khó cũ 20 / 21,6 / 21,4 / 21,1; bản 29/12 18,7 / 19,3 / 19 / 18,6)
 	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao
 	-- ~10 stud tới trước (Shade phóng to ×1,15 ngày 20/12, cao 7,5; trước là 8,7), nên tầm 12 thì mặt Shade dừng
 	-- cách mắt người bị bắt ~2 stud (vừa khung hình)
 	ShadeScareRange = 12,           -- ✻
-	ShadeEatSeconds = 6,            -- ✻ (4 → 6, 29/12) Shade đứng ở mép vùng sáng một đèn bấy nhiêu giây thì đèn bị ăn…
+	ShadeEatSeconds = { 6, 5, 4, 4 }, -- ✻ Shade đứng ở mép vùng sáng một đèn bấy nhiêu giây thì đèn bị ăn, theo nấc Shade 0–3…
 	ShadeEatEdge = 4,               -- ✻ …"mép" = từ LightRadius - 1 tới LightRadius + bấy nhiêu stud
 	ShadeEatFlickerSeconds = 1.5,   -- đèn chập bấy nhiêu giây rồi tắt (gạt cầu dao lúc này thì cứu được)
 	PickNoise = 40,                 -- ✻ stud: nhặt quân trang phát tiếng ồn bán kính này (NoiseService), Shade tới xem
@@ -1266,24 +1297,18 @@ Config.Boss = {
 	CutFlashlightFlicks = 3,        -- đợt cắt đèn: đèn pin cả nhóm chập bấy nhiêu lần liền (mỗi lần Flashlight.FlickSeconds)
 }
 
--- Tốc độ đuổi của Shade ở nấc 0–3
-local function shadeChaseSpeed(level: number): number
-	local boss = Config.Boss
-	return Config.Stamina.RunSpeed * boss.CarrySpeed[level + 1] * boss.ShadeVsRun[level + 1]
-end
-
 -- Shade_<nấc>: loại quái MonsterAI cho trận boss (nấc 0–2 theo tiến độ, 3 lúc cổng mở). MonsterAI đọc qua tuning như Guard.
 local function shadeFor(level: number)
 	local boss = Config.Boss
-	local chase = shadeChaseSpeed(level)
+	local chase = boss.ShadeSpeed[level + 1]
 	return {
 		PatrolSpeed = math.floor(chase * boss.ShadeWanderRatio * 10 + 0.5) / 10,
 		ChaseStartSpeed = chase,  -- không tăng tốc dần
-		ChaseSpeed = chase,       -- nấc 0 / 1 / 2 / 3: 18,7 / 19,3 / 19 / 18,6 (người chơi chạy 22 / 21 / 20 / 19)
+		ChaseSpeed = chase,
 		AlertSeconds = 0.3,
-		SightRange = boss.ShadeSightRange,
+		SightRange = boss.ShadeSightRange[level + 1],
 		SightAngle = 220,
-		InstantRange = boss.ShadeSightRange, -- trong tầm là đuổi ngay
+		InstantRange = boss.ShadeSightRange[level + 1], -- trong tầm là đuổi ngay
 		LoseTrackSeconds = 3,
 		LoseQuietSeconds = 2,     -- ✻ mất dấu (người vào vùng sáng): đứng 2 giây rồi lượn tiếp
 		CatchQuietSeconds = 5,
@@ -1294,7 +1319,7 @@ local function shadeFor(level: number)
 		PatrolAgentRadius = 1.5,
 	}
 end
-for level = 0, #Config.Boss.ShadeVsRun - 1 do
+for level = 0, #Config.Boss.ShadeSpeed - 1 do
 	(Config :: any)[`Shade_{level}`] = shadeFor(level)
 end
 -- Không cho phép service ghi vào config (chỉ đọc)

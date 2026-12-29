@@ -15,8 +15,9 @@
 --   - Shade: quái MonsterAI loại "Shade_<nấc>" (Config.Shade_<nấc>), hành vi riêng qua
 --     MonsterAI.SetBehavior: chỉ lượn ở điểm tối, không dí người đứng trong sáng; đứng trúng chỗ sáng thì nhảy ra điểm
 --     tối gần nhất. Mạnh dần:
---       · Nấc theo số bộ cả nhóm đang mang (góp ý 20/12, Config.Boss.ShadeVsRun): càng nhiều bộ thì Shade chạy càng sát
---         người chơi. Lên xuống theo số bộ (đổi sang loại quái nấc mới tại chỗ).
+--       · Nấc theo tiến độ mở cổng (Tiến 30/12): nửa là số bộ cả nhóm đang mang, nửa là số vùng đang sáng. Càng gần mở
+--         cổng thì Shade càng nhanh, nhìn càng xa, ăn đèn nhanh hơn, đèn tụt nhanh hơn, thêm đồ bị ám (các bảng theo nấc
+--         trong Config.Boss). Mất bộ hay mất đèn thì xuống nấc (đổi sang loại quái nấc mới tại chỗ).
 --       · Ăn đèn: Shade đứng ở mép vùng sáng của một đèn (không phải đèn cửa) ShadeEatSeconds thì đèn chập rồi tắt
 --         (bật lại được ở cầu dao).
 --       · Nghe tiếng nhặt: nhặt quân trang phát tiếng ồn PickNoise (NoiseService), Shade tới xem.
@@ -25,7 +26,8 @@
 --         hết khựng Shade lao vào người đó. Đợt cắt đèn làm đèn pin cả nhóm chập vài giây.
 --       · Cổng mở: Shade lên nấc cuối (Shade_3), không sợ sáng nữa, dí như quái thường (tìm đường, tường che tầm
 --         nhìn); vẫn bị đèn pin làm khựng.
---   - Đồ bị ám: mỗi lượt chọn Config.Boss.HauntCount cụm đồ (Model có Attribute BossHauntable). Người chơi NHÌN vào
+--   - Đồ bị ám: mỗi lượt chọn sẵn các cụm đồ (Model có Attribute BossHauntable), nấc k thì Config.Boss.HauntCount[k + 1]
+--     cụm đầu mới hoạt động. Người chơi NHÌN vào
 --     cụm đó (trong HauntViewRange stud, lệch hướng nhìn tối đa HauntLookAngle độ, không bị che; hướng nhìn lấy từ
 --     FlashlightService.Look như gương bị ám của ScareService) thì nó rung lắc kèm tiếng lạch cạch (không thông báo).
 --     Nhìn đi chỗ khác thì thôi rung. Cứ nhìn liên tục HauntSeconds thì ma nữ (ScareFx "Door", chỉ máy người đó) lao ra
@@ -591,7 +593,7 @@ local function pickHaunts()
 		local j = math.random(i)
 		pool[i], pool[j] = pool[j], pool[i]
 	end
-	for i = 1, math.min(B.HauntCount, #pool) do
+	for i = 1, math.min(B.HauntCount[#B.HauntCount], #pool) do
 		local m = pool[i]
 		local cf, size = m:GetBoundingBox()
 		table.insert(haunts, {
@@ -664,8 +666,13 @@ local function canHaunt(p: Player): boolean
 end
 
 local function tickHaunts(t: number)
-	for _, h in haunts do
+	local awake = B.HauntCount[phase + 1] -- các cụm sau chưa tới nấc: chưa rung
+	for i, h in haunts do
 		if not h.armed then
+			continue
+		end
+		if i > awake then
+			setShaking(h, nil, t)
 			continue
 		end
 		-- người đang nhìn giữ lượt; không thì người đầu tiên nhìn vào
@@ -767,13 +774,13 @@ local function setup()
 			placeForScare(m, p)
 		end,
 	}
-	for level = 0, #B.ShadeVsRun - 2 do
+	for level = 0, #B.ShadeSpeed - 2 do
 		local kind = kindFor(level)
 		ensureShadeKind(kind)
 		services.MonsterAI.SetBehavior(kind, behavior)
 	end
 	-- Nấc cuối (cổng mở): không sợ sáng, dí người trong trận ở bất cứ đâu (vẫn phải thấy được)
-	local top = kindFor(#B.ShadeVsRun - 1)
+	local top = kindFor(#B.ShadeSpeed - 1)
 	ensureShadeKind(top)
 	services.MonsterAI.SetBehavior(top, {
 		roam = behavior.roam,
@@ -1033,19 +1040,42 @@ local function clearLine(a: Vector3, b: Vector3, ignore: { Instance }): boolean
 	return workspace:Raycast(a, b - a, params) == nil
 end
 
--- Nấc theo số bộ cả nhóm đang mang (lên lẫn xuống): đổi sang loại quái nấc mới ngay tại chỗ
+local function zonesLit(): number
+	local n = 0
+	for id, lamp in lamps do
+		if id ~= DOOR_LAMP and lamp.on then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Nhóm đã tới gần lúc mở cổng chừng nào (0–1): nửa là quân trang đang mang, nửa là vùng đang sáng
+local function progress(): number
+	return (math.min(held() / need, 1) + math.min(zonesLit() / byCount(B.ZonesToWin), 1)) / 2
+end
+
+-- Nấc theo tiến độ (lên lẫn xuống): đổi sang loại quái nấc mới ngay tại chỗ
 local function updatePhase()
 	if escapeOpen or need <= 0 then
 		return
 	end
-	local level = math.min(held() * (#B.ShadeVsRun - 1) // need, #B.ShadeVsRun - 2)
+	local top = #B.ShadeSpeed - 1 -- nấc cuối dành cho lúc cổng mở
+	local level = math.min(math.floor(progress() * top + 1e-6), top - 1)
 	if level == phase then
 		return
 	end
+	local old = shade
+	if old and old:GetAttribute("AIState") == "Catch" then
+		return -- đang hù người ta: đổi nấc sau khi hù xong
+	end
 	local up = level > phase
 	phase = level
-	local old = shade
+	local target = if old and old.Parent then services.MonsterAI.TargetOf(old) else nil
 	spawnShade(if old and old.Parent then old:GetPivot() else nil) -- model mẫu giống nhau: giữ đúng pivot cũ
+	if target and shade then
+		services.MonsterAI.Hunt(shade, target, false) -- đang dí ai thì con mới dí tiếp người đó
+	end
 	state:SetAttribute("ShadePhase", phase)
 	if up then
 		state:SetAttribute("ShadePhaseAt", now()) -- HUD báo "Shade nhanh hơn" chỉ khi lên nấc
@@ -1069,7 +1099,7 @@ local function tickZones(dt: number)
 			lamp.eatOffAt = nil -- đang bị ăn mà vặn thì cứu được đèn
 			lamp.eatSince = nil
 		else
-			lamp.charge = math.max(0, lamp.charge - dt / B.ZoneDrainSeconds)
+			lamp.charge = math.max(0, lamp.charge - dt / B.ZoneDrainSeconds[phase + 1])
 		end
 		local want = lamp.lockUntil == nil and lamp.charge >= B.ZoneLitAt
 		if lamp.eatOffAt == nil and want ~= lamp.on then
@@ -1080,16 +1110,6 @@ local function tickZones(dt: number)
 			lamp.switch:SetAttribute("BossCharge", math.floor(lamp.charge * 100) / 100)
 		end
 	end
-end
-
-local function zonesLit(): number
-	local n = 0
-	for id, lamp in lamps do
-		if id ~= DOOR_LAMP and lamp.on then
-			n += 1
-		end
-	end
-	return n
 end
 
 -- Shade đứng ở mép vùng sáng đủ lâu thì đèn chập rồi tắt
@@ -1117,7 +1137,7 @@ local function tickEatLamps(t: number)
 			lamp.eatSince = nil
 		elseif lamp.eatSince == nil then
 			lamp.eatSince = t
-		elseif t - (lamp.eatSince :: number) >= B.ShadeEatSeconds then
+		elseif t - (lamp.eatSince :: number) >= B.ShadeEatSeconds[phase + 1] then
 			lamp.eatSince = nil
 			lamp.eatOffAt = t + B.ShadeEatFlickerSeconds
 		end
@@ -1259,7 +1279,7 @@ local function tick()
 		state:SetAttribute("ShadePhaseAt", now())
 		print("[BossService] cả nhóm đủ quân trang, đủ vùng sáng: mở cổng Bắc, Nam")
 		-- Nấc cuối: Shade không sợ sáng, vẫn dí như quái thường (tìm đường, tường che tầm nhìn)
-		phase = #B.ShadeVsRun - 1
+		phase = #B.ShadeSpeed - 1
 		spawnShade(if shade and shade.Parent then shade:GetPivot() else nil)
 	end
 	publish()

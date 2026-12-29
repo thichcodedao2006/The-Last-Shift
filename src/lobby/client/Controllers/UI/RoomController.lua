@@ -255,8 +255,11 @@ local function build()
 		portrait.Size = UDim2.fromOffset(190, 230)
 		portrait.Position = UDim2.fromOffset(10, 12)
 		portrait.Parent = card
-		label(card, UDim2.new(1, -12, 0, 30), UDim2.fromOffset(6, 254), 20, WHITE).Text = def.Name
-		local owner = label(card, UDim2.new(1, -12, 0, 26), UDim2.fromOffset(6, 292), 16, GREY)
+		label(card, UDim2.new(1, -12, 0, 26), UDim2.fromOffset(6, 246), 20, WHITE).Text = def.Name
+		local perk = label(card, UDim2.new(1, -20, 0, 36), UDim2.fromOffset(10, 274), 14, YELLOW)
+		perk.TextWrapped = true
+		perk.Text = def.Perk
+		local owner = label(card, UDim2.new(1, -12, 0, 22), UDim2.fromOffset(6, 314), 16, GREY)
 		cards[role] = { button = card, stroke = stroke, portrait = portrait, owner = owner }
 		card.Activated:Connect(function()
 			Net.Fire("PickRole", role)

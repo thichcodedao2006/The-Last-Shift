@@ -44,7 +44,7 @@ Chốt khi làm stub S.1–S.4, cho những chỗ bảng 4.1 chỉ ghi tên. Ng�
 | K3 | `ItemService.Used`, `PingService.Pinged` | `(p: Player, id hoặc kind: string, pos: Vector3)` |
 | K3 | `MovementService.AddStamina(p, amount)` | `amount` 0–1 theo thanh đầy (nước tăng lực 0,6); còn stamina thì hết khoá chạy |
 | K4 | `TaskService.SkipKeyStep(p, pos, range)` | Chìa vạn năng: xong luôn bước `TakesKey` đang mở của task có node bước `NeedsKey` gần `pos` nhất trong `range` stud; người dùng nhận chìa. Trả về `boolean` |
-| K3 | `RoleService.Stat(p, name)` | trả về hệ số nhân, mặc định 1 (không đổi gì) |
+| K3 | `RoleService.Stat(p, name)` | trả về hệ số nhân của nhân vật người đó đang chơi (`Config.Roles`: `MaxSanity`, `RunSpeed`, `StaminaDuration`, `StaminaRefill`, `RestRatio`, `RunNoise`), không ghi thì 1 |
 | K4 | `PlayerState.Get(p)` | trả về `Types.PlayerStateName` |
 | K4 | `PlayerState.Request(p, state, reason)` | trả về `boolean`; `false` khi chuyển không hợp lệ |
 | K4 | `NightClock.HourChanged` | `(hour: number)`, giờ mới 0–6 |
@@ -90,6 +90,7 @@ Mỗi Attribute chỉ một cụm ghi; cột "Ai đọc" là nơi cần báo khi
 | Player | `Item1`, `Item2` | mã đồ hoặc `""` | Người chơi | HUD |
 | Player | `Role` | mã role trong `Defs/RoleDefs` (`ThayCung`, `BayCho`, `Takudo`, `VuaSinhTon`), nil nếu chưa chọn | Người chơi (`RoleService`, đọc teleport data); ở place Lobby là Meta (`PadService`) | HUD, Screens |
 | Player | `VaiTro` | cùng mã với `Role` | Người chơi (`RoleService`) | `MacDongPhuc` (mặc đồ) |
+| Player | `SelfSaveAt` | giờ server Vua Sinh Tồn có lại lượt tự thoát (`Config.SelfSave`), nil nếu chưa dùng lần nào | Người chơi (`KnockdownService`) | `KnockdownService` |
 | Player | `InSafeZone` | true/false | Thế giới | HUD, FX, Sanity |
 | Player | `NoiseLevel` | 0–3 | Thế giới | HUD (biểu tượng ồn) |
 | Player | `ChasedBy`, `ShadeGaze` | mã quái hoặc `""`, 0–1 | Quái vật | Audio, FX, phụ đề (`Story`) |
@@ -171,7 +172,7 @@ Chỉ module `PlayerState` (cụm Luật của đêm) ghi Attribute `State`; c�
 ### Hoàn thành một bước task
 
 1. Client giữ E ở TaskNode và gửi `Interact(targetId, "Begin")`.
-2. `InteractionService` kiểm tra khoảng cách và State là `Alive`, rồi tự đếm thời gian giữ: số giây trong `Defs` nhân hệ số `RoleService.Stat(p, "TaskHoldTime")` (Mario 0,8: giữ E ngắn hơn 20%).
+2. `InteractionService` kiểm tra khoảng cách và State là `Alive`, rồi tự đếm thời gian giữ: số giây trong `Defs` nhân hệ số `RoleService.Stat(p, "TaskHoldTime")` (hiện chưa nhân vật nào có chỉ số này nên luôn là 1).
 3. Hết thời gian, `InteractionService` gọi handler mà `TaskService` đã đăng ký; `TaskService` ghi bước xong, bước ồn thì gọi `NoiseService.Emit(pos, step.Noise, "task")` (bán kính lấy từ `Defs`, mặc định `Config.Noise.TaskStep`).
 4. Bước cuối của task: `TaskService` phát `TaskDone(taskId, finisher, helpers)` và cập nhật `TasksDone`.
 5. `SanityService` nghe `TaskDone` (+15 người làm bước cuối, +5 người giúp); `NightClock` nghe `TaskDone` (+18 phút, dừng ở mốc sự kiện theo luật GDD 4.5).
@@ -180,7 +181,7 @@ Chỉ module `PlayerState` (cụm Luật của đêm) ghi Attribute `State`; c�
 ### Bị quái bắt
 
 1. `MonsterAI` không bắt người đang nằm bò, đang miễn nhiễm (`KnockdownService.IsImmune`) hoặc đang trong tủ; bắt được thì phát `Caught(monster, p)`.
-2. `KnockdownService` nghe `Caught`. Người đó cầm pháo chuột thì `ItemService.Consume`, `MonsterAI.Stun(monster, 5)` và sanity −10; nếu không thì `PlayerState.Request(p, "Downed")` và ghi `DownedUntil`.
+2. `KnockdownService` nghe `Caught`. Người đó là Vua Sinh Tồn còn lượt (`SelfSaveAt`) thì tự thoát, 5 giây miễn nhiễm, 8 phút sau mới có lại lượt. Cầm pháo chuột thì `ItemService.Consume`, `MonsterAI.Stun(monster, 5)` và sanity −10; nếu không thì `PlayerState.Request(p, "Downed")` và ghi `DownedUntil`.
 3. Lúc gục: sanity mất ngay 10/15 theo đêm (chừa lại ít nhất 5), rồi −1 mỗi 2 giây (`Config.Knockdown`), `MovementService.SetCrawl(p, true)`, client vẽ viền HELP từ `State`.
 4. Đồng đội giữ E 3 giây (handler `KnockdownService` đăng ký với `InteractionService`) hoặc dùng băng gạc thì `Revive`, kèm 5 giây miễn nhiễm; quái rời đi tuần hướng khác.
 5. Hết 15/20/30/30 giây theo số người chưa chết 1–4 thì tự đứng dậy; sanity về 0 lúc nào thì `PlayerState` chuyển `Dead` và client sang xem đồng đội.
