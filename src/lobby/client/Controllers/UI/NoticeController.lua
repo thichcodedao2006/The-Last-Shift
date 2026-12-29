@@ -9,7 +9,7 @@
 --                          Mỗi nút số người có Label, Count (số người đang chờ, đọc attribute Members/Launching trên ô)
 --   (đang đứng trên ô thì ẩn nút QuickJoin; đọc attribute PadNight do PadService ghi. Số người, đếm ngược xem trên bảng của ô)
 -- Tường khoá Lobby.KhuDem.DemN.CongVao.Blocker (+ biển LockSign): trong Studio để CanCollide = true để mặc định chặn mọi người.
--- Ở máy từng người: đêm đã mở (UnlockedNight >= N và N <= MAX_OPEN_NIGHT) thì tắt va chạm, ẩn tường và biển.
+-- Ở máy từng người: đêm đã mở (UnlockedNight hoặc FREE_NIGHT >= N, và N <= MAX_OPEN_NIGHT) thì tắt va chạm, ẩn tường và biển.
 -- Nhân vật do client mô phỏng nên tắt CanCollide ở máy ai thì chỉ người đó đi qua được.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,6 +19,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local SHOW_SECONDS = 3
 local QUICK_JOIN_COOLDOWN_SECONDS = 1.5
 local MAX_OPEN_NIGHT = 2 -- khớp với PadService: Đêm 3 đang làm nên tường Đêm 3 luôn chặn
+local FREE_NIGHT = 2 -- khớp với PadService: tới đêm này ai cũng đi được nên không có tường
 local LOCKED_NIGHTS = { 2, 3 } -- đêm có tường Blocker
 local YELLOW = Color3.fromRGB(255, 204, 0) -- tab đêm đang chọn: nền vàng chữ đen, tab khác ngược lại
 local BLACK = Color3.fromRGB(0, 0, 0)
@@ -107,9 +108,10 @@ local function refreshStatus()
 		hint.Visible = false
 		return
 	end
-	statusLabel.Text = `Salary: ${money}   |   Unlocked: Night {night}`
+	local open = math.max(night, FREE_NIGHT)
+	statusLabel.Text = `Salary: ${money}   |   Unlocked: Night {open}`
 	hint.Visible = night <= 1
-	refreshLockWalls(night)
+	refreshLockWalls(open)
 end
 
 -- Thông báo -------------------------------------------------------------------------
@@ -176,7 +178,7 @@ local function openNights(): { number }
 	local unlocked = player:GetAttribute("UnlockedNight")
 	local list = {}
 	if typeof(unlocked) == "number" then
-		for night = 1, math.min(unlocked, MAX_OPEN_NIGHT) do
+		for night = 1, math.min(math.max(unlocked, FREE_NIGHT), MAX_OPEN_NIGHT) do
 			table.insert(list, night)
 		end
 	end

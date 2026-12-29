@@ -29,6 +29,7 @@ local NOTICE_COOLDOWN_SECONDS = 3
 local TELEPORT_ATTEMPTS = 3
 local PAD_COOLDOWN_SECONDS = 3 -- xe vừa đi thì ô nghỉ bấy nhiêu giây
 local MAX_OPEN_NIGHT = 2 -- Đêm 3 đang làm: ô Đêm 3 báo Coming soon, kể cả người đã mở
+local FREE_NIGHT = 2 -- (Tiến 30/12) tới đêm này ai cũng lên xe được, chưa thắng đêm trước cũng đi; khớp với NoticeController. 1: khoá như cũ
 local QUICK_JOIN_SPREAD = 2.5 -- Quick Join đặt người cách nhau bấy nhiêu stud trên ô, tránh chồng lên nhau
 local BOARD_IDLE = Color3.fromRGB(255, 204, 0) -- dòng giữa bảng (WAITING) màu vàng, cùng vàng với HUD
 local BOARD_ACTIVE = Color3.fromRGB(255, 204, 0) -- dòng giữa khi đếm ngược / GO!: cũng vàng
@@ -240,7 +241,7 @@ local function tryJoin(p: Player, pad: Pad)
 	if data == nil then
 		notice(p, "Loading your data, try again in a few seconds.")
 		pushOut(p, pad)
-	elseif pad.night > MAX_OPEN_NIGHT or data.UnlockedNight < pad.night then
+	elseif pad.night > MAX_OPEN_NIGHT or math.max(data.UnlockedNight, FREE_NIGHT) < pad.night then
 		-- Tường Blocker đã chặn ở phía client; lọt vào được (lag, hack) thì chỉ không nhận lên xe, không đẩy ra
 		return
 	elseif pad.picking then
@@ -458,7 +459,7 @@ local function quickJoin(p: Player, night: number, size: number)
 		notice(p, "Loading your data, try again in a few seconds.", true)
 		return
 	end
-	if night < 1 or night > MAX_OPEN_NIGHT or night > data.UnlockedNight then
+	if night < 1 or night > MAX_OPEN_NIGHT or night > math.max(data.UnlockedNight, FREE_NIGHT) then
 		return
 	end
 	local character = p.Character
