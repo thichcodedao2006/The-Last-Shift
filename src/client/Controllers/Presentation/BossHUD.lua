@@ -409,7 +409,7 @@ function BossHUD.Start()
 		local messages: { { text: string, color: Color3 } } = {}
 		local phaseAt = state:GetAttribute("ShadePhaseAt") or 0
 		if phaseAt > 0 and now - phaseAt < PHASE_NOTICE_SECONDS then
-			local text = if escape then "It no longer fears the light." else "The Shade is getting faster."
+			local text = if escape then "It no longer fears the light." else "The closer you get, the harder it hunts."
 			table.insert(messages, { text = text, color = RED })
 		end
 		local warnCount = lights(state:GetAttribute("CutWarn") or "")

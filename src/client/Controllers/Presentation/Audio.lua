@@ -14,6 +14,7 @@
 --   Audio.PlayAt(id, position) → Handle?   âm 3D một lần tại một điểm
 --   Audio.Attach(id, parent) → Handle?     âm 3D gắn trên BasePart/Attachment, đi theo vật
 --   Audio.SetGroupVolume(group, v), Audio.GetGroupVolume(group)
+--   Audio.Preload(ids)                     tải sẵn file của các âm này (giọng thoại) để lúc phát không trễ
 --   Audio.WarmStinger(id)                  tải sẵn âm 2D lúc vào game (gọi trước Start cũng được)
 --   Audio.Speak(text, voice, scale) → Handle?  giọng máy đọc câu chữ (StoryDefs.Voices), không vị trí
 --   Audio.PrepareSpeech(text, voice)      tạo sẵn giọng cho câu sắp đọc (Roblox giới hạn 1 + 6 × số người, câu mỗi phút)
@@ -124,6 +125,10 @@ local function newEntry(def: Sound, asset: string, parent: Instance): Live
 	local audioPlayer = Instance.new("AudioPlayer")
 	audioPlayer.Asset = asset
 	audioPlayer.Looping = def.Looping == true
+	local region = def.Region
+	if region then
+		audioPlayer.PlaybackRegion = NumberRange.new(region[1], region[2])
+	end
 	local lo, hi = def.PitchMin, def.PitchMax
 	if lo and hi then
 		audioPlayer.PlaybackSpeed = lo + math.random() * (hi - lo)
@@ -245,7 +250,21 @@ local function newSpeech(text: string, voice: Voice): AudioTextToSpeech
 	tts.Speed = voice.Speed or 1
 	tts.Text = text
 	tts.Parent = SoundService
-	connect(tts, getOutput())
+	-- Giọng → hiệu ứng 1 → hiệu ứng 2 → … → loa. Hiệu ứng nằm trong tts nên dọn cùng tts
+	local last: Instance = tts
+	local effect = if voice.Effect then AudioDefs.VoiceEffects[voice.Effect] else nil
+	if effect then
+		for _, step in effect.Chain do
+			local node = Instance.new(step.Class :: any) :: Instance
+			for key, value in step.Set do
+				(node :: any)[key] = value
+			end
+			node.Parent = tts
+			connect(last, node)
+			last = node
+		end
+	end
+	connect(last, getOutput())
 	task.spawn(function()
 		local ok, status = pcall(function()
 			return tts:LoadAsync()
@@ -285,7 +304,9 @@ function Audio.Speak(text: string, voice: Voice, scale: number?): Handle?
 	tts.Destroying:Connect(function()
 		live[entry] = nil
 	end)
+	local effect = if voice.Effect then AudioDefs.VoiceEffects[voice.Effect] else nil
 	tts.Ended:Once(function()
+		task.wait(if effect then effect.Tail else 0) -- chờ tiếng vang tắt hẳn
 		tts:Destroy()
 	end)
 	task.spawn(function()
@@ -556,6 +577,23 @@ playStinger = function(id: string)
 		return
 	end
 	Audio.Play2D(id) -- chưa tải xong: phát như cũ (trễ một chút)
+end
+
+-- Giữ một AudioPlayer cho mỗi file khác nhau: file đã nằm trong máy thì lần phát thật chạy ngay
+local preloaded: { [string]: AudioPlayer } = {}
+
+function Audio.Preload(ids: { string })
+	for _, id in ids do
+		local def = AudioDefs.Sounds[id]
+		local asset = if def and typeof(def.Asset) == "string" then def.Asset :: string else ""
+		if asset ~= "" and preloaded[asset] == nil then
+			local audioPlayer = Instance.new("AudioPlayer")
+			audioPlayer.Name = `Preload_{id}`
+			audioPlayer.Asset = asset
+			audioPlayer.Parent = SoundService
+			preloaded[asset] = audioPlayer
+		end
+	end
 end
 
 function Audio.WarmStinger(id: string)

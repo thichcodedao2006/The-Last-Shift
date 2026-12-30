@@ -7,6 +7,8 @@
 --     Sanity về 0 thì SanityService chuyển Dead; service này chỉ dọn dẹp.
 --   - Hết DownedSecondsByPlayers[số người chưa chết] tự đứng dậy (how = "auto"); đồng đội giữ E 3 giây để cứu (how = "hold").
 --     Cả hai đều được miễn nhiễm ImmuneSeconds (MonsterAI.catchable đọc IsImmune).
+--   - Vua Sinh Tồn (Config.SelfSave, Tiến 30/12): bị quái bắt thì tự thoát, không nằm bò, rồi chờ CooldownSeconds mới có
+--     lại lượt. Xét trước pháo chuột (còn lượt thì không tốn pháo). Attribute SelfSaveAt: giờ server có lại lượt.
 --   - Thời gian cứu luôn đúng ReviveHoldSeconds: InteractionService nhân với TaskHoldTime của role,
 --     nên HoldSeconds chia ngược lại hệ số đó.
 --   Di chuyển bò do MovementService tự bật theo State; ra khỏi chỗ trốn do HidingService tự lo.
@@ -17,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 
 -- Gắn lên character của người đang nằm; InteractionService biến nó thành vật "Revive"
@@ -164,6 +167,25 @@ function KnockdownService.IsImmune(p: Player): boolean
 	return untilTime ~= nil and now() < untilTime
 end
 
+-- Vua Sinh Tồn vừa bị bắt: còn lượt thì thoát (true). Báo bằng dòng chữ trên ô đồ, như lúc dùng đồ
+local function selfSave(p: Player): boolean
+	local cfg = Config.SelfSave
+	local readyAt = p:GetAttribute("SelfSaveAt")
+	if p:GetAttribute("Role") ~= cfg.Role or (type(readyAt) == "number" and now() < readyAt) then
+		return false
+	end
+	local nextAt = now() + cfg.CooldownSeconds
+	p:SetAttribute("SelfSaveAt", nextAt)
+	immuneUntil[p] = now() + cfg.ImmuneSeconds
+	Net.FireClient("Fx", p, "ItemNotice", `You slipped free! Again in {cfg.CooldownSeconds // 60} min`)
+	task.delay(cfg.CooldownSeconds, function()
+		if p.Parent and p:GetAttribute("SelfSaveAt") == nextAt then
+			Net.FireClient("Fx", p, "ItemNotice", "You can slip free again")
+		end
+	end)
+	return true
+end
+
 -- Mỗi frame: trừ sanity (cú mất ngay rồi trừ dần theo thời gian đã nằm), hết giờ thì tự đứng dậy
 
 local function update()
@@ -288,6 +310,10 @@ function KnockdownService.Start()
 	})
 
 	services.MonsterAI.Caught:Connect(function(monster: Model, p: Player)
+		if selfSave(p) then
+			print(`[Knockdown] {p.Name} tự thoát khỏi {monster.Name} (Vua Sinh Tồn)`)
+			return
+		end
 		-- Pháo chuột (GDD 2.6, hợp đồng luồng "Bị quái bắt"): nổ, thoát ra, quái choáng, mất sanity, không nằm bò
 		if services.ItemService.Has(p, "PhaoChuot") and services.ItemService.Consume(p, "PhaoChuot") then
 			services.MonsterAI.Stun(monster, Config.Items.PhaoChuot.StunSeconds)

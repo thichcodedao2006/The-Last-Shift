@@ -61,14 +61,22 @@ local function sound(id: string?): any
 	return controllers.Audio.Play2D(id)
 end
 
+local function hasFile(id: string): boolean
+	local def = AudioDefs.Sounds[id]
+	return def ~= nil and def.Asset ~= ""
+end
+
 -- Màn kết: chưa có file thì giọng máy đọc (StoryDefs.Voices)
 local function endingSpeech(text: string): string
 	return (string.gsub(text, "\n", " "))
 end
 
+local endingVoice: any = nil -- câu của chú Tư đang đọc, để bỏ qua màn kết thì tắt theo
+
 local function endingSay(id: string?, text: string)
-	if sound(id) == nil and controllers.Audio then
-		controllers.Audio.Speak(endingSpeech(text), StoryDefs.Voices[StoryDefs.Ending.SayAs])
+	endingVoice = sound(id)
+	if endingVoice == nil and controllers.Audio then
+		endingVoice = controllers.Audio.Speak(endingSpeech(text), StoryDefs.Voices[StoryDefs.Ending.SayAs])
 	end
 end
 
@@ -273,18 +281,25 @@ local function playIntroSounds(screen: Screen, list: { StoryDefs.IntroSound }, e
 end
 
 function StoryScreen.Intro(startAt: number)
-	local spec = Config.Story.Intro
 	local lines = StoryDefs.Intro.Lines
 	local screen = newScreen("StoryIntro", LOOK.IntroOrder, true)
 	-- Bám giờ server: vào muộn thì xem tiếp từ câu đang tới, không kéo dài quá lúc đồng hồ đêm chạy
-	local beginAt = startAt - #lines * spec.LineSeconds - 1
-	for i, line in lines do
-		local elapsed = workspace:GetServerTimeNow() - (beginAt + (i - 1) * spec.LineSeconds)
-		if elapsed >= spec.LineSeconds then
+	local beginAt = startAt - 1
+	for _, line in lines do
+		beginAt -= line.Seconds
+	end
+	for _, line in lines do
+		local elapsed = workspace:GetServerTimeNow() - beginAt
+		beginAt += line.Seconds
+		if elapsed >= line.Seconds then
 			continue
 		end
 		playIntroSounds(screen, line.Sounds, math.max(elapsed, 0))
-		if not say(screen, line.En, spec.LineSeconds - math.max(elapsed, 0)) then
+		local voice = if elapsed < 0.5 then sound(line.Voice) else nil -- vào giữa câu thì chỉ xem chữ
+		if not say(screen, line.En, line.Seconds - math.max(elapsed, 0)) then
+			if voice then
+				voice:Stop(0.3)
+			end
 			break
 		end
 	end
@@ -351,10 +366,12 @@ function StoryScreen.Ending()
 			fade(label, 0.5, { TextTransparency = 1 })
 		end
 		screen.message.Position = UDim2.fromScale(0.5, 0.5)
-		endingSay(nil, defs.Log.En)
+		endingSay(defs.Log.Voice, defs.Log.En)
 		return say(screen, defs.Log.En, spec.LogSeconds) and say(screen, defs.Card, spec.CardSeconds, LOOK.CardSize)
 	end
-	play()
+	if not play() and endingVoice then
+		endingVoice:Stop(0.3)
+	end
 	leave(screen, spec.FadeSeconds)
 end
 
@@ -363,14 +380,16 @@ function StoryScreen.PrepareEnding()
 	local defs = StoryDefs.Ending
 	local texts: { string } = {}
 	for i, name in defs.CallSay do
-		if not AudioDefs.Sounds[defs.CallVoice[i]] then
+		if not hasFile(defs.CallVoice[i]) then
 			table.insert(texts, name)
 		end
 	end
-	if not AudioDefs.Sounds[defs.Dismiss.Voice] then
+	if not hasFile(defs.Dismiss.Voice) then
 		table.insert(texts, endingSpeech(defs.Dismiss.En))
 	end
-	table.insert(texts, endingSpeech(defs.Log.En))
+	if not hasFile(defs.Log.Voice) then
+		table.insert(texts, endingSpeech(defs.Log.En))
+	end
 	for _, text in texts do
 		task.wait(Config.Story.PrepareVoiceSeconds)
 		if controllers.Audio then

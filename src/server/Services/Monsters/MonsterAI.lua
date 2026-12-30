@@ -302,13 +302,14 @@ end
 
 -- Bán kính nghe theo cách người chơi đang đi (MoveMode): chạy HearRadiusRun, đi chậm HearRadiusSlow, còn lại
 -- (đi bộ) HearRadius. Loại quái thiếu khóa chạy / chậm thì dùng HearRadius. nil = loại quái không nghe 360°
-local function hearRadiusFor(monster: Monster, moveMode: any): number?
+-- Người chạy êm (chỉ số RunNoise của nhân vật, RoleService) thì vòng nghe lúc chạy nhỏ lại
+local function hearRadiusFor(monster: Monster, moveMode: any, p: Player): number?
 	local walk = tuning(monster, "HearRadius")
 	if walk == nil then
 		return nil
 	end
 	if moveMode == "Run" then
-		return tuning(monster, "HearRadiusRun") or walk
+		return (tuning(monster, "HearRadiusRun") or walk) * services.RoleService.Stat(p, "RunNoise")
 	elseif moveMode == "Slow" then
 		return tuning(monster, "HearRadiusSlow") or walk
 	end
@@ -703,6 +704,7 @@ end
 -- Nghe ồn: tới chỗ ồn. Đang tới hoặc đang nhìn quanh mà có tiếng mới thì đổi đích.
 -- Loại quái có StayOutdoors (Guard): chỉ vào nhà khi đang dí; chỗ ồn trong tòa thì chỉ nghi ngờ: tới chỗ ngoài
 -- trời sát tường gần chỗ ồn nhất, đứng nhìn quanh rồi về tuyến (mất dấu trong tòa cũng vậy: GDD v1.0 5.4).
+--   IndoorChance (theo đêm, Tiến 30/12): phần số lần đó Guard vào tận chỗ ồn trong tòa, lục rồi mới về tuyến.
 --   Chống dụ (Thành 02/12): người chơi đứng trong nhà chạy / gây ồn liên tục để Guard ra sát tường, quay về, lại
 --   bị gọi ra, câu giờ cho người khác. Nghe ồn trong CÙNG một tòa lần thứ LureIgnoreCount, mỗi lần cách nhau không
 --   quá LureWindowSeconds, thì bỏ qua tiếng ồn của tòa đó LureIgnoreSeconds giây (còn ồn thì gia hạn), cứ đi tuần
@@ -738,7 +740,8 @@ local function investigate(monster: Monster)
 				return
 			end
 		end
-		local outside = outsideOf(noise, monster.root.Position.Y)
+		local goIn = math.random() < (tuning(monster, "IndoorChance") or 0)
+		local outside = if goIn then nil else outsideOf(noise, monster.root.Position.Y)
 		if outside then
 			noise = outside
 		end
@@ -1325,7 +1328,7 @@ local function chase(monster: Monster)
 	local hearRadius = tuning(monster, "HearRadius")
 	if not visible and targetRoot and hearRadius and not services.HidingService.IsHidden(target) then
 		local v = targetRoot.AssemblyLinearVelocity
-		local radius = hearRadiusFor(monster, target:GetAttribute("MoveMode")) :: number
+		local radius = hearRadiusFor(monster, target:GetAttribute("MoveMode"), target) :: number
 		local offset = targetRoot.Position - monster.root.Position
 		if Vector3.new(v.X, 0, v.Z).Magnitude > 1 and inHearRange(monster, offset, radius) then
 			visible = true
@@ -2195,7 +2198,7 @@ local function look(monster: Monster): Player?
 				local moveMode = p:GetAttribute("MoveMode")
 				local v = root.AssemblyLinearVelocity
 				local moving = Vector3.new(v.X, 0, v.Z).Magnitude > 1
-				local radius = hearRadiusFor(monster, moveMode) :: number
+				local radius = hearRadiusFor(monster, moveMode, p) :: number
 				if moving and inHearRange(monster, root.Position - monster.root.Position, radius)
 					and (heard == nil or flat < (heard - monster.root.Position).Magnitude)
 					and (m.HearThroughWalls or lineOfSight(eye, root.Position, character, exclude)) then

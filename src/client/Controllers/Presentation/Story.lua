@@ -196,9 +196,27 @@ local function hasSound(id: string?): boolean
 	return def ~= nil and def.Asset ~= ""
 end
 
-local function playSound(id: string?)
+local function playSound(id: string?): any
 	if id and hasSound(id) and controllers.Audio then
-		controllers.Audio.Play2D(id)
+		return controllers.Audio.Play2D(id)
+	end
+	return nil
+end
+
+-- Mọi mã giọng thoại trong một bảng của StoryDefs (khoá Voice, CallVoice, AnswerVoice, TakeVoice), để tải sẵn
+local function collectVoices(t: any, into: { string })
+	for key, value in t do
+		if type(value) == "table" then
+			if key == "CallVoice" or key == "AnswerVoice" or key == "TakeVoice" then
+				for _, id in value do
+					table.insert(into, id)
+				end
+			else
+				collectVoices(value, into)
+			end
+		elseif key == "Voice" then
+			table.insert(into, value)
+		end
 	end
 end
 
@@ -309,9 +327,10 @@ local function talk(entry: Entry)
 	if cue.Echo then
 		lastEchoAt = os.clock()
 	end
+	local file: any = nil
 	if entry.at == 1 then
 		playSound(cue.Sound)
-		playSound(cue.Voice)
+		file = playSound(cue.Voice)
 	end
 	while entry.at <= #cue.Lines do
 		local line = cue.Lines[entry.at]
@@ -341,6 +360,9 @@ local function talk(entry: Entry)
 			if started ~= generation then
 				if spoken then
 					spoken:Stop(0.3)
+				end
+				if file then
+					file:Stop(0.3)
 				end
 				return -- hết đêm: chỗ gọi đã dọn chữ
 			end
@@ -579,11 +601,13 @@ local function watchBoss(boss: Instance)
 		local carry = if type(value) == "number" then value else 0
 		if carry > lastCarry and fighting() then
 			takes += 1
+			local owner = packOwner()
 			push({
 				Id = `ST_BOSS_TAKE_{takes}`,
+				Voice = StoryDefs.Boss.TakeVoice[owner],
 				Priority = 3,
 				Urgent = true,
-				Lines = { { En = string.gsub(StoryDefs.Boss.Take, "{name}", packOwner()), Vi = "", Seconds = 2.6 } },
+				Lines = { { En = string.gsub(StoryDefs.Boss.Take, "{name}", owner), Vi = "", Seconds = 2.6 } },
 			})
 		end
 		lastCarry = carry
@@ -617,6 +641,7 @@ local function onEnded()
 	subtitleFrame.BackgroundTransparency = 0.15 -- màn thấp thì bảng tổng kết chạy tới đây: có nền cho dễ đọc
 	local defs = StoryDefs.NightEnd
 	if not won then
+		playSound(defs.Lost.Voice)
 		setSubtitle(nil, defs.Lost.En, false)
 		return
 	end
@@ -637,6 +662,7 @@ local function onEnded()
 		task.wait(5)
 		show(subtitle, false, 0.5)
 		task.wait(0.8)
+		playSound(question.Voice)
 		setSubtitle(nil, question.En, false)
 	end
 end
@@ -657,6 +683,10 @@ function Story.Start()
 	if camera then
 		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
 	end
+
+	local voices: { string } = {}
+	collectVoices(StoryDefs, voices)
+	controllers.Audio.Preload(voices)
 
 	lastClock = clockNow()
 	nightState:GetAttributeChangedSignal("Clock"):Connect(onClock)

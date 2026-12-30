@@ -9,6 +9,7 @@
 --   Chạm 0 là kiệt sức: đỏ, thở dốc, tới khi hồi đầy (giống luật bên MovementService).
 local Players = game:GetService("Players")
 
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config)
 local Util = require(script.Parent.Util)
 
 local approach = Util.approach
@@ -136,10 +137,12 @@ local function render(dt: number, now: number)
 	end
 	local active = now - staminaChangedAt < look.ActiveSeconds
 
-	-- Kiệt sức: chạm 0 thì khoá tới khi hồi đầy, giống MovementService
+	-- Kiệt sức: chạm 0 thì khoá tới khi hồi tới RestRatio của nhân vật (thường là đầy), giống MovementService
+	local role = player:GetAttribute("Role")
+	local stats = if type(role) == "string" then Config.Roles[role] else nil
 	if target <= 0 then
 		exhausted = true
-	elseif target >= 1 then
+	elseif target >= (if stats then stats.RestRatio or 1 else 1) then
 		exhausted = false
 	end
 

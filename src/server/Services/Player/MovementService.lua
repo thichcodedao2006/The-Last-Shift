@@ -23,7 +23,7 @@ type MoveState = {
 	crouching: boolean,
 	crawling: boolean,   -- nằm bò (KnockdownService gọi SetCrawl)
 	stamina: number,     -- 0–1
-	exhausted: boolean,  -- đã cạn sạch: khóa chạy tới khi hồi đầy
+	exhausted: boolean,  -- đã cạn sạch: khóa chạy tới khi hồi tới RestRatio của nhân vật (thường là đầy)
 	noiseTimer: number,
 	boosts: { [string]: Boost },
 	noSprint: { [string]: boolean }, -- lý do đang cấm chạy (ví dụ đang mang hồ sơ của task)
@@ -109,8 +109,9 @@ local function update(p: Player, state: MoveState, dt: number, now: number)
 			sprinting = false
 		end
 	else
-		state.stamina = math.min(1, state.stamina + dt / Config.Stamina.RefillSeconds)
-		if state.exhausted and state.stamina >= 1 then
+		local refillSeconds = Config.Stamina.RefillSeconds / RoleService.Stat(p, "StaminaRefill")
+		state.stamina = math.min(1, state.stamina + dt / refillSeconds)
+		if state.exhausted and state.stamina >= RoleService.Stat(p, "RestRatio") then
 			state.exhausted = false
 		end
 	end
@@ -124,17 +125,21 @@ local function update(p: Player, state: MoveState, dt: number, now: number)
 
 	-- Tốc độ ứng theo từng MoveState
 	local speed: number
+	local boost = boostMultiplier(state, now)
 	if state.crawling then
 		speed = Config.Stamina.CrawlSpeed
 	elseif state.crouching then
 		speed = Config.Stamina.CrouchSpeed
 	elseif sprinting then
-		speed = Config.Stamina.RunSpeed * RoleService.Stat(p, "RunSpeed")
+		speed = Config.Stamina.RunSpeed
+		boost *= RoleService.Stat(p, "RunSpeed")
+		if state.boosts.debug_fast == nil then
+			boost = math.min(boost, Config.Stamina.MaxRunBoost)
+		end
 	else
 		speed = Config.Stamina.WalkSpeed
 	end
-	speed *= boostMultiplier(state, now)
-	-- Chế độ di chuyển cho client đọc (âm bước chân, HUD): chỉ ghi khi đổi
+	speed *= boost
 
     if humanoid.WalkSpeed ~= speed then
 		humanoid.WalkSpeed = speed
@@ -154,7 +159,7 @@ local function update(p: Player, state: MoveState, dt: number, now: number)
 		state.noiseTimer -= dt
 		if state.noiseTimer <= 0 then
 			state.noiseTimer = NOISE_EVERY_SECONDS
-			NoiseService.Emit(root.Position, Config.Noise.Run, "run")
+			NoiseService.Emit(root.Position, Config.Noise.Run, "run", p) -- kèm người chạy: tính RunNoise của nhân vật
 		end
 	else
 		state.noiseTimer = 0 -- lần chạy sau ồn ngay từ bước đầu

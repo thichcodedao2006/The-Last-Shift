@@ -6,7 +6,8 @@
 --   Luật (GDD v0.6 MG10): mỗi tờ có hai ô ký ("Issued by", "Received by"). Đủ 2 chữ ký thì đóng dấu (STAMP),
 --   thiếu chữ ký thì gạt ra (SET ASIDE). Đúng thì tờ đi và tờ kế hiện ra; sai thì tờ ở lại, rung đỏ, khoá thao tác
 --   WrongLockSeconds giây, không mất gì. Soát hết SheetCount tờ là xong.
---   Kho tối: phải rọi đèn pin (vùng sáng đi theo chuột, như MG12 Đếm thùng) mới đọc được chữ trên tờ phiếu.
+--   Tờ phiếu luôn đọc được (Tiến 30/12: trước đó phải rọi đúng chỗ mới thấy, đưa chuột sang nút là màn hình đen thui);
+--   quầng đèn pin đi theo chuột chỉ làm chữ quanh đó rõ thêm.
 --   Khó (Đêm 3, hoặc node MG_KhoNhin = true): chữ ký mờ, và ô thiếu chữ ký có thể chỉ có một chấm mực làm mồi.
 --   Thoát (Q hoặc di chuyển) gửi "Fail"; xấp phiếu và số tờ đã soát giữ ở client cho lần sau.
 --   Node có thể ghi đè: MG_SoTo (số tờ), MG_KhoNhin (bật chế độ khó).
@@ -73,7 +74,7 @@ local LOOK = {
 	Desk = { X = 16, Y = 40, W = 488, H = 266 }, -- mặt bàn
 	Sheet = { X = 20, Y = 14, W = 280, H = 238 }, -- tờ phiếu, tính trong mặt bàn
 	Buttons = { X = 318, Y = 70, W = 154, H = 46, Gap = 16 }, -- hai nút, tính trong mặt bàn
-	DeskColor = Color3.fromRGB(26, 19, 14), -- bàn trong kho tối
+	DeskColor = Color3.fromRGB(62, 45, 32), -- mặt bàn gỗ
 	PaperColor = Color3.fromRGB(236, 228, 206),
 	InkColor = Color3.fromRGB(40, 36, 52),
 	SignColor = Color3.fromRGB(30, 50, 120),
@@ -94,9 +95,9 @@ local LOOK = {
 	ToastSeconds = 1.6,
 	SpotImage = "rbxassetid://135849721310256", -- timdung_spot 512×512 của Find (dùng chung với Count)
 	SpotSize = 240, -- cỡ ảnh quầng sáng
-	LightRadius = 92, -- bán kính đọc được chữ (px)
-	SheetLightRadius = 190, -- bán kính làm sáng nền tờ phiếu (px)
-	DarkFloor = 0.06, -- độ sáng còn lại ngoài vùng sáng (0 = đen hẳn)
+	LightRadius = 92, -- bán kính quanh chuột chữ rõ hẳn (px)
+	SheetLightRadius = 190, -- bán kính quanh chuột nền tờ phiếu sáng hẳn (px)
+	DarkFloor = 0.82, -- độ sáng ngoài quầng đèn (0 = đen hẳn)
 	Demo = true,
 }
 
@@ -126,7 +127,7 @@ local asideButton: TextButton
 local countLabel: TextLabel
 local modalButton: TextButton
 local spot: ImageLabel
-local litTexts: { TextLabel } = {} -- chữ trên tờ phiếu, chỉ đọc được trong vùng sáng
+local litTexts: { TextLabel } = {} -- chữ trên tờ phiếu, rõ hơn khi ở trong quầng đèn
 local litLines: { Frame } = {}
 local baseTransparency: { [TextLabel]: number } = {} -- độ trong suốt khi rọi thẳng (chữ ký mờ ở bản khó)
 local pointer: Vector2? = nil
@@ -675,7 +676,7 @@ local function build(ctx: Util.Context)
 	-- Hàng dưới: hướng dẫn, số tờ
 	local fy = d.Y + d.H + 12
 	local hintText = label("HintText", root)
-	hintText.Text = "Shine the light, check both signatures"
+	hintText.Text = "Check both signatures on each slip"
 	hintText.Position = UDim2.fromOffset(d.X + 4, fy)
 	hintText.Size = UDim2.fromOffset(360, 26)
 	countLabel = label("CountText", root, 16)
@@ -752,7 +753,7 @@ local function render(dt: number, now: number)
 	stampButton.TextTransparency = if blocked then 0.5 else 0
 	asideButton.TextTransparency = if blocked then 0.5 else 0
 
-	-- Đèn pin: quầng sáng theo chuột; chữ trên tờ chỉ đọc được trong vùng sáng
+	-- Đèn pin: quầng sáng theo chuột làm tờ giấy và chữ quanh đó sáng thêm
 	local d = LOOK.Desk
 	local at = panelPoint()
 	if at then
