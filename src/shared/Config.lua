@@ -1257,13 +1257,13 @@ Config.Boss = {
 	WarnBlinkPerSecond = 1.6,       -- đèn sắp bị cắt chớp chậm
 	CutCount = { 1, 1, 2, 2 },      -- ✻ (cũ { 2, 2, 3, 4 }, dễ hơn 29/12) số đèn bị cắt mỗi đợt (sảnh gấp đôi, 11 đèn có cầu dao)
 	-- Vùng sáng (góp ý 20/12, thay cầu dao bật tắt): mỗi đèn có cầu dao là một vùng, thanh tiến độ 0–1. Giữ E vặn
-	-- thì thanh lên; thả ra thì thanh tụt chậm. Thanh từ ZoneLitAt trở lên thì vùng sáng. Đợt cắt đèn: vùng tắt ngay,
-	-- thanh tụt về 0 trong ZoneCutDrainSeconds. Thắng = mọi người đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
+	-- thì thanh lên; thả ra thì thanh giữ nguyên (Tiến 30/12, trước đó tụt chậm). Thanh từ ZoneLitAt trở lên thì vùng
+	-- sáng và sáng luôn. Đợt cắt đèn chỉ tắt tạm CutOffSeconds rồi tự sáng lại; bị Shade ăn thì mới phải vặn lại từ
+	-- đầu. Mở cổng = cả nhóm đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
 	SwitchHoldSeconds = { 4, 5, 6, 6 }, -- ✻ giây vặn thanh từ 0 lên đầy (cũ { 6, 8, 10, 10 }, dễ hơn 29/12)
 	ZonesToWin = { 2, 4, 5, 6 },    -- ✻ số vùng phải sáng cùng lúc để mở cổng, theo số người 1–4 (Tiến 30/12; trước đó { 3, 4, 5, 6 }, và { 2, 3, 3, 4 } hôm 29/12 dễ quá)
 	ZoneLitAt = 0.7,                -- thanh từ mức này trở lên thì vùng có đèn
-	ZoneDrainSeconds = { 360, 300, 240, 240 }, -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây, theo nấc Shade 0–3 (nấc 0: đầy → tắt ≈ 108 giây)
-	ZoneCutDrainSeconds = 5,        -- ✻ đợt cắt đèn: thanh về 0 trong bấy nhiêu giây
+	GateSafeDepth = 1.5,            -- ✻ stud: bước qua cửa chắn của cổng đang mở bấy nhiêu là thoát (Tiến 30/12)
 	SelfReviveSeconds = { 15, 20, 30, 30 }, -- ✻ nằm bò tự đứng dậy sau bấy nhiêu giây
 	DarkPointSpacing = 6,           -- stud: lưới điểm lượn của Shade trên sàn sảnh boss
 	ShadeWanderRatio = 0.55,        -- ✻ lượn = 55% tốc độ đuổi
@@ -1273,7 +1273,7 @@ Config.Boss = {
 	-- Càng gần mở cổng thì trận càng khó (Tiến 30/12; trước đó nấc chỉ tính theo số bộ, và mọi nấc chậm hơn người chạy).
 	-- Tiến độ = trung bình của (số bộ cả nhóm đang mang / số bộ cần) và (số vùng đang sáng / số vùng cần).
 	-- Nấc 0 lúc đầu, nấc 1 từ 1/3 tiến độ, nấc 2 từ 2/3, nấc 3 khi cổng mở; mất bộ hay mất đèn thì xuống nấc.
-	-- Mỗi nấc: Shade nhanh hơn (Config.Shade_<nấc>), nhìn xa hơn, ăn đèn nhanh hơn, đèn tụt nhanh hơn, thêm đồ bị ám.
+	-- Mỗi nấc: Shade nhanh hơn (Config.Shade_<nấc>), nhìn xa hơn, ăn đèn nhanh hơn, thêm đồ bị ám.
 	-- Người chơi chạy 22 / 21 / 20 / 19 stud/giây khi mang 0 / 1 / 2 / 3 bộ.
 	ShadeSpeed = { 18.7, 19.6, 20.4, 21 }, -- ✻ stud/giây lúc đuổi, theo nấc (bản khó cũ 20 / 21,6 / 21,4 / 21,1; bản 29/12 18,7 / 19,3 / 19 / 18,6)
 	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao

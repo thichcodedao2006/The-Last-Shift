@@ -10,7 +10,8 @@
 --             "SafeHome", cả nhóm mở đêm sau; 6h: ai trong khu an toàn sống sót và mở đêm sau, không ai thì thua "NotHome".
 --   Boss    : (Tiến 19/12, Config.Night.BossByNight, Đêm 2) thay cho Gate. Từ 5h30 (xong hết task thì đồng hồ nhảy
 --             tới) NightState.Assemble = khu tập hợp; mọi người còn sống tới đó, hoặc tới 6h, thì dọn quái, giữ đồng hồ,
---             gọi BossService.Start. BossService.Ended: thắng "BossWin", thua cả các lượt "BossLost".
+--             gọi BossService.Start. BossService.Ended: thắng "BossWin" (sống sót = người đã qua cổng), thua cả các
+--             lượt "BossLost".
 --   Ended   : xét thắng thua, dọn quái, ghi NightState.Result/ResultReason, in tổng kết, phát Ended(result).
 -- Thắng thua (GDD 2.2):
 --   - Mọi người của đêm đều Dead (hết sanity) → thua "AllDead", ở bất kỳ lúc nào.
@@ -784,7 +785,9 @@ function NightDirector.Start()
 	services.NightClock.Dawn:Connect(openGate)
 	services.BossService.Ended:Connect(function(won: boolean, _reason: string)
 		if phase == "Boss" then
-			endNight(won, if won then "BossWin" else "BossLost", if won then alivePlayers() else {})
+			-- Thắng: chỉ người đã qua cổng tính là sống sót (Tiến 30/12); lệnh debug thắng ngay thì chưa ai qua cổng
+			local out = if won then services.BossService.Escaped() else {}
+			endNight(won, if won then "BossWin" else "BossLost", if won and #out == 0 then alivePlayers() else out)
 		end
 	end)
 	services.PlayerState.Changed:Connect(function(_p: Player, _old: string, new: string)

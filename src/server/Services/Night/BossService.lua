@@ -6,9 +6,11 @@
 --     gắn tên: ai nhặt cũng được, mỗi người mang tối đa MaxCarry. Trong map luôn dư ExtraOnFloor bộ. Tốc độ người chơi trong trận theo số bộ đang mang
 --     (Config.Boss.CarrySpeed, MovementService.AddSpeed: đi lẫn chạy).
 --   - Bị gục (Shade bắt hoặc đồ bị ám hù) thì rơi DropOnDown bộ tại chỗ, số còn lại về điểm cũ (góp ý 20/12).
---   - Cả nhóm đủ bộ VÀ cùng lúc có Config.Boss.ZonesToWin vùng sáng (góp ý 20/12): 2 cổng (Bắc, Nam) mở. Cả nhóm
---     cùng đứng trong vùng thoát của MỘT cổng thì thắng.
---   - Hết Config.Boss.FightSeconds: thua lượt. Được đánh lại Config.Boss.MaxAttempts - 1 lần (về cửa, sanity như lúc
+--   - Cả nhóm đủ bộ VÀ cùng lúc có Config.Boss.ZonesToWin vùng sáng (góp ý 20/12): 2 cổng (Bắc, Nam) mở.
+--   - Qua cổng là phòng an toàn (Tiến 30/12): ai bước ra thì người đó thoát luôn (Attribute BossOut), Shade không vào
+--     được, người đã ra không quay lại sảnh được. Người còn trong sảnh chơi tiếp. Mọi người ra hết, hoặc hết giờ mà có
+--     ít nhất một người đã ra, thì thắng; chỉ người đã ra tính là sống sót (BossService.Escaped).
+--   - Hết Config.Boss.FightSeconds mà chưa ai ra: thua lượt. Được đánh lại Config.Boss.MaxAttempts - 1 lần (về cửa, sanity như lúc
 --     vào trận, quân trang, đèn, cổng, đồ bị ám đặt lại). Hết lượt thì thua.
 --   - Không ai chết hẳn: sanity người trong trận không xuống dưới Config.Boss.SanityFloor (không đụng PlayerState,
 --     NightDirector).
@@ -16,7 +18,7 @@
 --     MonsterAI.SetBehavior: chỉ lượn ở điểm tối, không dí người đứng trong sáng; đứng trúng chỗ sáng thì nhảy ra điểm
 --     tối gần nhất. Mạnh dần:
 --       · Nấc theo tiến độ mở cổng (Tiến 30/12): nửa là số bộ cả nhóm đang mang, nửa là số vùng đang sáng. Càng gần mở
---         cổng thì Shade càng nhanh, nhìn càng xa, ăn đèn nhanh hơn, đèn tụt nhanh hơn, thêm đồ bị ám (các bảng theo nấc
+--         cổng thì Shade càng nhanh, nhìn càng xa, ăn đèn nhanh hơn, thêm đồ bị ám (các bảng theo nấc
 --         trong Config.Boss). Mất bộ hay mất đèn thì xuống nấc (đổi sang loại quái nấc mới tại chỗ).
 --       · Ăn đèn: Shade đứng ở mép vùng sáng của một đèn (không phải đèn cửa) ShadeEatSeconds thì đèn chập rồi tắt
 --         (bật lại được ở cầu dao).
@@ -32,14 +34,16 @@
 --     FlashlightService.Look như gương bị ám của ScareService) thì nó rung lắc kèm tiếng lạch cạch (không thông báo).
 --     Nhìn đi chỗ khác thì thôi rung. Cứ nhìn liên tục HauntSeconds thì ma nữ (ScareFx "Door", chỉ máy người đó) lao ra
 --     từ cụm đồ vào mặt, xong thì người đó gục tại chỗ. Mỗi cụm hù 1 lần mỗi lượt.
---   - Đèn: đèn treo có Attribute BossLamp. "Cua" (gần cửa Bắc) luôn sáng; mỗi đèn khác là một vùng có thanh tiến độ
---     (Attribute BossCharge 0–1 trên cầu dao BossSwitch): giữ E vặn thì lên, thả thì tụt chậm, từ ZoneLitAt thì sáng.
---     Cắt đèn theo đợt: báo trước, tắt, khoá cầu dao, thanh về 0. Vùng sáng tự tính ở đây
+--   - Đèn: nguồn sáng ẩn có Attribute BossLamp, nằm ngay trên cầu dao của nó. "Cua" (gần cửa Bắc) luôn sáng; mỗi đèn
+--     khác là một vùng có thanh tiến độ (Attribute BossCharge 0–1 trên cầu dao BossSwitch): giữ E vặn thì lên, thả thì
+--     giữ nguyên, từ ZoneLitAt thì sáng luôn. Cắt đèn theo đợt: báo trước, tắt, khoá cầu dao, hết CutOffSeconds thì
+--     tự sáng lại (thanh giữ nguyên). Bị Shade ăn thì phải vặn lại từ đầu. Vùng sáng tự tính ở đây
 --     (IsLit), vì LightingService chỉ đọc tag LightZone lúc khởi động.
 -- Kết thúc: BossService.Ended:Fire(won, reason) với reason "Done" | "Timeout" | "NoPlayers" | "Stopped".
 -- HUD đọc Attribute của ReplicatedStorage.BossState và BossIn, BossCarry trên Player.
 -- Lệnh debug (Studio): /debug boss start | win | lose | stop | fill (mình mang đủ phần còn thiếu, tối đa MaxCarry) | lights (vặn đầy mọi vùng)
 local CollectionService = game:GetService("CollectionService")
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -57,6 +61,10 @@ local LAMP_OFF_COLOR = Color3.fromRGB(40, 38, 34)
 local LAMP_CUT_COLOR = Color3.fromRGB(110, 24, 20)
 local LOOT_COLOR = Color3.fromRGB(40, 95, 185)
 local LOOT_TEMPLATE_FOLDER = "BossLootMau" -- ServerStorage/BossLootMau: các mẫu gói quân trang
+-- Cổng mở: cửa chắn ẩn đi nhưng vẫn chặn nhóm BLOCKED_GROUP (Shade, người đã thoát); người chơi thường đi qua được.
+-- Pathfinding vẫn coi cửa chắn là vật cản nên Shade không tìm đường ra ngoài
+local GATE_GROUP = "BossGate"
+local BLOCKED_GROUP = "BossBlocked"
 local GATE_LEAF = { TamCanh = true, Nep = true, TayNam = true, GiangCheo = true } -- phần cánh cửa ẩn đi khi mở cổng
 
 local B = Config.Boss
@@ -109,7 +117,8 @@ local gates: { Gate } = {}
 local fighting = false
 local token = 0 -- tăng mỗi lượt / mỗi lần dừng: vòng lặp và task.delay cũ tự thoát
 local roster: { Player } = {}
-local inFight: { [Player]: boolean } = {}
+local inFight: { [Player]: boolean } = {} -- đang ở trong sảnh; người đã thoát qua cổng thì không còn
+local escaped: { [Player]: boolean } = {} -- đã qua cổng trong lượt này
 local carry: { [Player]: number } = {}
 local carriedFrom: { [Player]: { string } } = {} -- điểm gốc (Attribute Point) của các bộ đang mang
 local sanityAtStart: { [Player]: number } = {}
@@ -352,10 +361,38 @@ local function setupGates(model: Model)
 	assert(#gates >= 1, "[BossService] Thiếu vùng thoát (Attribute BossExit)")
 end
 
+local function setupGroups()
+	for _, name in { GATE_GROUP, BLOCKED_GROUP } do
+		if not PhysicsService:IsCollisionGroupRegistered(name) then
+			PhysicsService:RegisterCollisionGroup(name)
+		end
+	end
+	for _, group in PhysicsService:GetRegisteredCollisionGroups() do
+		PhysicsService:CollisionGroupSetCollidable(GATE_GROUP, group.name, group.name == BLOCKED_GROUP)
+		if group.name ~= GATE_GROUP then
+			-- va chạm với mọi thứ khác y như nhóm Default
+			PhysicsService:CollisionGroupSetCollidable(
+				BLOCKED_GROUP,
+				group.name,
+				PhysicsService:CollisionGroupsAreCollidable("Default", if group.name == BLOCKED_GROUP then "Default" else group.name)
+			)
+		end
+	end
+end
+
+local function setGroup(model: Instance, group: string)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CollisionGroup = group
+		end
+	end
+end
+
 local function setGatesOpen(open: boolean)
 	for _, gate in gates do
 		if gate.block then
-			gate.block.CanCollide = not open
+			gate.block.CanCollide = true
+			gate.block.CollisionGroup = if open then GATE_GROUP else "Default"
 			gate.block.Transparency = if open then 1 else gate.blockT
 		end
 		for _, leaf in gate.leaves do
@@ -377,13 +414,16 @@ end
 local function ensureShadeKind(kind: string)
 	local folder = ServerStorage:FindFirstChild("Monsters")
 	assert(folder, "[BossService] Thiếu ServerStorage.Monsters")
-	if folder:FindFirstChild(kind) then
+	local existing = folder:FindFirstChild(kind)
+	if existing then
+		setGroup(existing, BLOCKED_GROUP)
 		return
 	end
 	local template = folder:FindFirstChild(SHADE_TEMPLATE)
 	assert(template and template:IsA("Model"), `[BossService] Thiếu model mẫu ServerStorage.Monsters.{SHADE_TEMPLATE}`)
 	local copy = template:Clone()
 	copy.Name = kind
+	setGroup(copy, BLOCKED_GROUP)
 	copy.Parent = folder
 end
 
@@ -662,7 +702,7 @@ end
 -- nên cứ có cụm đồ bị ám sau lưng nó là đủ HauntSeconds, hai con hiện cùng lúc
 local function canHaunt(p: Player): boolean
 	local root = rootOf(p)
-	return services.PlayerState.Get(p) == "Alive" and root ~= nil and not root.Anchored
+	return inFight[p] == true and services.PlayerState.Get(p) == "Alive" and root ~= nil and not root.Anchored
 end
 
 local function tickHaunts(t: number)
@@ -709,6 +749,7 @@ local function setup()
 	ready = true
 	local model = findArena()
 	arena = model
+	setupGroups()
 	setupLamps(model)
 	scanDarkPoints(model)
 	setupGates(model)
@@ -803,7 +844,7 @@ local function setup()
 			BossService._Pick(p, target)
 		end,
 	})
-	-- Vặn cầu dao: giữ E thì thanh vùng lên (tickZones), giữ tới đầy thì xong. Thả giữa chừng thì thanh giữ nguyên rồi tụt
+	-- Vặn cầu dao: giữ E thì thanh vùng lên (tickZones), giữ tới đầy thì xong. Thả giữa chừng thì thanh giữ nguyên
 	services.InteractionService.Register(SWITCH_TAG, {
 		HoldSeconds = function(_p: Player, target: Instance): number
 			local lamp = lamps[target:GetAttribute("BossSwitch") :: any]
@@ -849,6 +890,7 @@ local function setup()
 
 	Players.PlayerRemoving:Connect(function(p)
 		inFight[p] = nil
+		escaped[p] = nil
 		carry[p] = nil
 		carriedFrom[p] = nil
 		local i = table.find(roster, p)
@@ -867,7 +909,19 @@ end
 
 -- Trạng thái cho HUD
 
+local function escapedCount(): number
+	local n = 0
+	for _, p in roster do
+		if escaped[p] then
+			n += 1
+		end
+	end
+	return n
+end
+
 local function publish()
+	state:SetAttribute("Out", escapedCount())
+	state:SetAttribute("Players", #roster)
 	state:SetAttribute("Need", need)
 	state:SetAttribute("Got", held())
 	state:SetAttribute("MaxCarry", B.MaxCarry)
@@ -1000,28 +1054,45 @@ local function allCarrying(): boolean
 	return #roster > 0 and held() >= need
 end
 
--- Cả nhóm đứng trong vùng thoát của cùng một cổng
-local function allAtOneGate(): boolean
+-- Điểm này đã qua hẳn một cổng chưa: trong vùng thoát (BossExit), hoặc ngay sau cửa chắn GateSafeDepth stud trở ra
+local function pastGate(pos: Vector3): boolean
 	for _, gate in gates do
 		local cf, size = gate.exit.CFrame, gate.exit.Size
-		local everyone = true
-		for _, p in roster do
-			local root = rootOf(p)
-			local inside = false
-			if root and services.PlayerState.Get(p) == "Alive" then
-				local rel = cf:PointToObjectSpace(root.Position)
-				inside = math.abs(rel.X) <= size.X / 2 and math.abs(rel.Y) <= size.Y / 2 and math.abs(rel.Z) <= size.Z / 2
+		local rel = cf:PointToObjectSpace(pos)
+		if math.abs(rel.Y) <= size.Y and math.abs(rel.X) <= size.X / 2 then
+			if math.abs(rel.Z) <= size.Z / 2 then
+				return true
 			end
-			if not inside then
-				everyone = false
-				break
+			local block = gate.block
+			if block then
+				local out = flat(gate.exit.Position) - flat(block.Position)
+				local depth = (flat(pos) - flat(block.Position)):Dot(out.Unit)
+				if depth >= B.GateSafeDepth and depth <= out.Magnitude + size.Z then
+					return true
+				end
 			end
-		end
-		if everyone then
-			return true
 		end
 	end
 	return false
+end
+
+-- Cổng đang mở: ai vừa bước qua thì thoát luôn
+local function tickEscapes()
+	for _, p in roster do
+		local root = rootOf(p)
+		local current = services.PlayerState.Get(p)
+		if not escaped[p] and root and not root.Anchored and (current == "Alive" or current == "Downed") and pastGate(root.Position) then
+			escaped[p] = true
+			inFight[p] = nil -- Shade, đồ bị ám, đèn pin thôi tính người này
+			applySpeed(p)
+			if current == "Downed" then
+				services.KnockdownService.Revive(p, nil, "boss")
+			end
+			setGroup(p.Character :: Instance, BLOCKED_GROUP) -- không quay lại sảnh được
+			p:SetAttribute("BossOut", true)
+			print(`[BossService] {p.Name} đã thoát ({escapedCount()}/{#roster})`)
+		end
+	end
 end
 
 -- Shade mạnh dần ------------------------------------------------------------------------------------------
@@ -1083,7 +1154,7 @@ local function updatePhase()
 	print(`[BossService] Shade {if up then "lên" else "xuống"} nấc {phase} ({shadeKind})`)
 end
 
--- Thanh tiến độ các vùng: đang vặn thì lên, bị cắt thì về 0 nhanh, còn lại tụt chậm. Đèn sáng khi thanh >= ZoneLitAt
+-- Thanh tiến độ các vùng: đang vặn thì lên, còn lại giữ nguyên. Đèn sáng khi thanh >= ZoneLitAt và không bị cắt
 local function tickZones(dt: number)
 	local clock = os.clock()
 	local fill = byCount(B.SwitchHoldSeconds)
@@ -1091,23 +1162,19 @@ local function tickZones(dt: number)
 		if id == DOOR_LAMP then
 			continue
 		end
-		local before = lamp.charge
-		if lamp.lockUntil then
-			lamp.charge = math.max(0, lamp.charge - dt / B.ZoneCutDrainSeconds)
-		elseif clock - (crankAt[id] or -math.huge) < 0.3 then
+		if lamp.lockUntil == nil and clock - (crankAt[id] or -math.huge) < 0.3 then
 			lamp.charge = math.min(1, lamp.charge + dt / fill)
 			lamp.eatOffAt = nil -- đang bị ăn mà vặn thì cứu được đèn
 			lamp.eatSince = nil
-		else
-			lamp.charge = math.max(0, lamp.charge - dt / B.ZoneDrainSeconds[phase + 1])
 		end
 		local want = lamp.lockUntil == nil and lamp.charge >= B.ZoneLitAt
 		if lamp.eatOffAt == nil and want ~= lamp.on then
 			lamp.on = want
 			paint(lamp)
 		end
-		if lamp.switch and math.floor(before * 100) ~= math.floor(lamp.charge * 100) then
-			lamp.switch:SetAttribute("BossCharge", math.floor(lamp.charge * 100) / 100)
+		local shown = math.floor(lamp.charge * 100) / 100 -- so với số đang hiện: bị ăn hay sang lượt mới thì cũng cập nhật
+		if lamp.switch and lamp.switch:GetAttribute("BossCharge") ~= shown then
+			lamp.switch:SetAttribute("BossCharge", shown)
 		end
 	end
 end
@@ -1158,7 +1225,8 @@ local function tickFlashlights(t: number, dt: number)
 		local r = rootOf(p)
 		local character = p.Character
 		local head = character and character:FindFirstChild("Head")
-		if r == nil or character == nil or head == nil or not head:IsA("BasePart") or services.PlayerState.Get(p) ~= "Alive" then
+		if inFight[p] ~= true or r == nil or character == nil or head == nil or not head:IsA("BasePart")
+			or services.PlayerState.Get(p) ~= "Alive" then
 			beamTime[p] = 0
 			continue
 		end
@@ -1228,7 +1296,7 @@ local function tick()
 	for _, lamp in lamps do
 		if lamp.warnUntil and t >= lamp.warnUntil then
 			lamp.warnUntil = nil
-			lamp.on = false -- thanh về 0 trong ZoneCutDrainSeconds (tickZones)
+			lamp.on = false -- thanh giữ nguyên: có điện lại thì tự sáng (tickZones)
 			lamp.lockUntil = t + B.CutOffSeconds
 			lamp.eatSince = nil
 			lamp.eatOffAt = nil
@@ -1282,6 +1350,9 @@ local function tick()
 		phase = #B.ShadeSpeed - 1
 		spawnShade(if shade and shade.Parent then shade:GetPivot() else nil)
 	end
+	if escapeOpen then
+		tickEscapes()
+	end
 	publish()
 end
 
@@ -1290,12 +1361,15 @@ local runAttempt: (number) -> ()
 local function loop(my: number)
 	while token == my and fighting do
 		tick()
-		if escapeOpen and allCarrying() and allAtOneGate() then
+		local out = escapedCount()
+		if #roster > 0 and out == #roster then
 			BossService._Finish(true, "Done")
 			return
 		end
 		if now() >= endsAt then
-			if attempt < B.MaxAttempts then
+			if out > 0 then
+				BossService._Finish(true, "Done") -- có người đã ra: không đánh lại, người còn kẹt thì không sống sót
+			elseif attempt < B.MaxAttempts then
 				state:SetAttribute("Phase", "Retry")
 				state:SetAttribute("RetryAt", now() + B.RetryDelaySeconds)
 				print(`[BossService] thua lượt {attempt}, đánh lại sau {B.RetryDelaySeconds} giây`)
@@ -1332,10 +1406,12 @@ runAttempt = function(n: number)
 	state:SetAttribute("ShadePhase", 0)
 	state:SetAttribute("ShadePhaseAt", 0)
 	setGatesOpen(false)
+	table.clear(escaped)
 	for _, p in roster do
 		carry[p] = 0
 		carriedFrom[p] = {}
 		applySpeed(p)
+		p:SetAttribute("BossOut", false)
 	end
 	resetLamps()
 	clearLoot()
@@ -1402,6 +1478,17 @@ function BossService.IsRunning(): boolean
 	return fighting
 end
 
+-- Người đã thoát qua cổng trong lượt vừa rồi (NightDirector: người sống sót khi thắng)
+function BossService.Escaped(): { Player }
+	local list = {}
+	for _, p in roster do
+		if escaped[p] and p.Parent ~= nil then
+			table.insert(list, p)
+		end
+	end
+	return list
+end
+
 -- Dừng ngang (vd Trường huỷ đêm). Phát Ended(false, "Stopped").
 function BossService.Stop()
 	if fighting then
@@ -1462,6 +1549,10 @@ function BossService._Finish(won: boolean, reason: string)
 		carry[p] = 0
 		applySpeed(p)
 		p:SetAttribute("BossIn", false)
+		p:SetAttribute("BossOut", false)
+		if escaped[p] and p.Character then
+			setGroup(p.Character, "Default")
+		end
 	end
 	table.clear(inFight)
 	escapeOpen = false
