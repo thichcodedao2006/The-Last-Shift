@@ -236,7 +236,7 @@ local function addBar(switch: Instance)
 	end)
 end
 
--- Viền hộp cầu dao: thanh `bars` có cho cầu dao nào thì cầu dao đó có viền
+-- Viền hộp cầu dao: thanh `bars` có cho cầu dao nào thì cầu dao đó có viền, chỉ hiện khi mình đứng trong SwitchGlowRange
 local glows: { [BasePart]: Highlight } = {}
 local function hasId(ids: any, id: any): boolean
 	if type(ids) ~= "string" then
@@ -251,12 +251,15 @@ local function hasId(ids: any, id: any): boolean
 end
 
 local function updateGlows(show: boolean, state: Instance)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local here = if root and root:IsA("BasePart") then root.Position else nil
 	for switch, glow in glows do
 		if switch.Parent == nil then
 			glow:Destroy()
 			glows[switch] = nil
 		else
-			glow.Enabled = show
+			glow.Enabled = show and here ~= nil and (switch.Position - here).Magnitude <= Config.Boss.SwitchGlowRange
 		end
 	end
 	if not show then
@@ -270,6 +273,7 @@ local function updateGlows(show: boolean, state: Instance)
 			glow.Name = "BossSwitchGlow"
 			glow.Adornee = switch
 			glow.DepthMode = Enum.HighlightDepthMode.Occluded
+			glow.Enabled = false -- khung hình sau mới xét khoảng cách
 			glow.Parent = switch
 			glows[switch] = glow
 		end

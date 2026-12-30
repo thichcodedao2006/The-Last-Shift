@@ -1225,12 +1225,13 @@ Config.Story = {
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
 Config.Boss = {
 	FightSeconds = 240,             -- ✻ đồng hồ trận 4:00 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12; 4:00 → 4:30, 21/12; 4:30 → 4:00, Tiến 29/12)
-	GuideSeconds = 12,              -- ✻ lượt đầu: bảng cách chơi hiện bấy nhiêu giây, xong đồng hồ trận và lịch cắt đèn mới chạy
+	GuideSeconds = 25,              -- ✻ lượt đầu: bảng cách chơi hiện bấy nhiêu giây, xong đồng hồ trận và lịch cắt đèn mới chạy
 	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
 	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
 	TickSeconds = 0.1,
 	SanityFloor = 25,               -- trong trận sanity không xuống dưới mức này: không ai chết hẳn
 	LightRadius = 22,               -- ✻ stud: bán kính vùng sáng mỗi đèn (ngang), Shade không vào
+	SwitchGlowRange = 20,           -- ✻ stud: đến gần hộp cầu dao bấy nhiêu thì viền của hộp mới hiện (BossHUD, Tiến 30/12)
 
 	UniformsNeed = { 3, 5, 7, 10 }, -- ✻ tổng số bộ cả nhóm phải mang, theo số người trong trận 1–4 (cũ 3 bộ mỗi người, Tiến 29/12)
 	MaxCarry = 3,                   -- mỗi người mang tối đa bấy nhiêu bộ (MaxCarry × số người phải >= UniformsNeed)
@@ -1278,9 +1279,11 @@ Config.Boss = {
 	-- Càng gần mở cổng thì trận càng khó (Tiến 30/12; trước đó nấc chỉ tính theo số bộ, và mọi nấc chậm hơn người chạy).
 	-- Tiến độ = trung bình của (số bộ cả nhóm đang mang / số bộ cần) và (số vùng đang sáng / số vùng cần).
 	-- Nấc 0 lúc đầu, nấc 1 từ 1/3 tiến độ, nấc 2 từ 2/3, nấc 3 khi cổng mở; mất bộ hay mất đèn thì xuống nấc.
-	-- Mỗi nấc: Shade nhanh hơn (Config.Shade_<nấc>), nhìn xa hơn, ăn đèn nhanh hơn, thêm đồ bị ám.
+	-- Nấc 0–2: Shade nhanh dần (Config.Shade_<nấc>), nhìn xa hơn, ăn đèn nhanh hơn, thêm đồ bị ám. Nấc 3: chậm lại nhưng không sợ sáng.
 	-- Người chơi chạy 22 / 21 / 20 / 19 stud/giây khi mang 0 / 1 / 2 / 3 bộ.
-	ShadeSpeed = { 18.7, 19.6, 20.4, 21 }, -- ✻ stud/giây lúc đuổi, theo nấc (bản khó cũ 20 / 21,6 / 21,4 / 21,1; bản 29/12 18,7 / 19,3 / 19 / 18,6)
+	-- Nấc cuối (cổng mở) Shade đi xuyên được vùng sáng nên phải chậm hơn người mang 3 bộ (19), không thì hết đường thoát
+	-- (Tiến 30/12, cũ 21). MonsterAI còn nhân tối đa 1,023 khi đã xong hết task (Monster.TaskScaling): 17 → 17,4
+	ShadeSpeed = { 18.7, 19.6, 20.4, 17 }, -- ✻ stud/giây lúc đuổi, theo nấc (bản khó cũ 20 / 21,6 / 21,4 / 21,1; bản 29/12 18,7 / 19,3 / 19 / 18,6)
 	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao
 	-- ~10 stud tới trước (Shade phóng to ×1,15 ngày 20/12, cao 7,5; trước là 8,7), nên tầm 12 thì mặt Shade dừng
 	-- cách mắt người bị bắt ~2 stud (vừa khung hình)
