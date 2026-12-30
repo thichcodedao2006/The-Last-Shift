@@ -121,7 +121,7 @@ Config.Sanity = {
 	LockerGraceSeconds = 20,      -- trong tủ quá 20 giây thì bắt đầu trừ
 	LockerDrainPerSecond = 1,     -- tạm
 	TaskFinisherGain = 15,        -- người làm bước cuối của task
-	TaskHelperGain = 5,           -- người giúp
+	TaskHelperGain = 0,           -- người giúp (5 → 0, Tiến 30/12: chỉ người làm xong mới được cộng)
 	SafeZoneGainEverySeconds = 3, -- khu an toàn: +1 mỗi 3 giây...
 	SafeZoneCap = 70,             -- ...tới 70 thì dừng
 	-- 4 mức: 70–100, 30–69, 1–29, 0. FX và Detection dùng chung
