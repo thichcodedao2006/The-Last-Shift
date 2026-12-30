@@ -116,12 +116,13 @@ Config.Task = {
 Config.Sanity = {
 	Max = 100,
 	-- (Tiến 30/12) Trong ca thì cứ bấy nhiêu giây −1, dù chỗ sáng hay tối (trước: chỉ ở chỗ tối, tắt đèn, 25 giây).
-	-- Ca dài 15–20 phút mất 60–80, làm task hồi 40–60; bị bắt một lần (−25) và vài lần hù (−5) thì cuối ca còn chừng 40
+	-- Mỗi phút −4. Task chỉ hồi +5 (cũ +15, một task bù gần 4 phút trừ nên sanity gần như luôn đầy).
+	-- Ca 10 phút làm 3 task còn chừng 75, thêm một lần bị bắt và vài lần hù thì còn chừng 35–40
 	DrainEverySeconds = 15,       -- ✻
 	LockerGraceSeconds = 20,      -- trong tủ quá 20 giây thì bắt đầu trừ
 	LockerDrainPerSecond = 1,     -- tạm
-	TaskFinisherGain = 15,        -- người làm bước cuối của task
-	TaskHelperGain = 5,           -- người giúp
+	TaskFinisherGain = 5,         -- ✻ người làm bước cuối của task (15 → 5, Tiến 30/12)
+	TaskHelperGain = 2,           -- ✻ người giúp (5 → 2, Tiến 30/12)
 	SafeZoneGainEverySeconds = 3, -- khu an toàn: +1 mỗi 3 giây...
 	SafeZoneCap = 70,             -- ...tới 70 thì dừng
 	-- 4 mức: 70–100, 30–69, 1–29, 0. FX và Detection dùng chung
@@ -1233,7 +1234,9 @@ Config.Boss = {
 	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
 	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
 	TickSeconds = 0.1,
-	SanityFloor = 25,               -- trong trận sanity không xuống dưới mức này: không ai chết hẳn
+	-- (Tiến 30/12) Trong trận hết sanity là chết thật, rời trận (trước đó sanity không xuống dưới 25 nên không ai chết).
+	-- Bị bắt mất 15 ngay rồi −1 mỗi 2 giây nằm (Config.Knockdown), nên vào trận dưới mức này thì được nâng lên bằng mức này
+	StartSanity = 60,               -- ✻
 	LightRadius = 22,               -- ✻ stud: bán kính vùng sáng mỗi đèn (ngang), Shade không vào
 	SwitchGlowRange = 20,           -- ✻ stud: đến gần hộp cầu dao bấy nhiêu thì viền của hộp mới hiện (BossHUD, Tiến 30/12)
 

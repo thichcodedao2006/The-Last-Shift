@@ -13,6 +13,7 @@
 --   - Viền sáng quanh hộp cầu dao (Tiến 30/12, thay bóng đèn treo): chưa vặn thì viền mảnh, đang sáng thì vàng đậm, sắp
 --     bị cắt thì chớp, đang bị cắt thì đỏ. Khuất sau vật khác thì không thấy.
 --   - Đã qua cổng (Player.BossOut): báo đã thoát và đang chờ mấy người.
+--   - Hết sanity (Player.State = "Dead"): báo đã chết, đồng đội đánh tiếp.
 --   - Trong trận tắt phím R/J (sổ nhiệm vụ) và M/Tab (sơ đồ), ẩn 2 nút R, M bên phải màn hình.
 -- Chữ cùng kiểu HUD/Clock, HUD/Sanity: Special Elite, màu giấy cũ, viền mờ, bóng đổ lệch (2, 3).
 local CollectionService = game:GetService("CollectionService")
@@ -368,7 +369,7 @@ function BossHUD.Start()
 		set(guideLines[2], `1. Collect {need} uniforms as a team. {hold} to take one.`, INK)
 		set(guideLines[3], `2. {hold} at the breakers. Keep {zonesNeed} lights on at once.`, INK)
 		set(guideLines[4], "3. The gates open. Get out through either one. It can't follow you.", INK)
-		set(guideLines[5], "The Shade hunts in the dark. If a shelf shakes, look away.", RED)
+		set(guideLines[5], "If a shelf shakes, look away. At 0 sanity you're dead.", RED)
 		set(guideLines[6], `The clock starts in {math.ceil(seconds)}s`, LAMP)
 	end
 
@@ -429,7 +430,8 @@ function BossHUD.Start()
 		local maxCarry = state:GetAttribute("MaxCarry") or 3
 		local teamDone = (state:GetAttribute("Got") or 0) >= (state:GetAttribute("Need") or 0)
 		local carrying = player:GetAttribute("BossCarry") or 0
-		local out = player:GetAttribute("BossOut") == true -- đã qua cổng, đang chờ người còn trong sảnh
+		local dead = player:GetAttribute("State") == "Dead"
+		local out = player:GetAttribute("BossOut") == true or dead -- không còn đánh: đã qua cổng, hoặc đã chết
 		setLocked(inFight)
 		for _, board in bars do
 			board.Enabled = inFight and not out
@@ -477,7 +479,9 @@ function BossHUD.Start()
 		local phaseAt = state:GetAttribute("ShadePhaseAt") or 0
 		local outCount = state:GetAttribute("Out") or 0
 		local total = state:GetAttribute("Players") or 1
-		if out then
+		if dead then
+			table.insert(messages, { text = "It took your mind. Your team fights on.", color = RED })
+		elseif out then
 			table.insert(messages, { text = "You made it out. It can't reach you here.", color = OLIVE })
 		elseif phaseAt > 0 and now - phaseAt < PHASE_NOTICE_SECONDS then
 			local text = if escape then "It no longer fears the light." else "The closer you get, the harder it hunts."
@@ -511,7 +515,9 @@ function BossHUD.Start()
 			`Uniforms {got}/{need}  ·  Lights {zonesLit}/{zonesNeed}`
 				.. (if maxAttempts > 1 then `  ·  Attempt {attempt}/{maxAttempts}` else "")
 		)
-		if out then
+		if dead then
+			set(mine, "", nil)
+		elseif out then
 			set(mine, `Waiting for the others. {outCount}/{total} are out.`, OLIVE)
 		elseif escape then
 			local others = if outCount > 0 then ` {outCount}/{total} are out.` else ""

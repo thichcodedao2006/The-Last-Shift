@@ -236,6 +236,7 @@ function BossExitHighlight.Start()
 			and state:GetAttribute("Phase") == "Fight"
 			and player:GetAttribute("BossIn") == true
 			and player:GetAttribute("BossOut") ~= true
+			and player:GetAttribute("State") ~= "Dead"
 	end
 
 	local function refresh()

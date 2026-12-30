@@ -12,8 +12,9 @@
 --     ít nhất một người đã ra, thì thắng; chỉ người đã ra tính là sống sót (BossService.Escaped).
 --   - Hết Config.Boss.FightSeconds mà chưa ai ra: thua lượt. Được đánh lại Config.Boss.MaxAttempts - 1 lần (về cửa, sanity như lúc
 --     vào trận, quân trang, đèn, cổng, đồ bị ám đặt lại). Hết lượt thì thua.
---   - Không ai chết hẳn: sanity người trong trận không xuống dưới Config.Boss.SanityFloor (không đụng PlayerState,
---     NightDirector).
+--   - Hết sanity là chết thật (Tiến 30/12): người đó rời trận, rơi quân trang, số bộ và số vùng cần tính lại theo số người
+--     còn lại. Không còn ai thì thua luôn, không đánh lại. Vào trận mà sanity dưới Config.Boss.StartSanity thì được nâng
+--     lên mức đó.
 --   - Shade: quái MonsterAI loại "Shade_<nấc>" (Config.Shade_<nấc>), hành vi riêng qua
 --     MonsterAI.SetBehavior: chỉ lượn ở điểm tối, không dí người đứng trong sáng; đứng trúng chỗ sáng thì nhảy ra điểm
 --     tối gần nhất. Mạnh dần:
@@ -39,7 +40,7 @@
 --     giữ nguyên, từ ZoneLitAt thì sáng luôn. Cắt đèn theo đợt: báo trước, tắt, khoá cầu dao, hết CutOffSeconds thì
 --     tự sáng lại (thanh giữ nguyên). Bị Shade ăn thì phải vặn lại từ đầu. Vùng sáng tự tính ở đây
 --     (IsLit), vì LightingService chỉ đọc tag LightZone lúc khởi động.
--- Kết thúc: BossService.Ended:Fire(won, reason) với reason "Done" | "Timeout" | "NoPlayers" | "Stopped".
+-- Kết thúc: BossService.Ended:Fire(won, reason) với reason "Done" | "Timeout" | "AllDead" | "NoPlayers" | "Stopped".
 -- HUD đọc Attribute của ReplicatedStorage.BossState và BossIn, BossCarry trên Player.
 -- Lệnh debug (Studio): /debug boss start | win | lose | stop | fill (mình mang đủ phần còn thiếu, tối đa MaxCarry) | lights (vặn đầy mọi vùng)
 local CollectionService = game:GetService("CollectionService")
@@ -742,6 +743,25 @@ local function tickHaunts(t: number)
 	end
 end
 
+-- Một người rời trận (thoát game, hoặc hết sanity): tính lại số bộ cần, rải bù bộ người đó mang theo. Không còn ai thì thua
+local function leaveFight(p: Player, reason: string)
+	inFight[p] = nil
+	escaped[p] = nil
+	carry[p] = nil
+	carriedFrom[p] = nil
+	local i = table.find(roster, p)
+	if i then
+		table.remove(roster, i)
+	end
+	if fighting and i and #roster > 0 then
+		need = byCount(B.UniformsNeed)
+		refill()
+	end
+	if fighting and #roster == 0 then
+		BossService._Finish(false, reason)
+	end
+end
+
 local function setup()
 	if ready then
 		return
@@ -889,21 +909,20 @@ local function setup()
 	end)
 
 	Players.PlayerRemoving:Connect(function(p)
-		inFight[p] = nil
-		escaped[p] = nil
-		carry[p] = nil
-		carriedFrom[p] = nil
-		local i = table.find(roster, p)
-		if i then
-			table.remove(roster, i)
+		leaveFight(p, "NoPlayers")
+	end)
+	-- Hết sanity: rơi quân trang rồi rời trận. Người đã qua cổng (inFight nil) thì không tính
+	services.PlayerState.Changed:Connect(function(p: Player, _old: string, new: string)
+		if new ~= "Dead" or not (fighting and inFight[p]) then
+			return
 		end
-		if fighting and i and #roster > 0 then -- bớt người: tính lại số bộ cần, rải bù bộ người đó mang theo
-			need = byCount(B.UniformsNeed)
-			refill()
+		local root = rootOf(p)
+		if root then
+			dropAll(p, root.Position)
 		end
-		if fighting and #roster == 0 then
-			BossService._Finish(false, "NoPlayers")
-		end
+		leaveFight(p, "AllDead")
+		applySpeed(p)
+		print(`[BossService] {p.Name} hết sanity, rời trận (còn {#roster} người)`)
 	end)
 end
 
@@ -1248,7 +1267,8 @@ local function tickFlashlights(t: number, dt: number)
 				beamTime[p] = 0
 				beamReadyAt[p] = clock + B.BeamCooldown
 				stunUntil = clock + B.BeamStunSeconds
-				services.SanityService.Change(p, -B.BeamSanityLoss, "boss_beam")
+				-- Rọi đèn không tự làm mình chết: chừa lại 1
+				services.SanityService.Change(p, -math.min(B.BeamSanityLoss, services.SanityService.Get(p) - 1), "boss_beam")
 				services.MonsterAI.Stun(model, B.BeamStunSeconds)
 				local my = token
 				task.delay(B.BeamStunSeconds, function()
@@ -1333,13 +1353,6 @@ local function tick()
 	tickFlashlights(t, B.TickSeconds)
 	updatePhase()
 
-	for _, p in roster do
-		local value = services.SanityService.Get(p)
-		if value < B.SanityFloor then
-			services.SanityService.Change(p, B.SanityFloor - value, "boss_floor")
-		end
-	end
-
 	-- Cả nhóm đủ bộ và đủ vùng sáng: mở cổng (mở rồi thì để mở tới hết lượt)
 	if not escapeOpen and allCarrying() and zonesLit() >= byCount(B.ZonesToWin) then
 		escapeOpen = true
@@ -1377,6 +1390,9 @@ local function loop(my: number)
 					shade:Destroy()
 				end
 				shade = nil
+				for _, p in roster do
+					services.KnockdownService.Revive(p, nil, "boss") -- chờ đánh lại thì thôi mất sanity
+				end
 				task.wait(B.RetryDelaySeconds)
 				if token == my and fighting then
 					runAttempt(attempt + 1)
@@ -1461,7 +1477,11 @@ function BossService.Start(players: { Player }?)
 			table.insert(roster, p)
 			inFight[p] = true
 			p:SetAttribute("BossIn", true)
-			sanityAtStart[p] = math.max(services.SanityService.Get(p), B.SanityFloor)
+			local short = B.StartSanity - services.SanityService.Get(p)
+			if short > 0 then
+				services.SanityService.Change(p, short, "boss_start")
+			end
+			sanityAtStart[p] = services.SanityService.Get(p)
 		end
 	end
 	if #roster == 0 then
@@ -1548,11 +1568,13 @@ function BossService._Finish(won: boolean, reason: string)
 	for _, p in roster do
 		carry[p] = 0
 		applySpeed(p)
-		p:SetAttribute("BossIn", false)
 		p:SetAttribute("BossOut", false)
 		if escaped[p] and p.Character then
 			setGroup(p.Character, "Default")
 		end
+	end
+	for _, p in Players:GetPlayers() do
+		p:SetAttribute("BossIn", false) -- gồm cả người chết giữa trận, không còn trong roster
 	end
 	table.clear(inFight)
 	escapeOpen = false
