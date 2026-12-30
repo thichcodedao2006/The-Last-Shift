@@ -1260,7 +1260,7 @@ Config.Boss = {
 	-- thì thanh lên; thả ra thì thanh tụt chậm. Thanh từ ZoneLitAt trở lên thì vùng sáng. Đợt cắt đèn: vùng tắt ngay,
 	-- thanh tụt về 0 trong ZoneCutDrainSeconds. Thắng = mọi người đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
 	SwitchHoldSeconds = { 4, 5, 6, 6 }, -- ✻ giây vặn thanh từ 0 lên đầy (cũ { 6, 8, 10, 10 }, dễ hơn 29/12)
-	ZonesToWin = { 3, 4, 5, 6 },    -- ✻ số vùng phải sáng cùng lúc để mở cổng ({ 2, 3, 3, 4 } hôm 29/12 dễ quá, Tiến trả về số cũ 30/12)
+	ZonesToWin = { 2, 4, 5, 6 },    -- ✻ số vùng phải sáng cùng lúc để mở cổng, theo số người 1–4 (Tiến 30/12; trước đó { 3, 4, 5, 6 }, và { 2, 3, 3, 4 } hôm 29/12 dễ quá)
 	ZoneLitAt = 0.7,                -- thanh từ mức này trở lên thì vùng có đèn
 	ZoneDrainSeconds = { 360, 300, 240, 240 }, -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây, theo nấc Shade 0–3 (nấc 0: đầy → tắt ≈ 108 giây)
 	ZoneCutDrainSeconds = 5,        -- ✻ đợt cắt đèn: thanh về 0 trong bấy nhiêu giây
