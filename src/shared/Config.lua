@@ -1236,7 +1236,7 @@ Config.Boss = {
 	TickSeconds = 0.1,
 	-- (Tiến 30/12) Trong trận hết sanity là chết thật, rời trận (trước đó sanity không xuống dưới 25 nên không ai chết).
 	-- Bị bắt mất 15 ngay rồi −1 mỗi 2 giây nằm (Config.Knockdown), nên vào trận dưới mức này thì được nâng lên bằng mức này
-	StartSanity = 60,               -- ✻
+	StartSanity = 80,               -- ✻ (Tiến 30/12)
 	LightRadius = 22,               -- ✻ stud: bán kính vùng sáng mỗi đèn (ngang), Shade không vào
 	SwitchGlowRange = 20,           -- ✻ stud: đến gần hộp cầu dao bấy nhiêu thì viền của hộp mới hiện (BossHUD, Tiến 30/12)
 
