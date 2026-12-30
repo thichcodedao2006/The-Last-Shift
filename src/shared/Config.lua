@@ -440,7 +440,7 @@ Config.Monster = {
 	CatchScareSeconds = 2.5,   -- GDD v1.0 5.1: bị bắt thì camera khoá nhìn quái 2,5 giây rồi mới phát Caught
 	CatchLimit = 2,            -- ✻ GDD v1.0 5.4: mỗi người bị bắt tối đa bấy nhiêu lần mỗi CatchWindowSeconds…
 	CatchWindowSeconds = 300,  -- ✻ …(5 phút)…
-	CatchIgnoreSeconds = 30,   -- ✻ …quá thì mọi quái bỏ qua người đó bấy nhiêu giây
+	CatchIgnoreSeconds = 30,   -- ✻ …quá thì mọi quái bỏ qua người đó bấy nhiêu giây, tính từ lúc đứng dậy (28/12)
 	-- Đèn nhẹ đi theo quái để thấy chi tiết thân quái trong bóng tối. Đèn đặt NGOÀI thân (trước và sau),
 	-- vì đèn nằm trong thân chỉ sáng xung quanh, mặt ngoài thân vẫn tối. Brightness = 0 thì không gắn
 	GlowBrightness = 1,                           -- mặc định (Shade dùng số này); Guard và Intruder có số riêng
@@ -488,6 +488,10 @@ Config.Guard = {
 	LoseTrackSeconds = 8,       -- khuất tầm nhìn bấy nhiêu giây thì mất dấu
 	LoseQuietSeconds = 15,      -- mất dấu xong yên 15 giây rồi tuần tiếp
 	CatchQuietSeconds = 15,     -- bắt xong: lùi đi, yên 15 giây
+	-- (28/12) Bắt xong thì tuần tra tránh chỗ đó suốt lúc người kia nằm bò và thêm CatchAwaySeconds sau khi đứng dậy;
+	-- trong lúc ấy riêng con này không để ý người đó (đồng đội thì vẫn thấy)
+	CatchAwayRange = 120,       -- ✻ stud
+	CatchAwaySeconds = 20,      -- ✻
 	SafeZoneWaitSeconds = 5,    -- ✻ đang dí mà người chơi chạy vào khu an toàn: đứng ngoài bấy nhiêu giây rồi bỏ đi
 	StartGraceSeconds = 30,     -- ✻ (45 → 30, Thành 17/12) 30 giây đầu đêm chỉ đi tuần, chưa phát hiện (thời gian đọc bảng)
 	SpawnMinPlayerDistance = 120, -- xuất hiện cách mọi người chơi ít nhất bấy nhiêu stud…

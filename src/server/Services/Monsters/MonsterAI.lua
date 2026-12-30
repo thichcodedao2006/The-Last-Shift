@@ -141,6 +141,9 @@ type Monster = {
 	lureCount: number, -- số lần liền nghe ồn trong cùng tòa đó, mỗi lần cách nhau không quá LureWindowSeconds
 	lureIgnoreUntil: number, -- bị dụ: bỏ qua tiếng ồn của lureBox tới mốc này
 	quietUntil: number, -- trước mốc này quái bỏ qua mắt và tai
+	avoidPlayer: Player?, -- người vừa bị quái này bắt: tuần tra tránh chỗ đó (CatchAwayRange)
+	avoidPos: Vector3?,
+	avoidUntil: number, -- hết tránh lúc này; người đó còn nằm bò thì vẫn tránh
 	quietAfterSearch: boolean, -- mất dấu: lục (nhìn quanh) xong mới bắt đầu yên CooldownSeconds
 	searchUntil: number, -- Suspicious: os.clock() lúc hết nhìn quanh; 0 = chưa bắt đầu nhìn quanh
 	searchYaw: number, -- hướng (radian quanh trục đứng) lúc bắt đầu nhìn quanh
@@ -202,6 +205,7 @@ local behaviors: { [string]: Behavior } = {}
 local mode: Types.MonsterMode = "Normal"
 local scaring: { [Player]: boolean } = {} -- đang trong cảnh bị bắt (CatchScareSeconds): quái khác không bắt lại
 local catchLog: { [Player]: { number } } = {} -- os.clock() các lần bị bắt gần đây (giới hạn CatchLimit mỗi CatchWindowSeconds)
+local owedIgnore: { [Player]: boolean } = {} -- vừa đủ CatchLimit lần: đứng dậy mới bắt đầu tính CatchIgnoreSeconds
 local ignoredUntil: { [Player]: number } = {} -- bị bắt quá giới hạn: mọi quái bỏ qua người này tới mốc này
 local aiEnabled = true -- /debug monster off: mọi quái đứng im, bỏ qua mắt và tai
 local perf = { frames = 0, frameTime = 0, frameMax = 0, senseTicks = 0, senseTime = 0, since = os.clock() }
@@ -556,6 +560,26 @@ local function assignRoute(monster: Monster, zone: number, chosen: Route?)
 end
 
 
+-- Điểm tuyến kế theo routeDir, quay vòng ở hai đầu
+local function wrapIndex(monster: Monster, index: number): number
+	local count = #monster.route
+	return if index > count then 1 elseif index < 1 then count else index
+end
+
+-- Điểm này có nằm trong vùng quái đang tránh sau khi bắt người không (CatchAwayRange; loại quái không ghi thì không tránh)
+local function avoids(monster: Monster, point: Vector3): boolean
+	local p, center = monster.avoidPlayer, monster.avoidPos
+	if p == nil or center == nil then
+		return false
+	end
+	if os.clock() >= monster.avoidUntil and services.PlayerState.Get(p) ~= "Downed" then
+		monster.avoidPlayer = nil
+		monster.avoidPos = nil
+		return false
+	end
+	return (point - center).Magnitude < (tuning(monster, "CatchAwayRange") or 0)
+end
+
 -- Trạng thái
 
 local function patrol(monster: Monster)
@@ -614,6 +638,15 @@ local function patrol(monster: Monster)
 			nextIndex = 1
 		elseif nextIndex < 1 then
 			nextIndex = #route
+		end
+	end
+	-- Vừa bắt người: không đi vào lại chỗ đó. Điểm kế nằm trong vùng tránh thì quay đầu, cả hai phía đều vướng thì đứng chờ
+	local current = route[monster.routeIndex]
+	if current and avoids(monster, route[nextIndex]) and not avoids(monster, current) then
+		monster.routeDir = -monster.routeDir
+		nextIndex = wrapIndex(monster, monster.routeIndex + monster.routeDir)
+		if avoids(monster, route[nextIndex]) then
+			return
 		end
 	end
 	monster.routeIndex = nextIndex
@@ -1069,13 +1102,18 @@ end
 
 -- Rời chỗ vừa bắt: đi tới điểm tuyến xa nhất, bỏ qua mắt và tai trong CooldownSeconds.
 -- Tới nơi trước khi hết giờ thì đi tiếp tuyến (vẫn yên); hết giờ thì về Patrol.
-local function startLeave(monster: Monster, catchPos: Vector3)
+local function startLeave(monster: Monster, catchPos: Vector3, caught: Player)
 	monster.quietUntil = os.clock() + (tuning(monster, "CatchQuietSeconds") or tuning(monster, "CooldownSeconds"))
 	monster.noisePos = nil
 	monster.searchUntil = 0
 	monster.quietAfterSearch = false
 	monster.rejoin = false
 	setState(monster, "Leave")
+	if tuning(monster, "CatchAwayRange") and services.PlayerState.Get(caught) == "Downed" then
+		monster.avoidPlayer = caught
+		monster.avoidPos = catchPos
+		monster.avoidUntil = 0 -- onRevived đặt lại khi người đó đứng dậy
+	end
 	local far = leaveRouteIndex(monster, catchPos)
 	if far > 0 then
 		monster.routeIndex = far - 1 -- patrol() tăng thêm 1 nên đi tới đúng điểm far
@@ -1118,6 +1156,7 @@ local function catch(monster: Monster, p: Player)
 	while #log > 0 and now - log[1] > m.CatchWindowSeconds do
 		table.remove(log, 1)
 	end
+	owedIgnore[p] = #log >= m.CatchLimit
 	if #log >= m.CatchLimit then
 		ignoredUntil[p] = now + m.CatchScareSeconds + m.CatchIgnoreSeconds
 		table.clear(log)
@@ -1170,9 +1209,33 @@ local function catch(monster: Monster, p: Player)
 		end
 		MonsterAI.Caught:Fire(monster.model, p)
 		if monsters[monster.model] and monster.state == "Catch" then
-			startLeave(monster, catchPos)
+			startLeave(monster, catchPos, p)
 		end
 	end)
+end
+
+-- Người bị bắt đứng dậy. Lúc nằm bò quái vốn không bắt, nên CatchIgnoreSeconds và CatchAwaySeconds tính từ đây (28/12).
+-- Trận boss giữ như cũ: đã cân bằng theo SelfReviveSeconds
+local function onRevived(p: Player)
+	local owed = owedIgnore[p]
+	owedIgnore[p] = nil
+	if p:GetAttribute("BossIn") == true then
+		return
+	end
+	local now = os.clock()
+	if owed then
+		ignoredUntil[p] = now + Config.Monster.CatchIgnoreSeconds
+		print(`[MonsterAI] {p.Name} đứng dậy: quái bỏ qua {Config.Monster.CatchIgnoreSeconds} giây`)
+	end
+	local root = rootOf(p)
+	for _, monster in monsters do
+		if monster.avoidPlayer == p then
+			local untilTime = now + (tuning(monster, "CatchAwaySeconds") or 0)
+			monster.avoidUntil = untilTime
+			monster.avoidPos = if root then root.Position else monster.avoidPos
+			monster.giveUpUntil[p] = math.max(monster.giveUpUntil[p] or 0, untilTime)
+		end
+	end
 end
 
 -- Mỗi frame khi đang dí: đủ gần thì bắt ngay, không chờ nhịp think (tránh ủi vào người).
@@ -2373,6 +2436,9 @@ local function register(model: Model, kind: string): Monster?
 		lastSeenAt = 0,
 		noisePos = nil,
 		quietUntil = 0,
+		avoidPlayer = nil,
+		avoidPos = nil,
+		avoidUntil = 0,
 		quietAfterSearch = false,
 		safeWarnAt = 0,
 		searchUntil = 0,
@@ -3215,6 +3281,7 @@ end
 function MonsterAI.Start()
 	services.NoiseService.Heard:Connect(onHeard)
 	services.HidingService.Changed:Connect(onHidden)
+	services.KnockdownService.Revived:Connect(onRevived)
 	services.DebugService.Register("monster", monsterCommand)
 	task.spawn(buildPathBlockers)
 	blockerGroup()
