@@ -116,13 +116,12 @@ Config.Task = {
 Config.Sanity = {
 	Max = 100,
 	-- (Tiến 30/12) Trong ca thì cứ bấy nhiêu giây −1, dù chỗ sáng hay tối (trước: chỉ ở chỗ tối, tắt đèn, 25 giây).
-	-- Mỗi phút −3. Task chỉ hồi +5 (cũ +15, một task bù mấy phút trừ nên sanity gần như luôn đầy).
-	-- Ca 10 phút làm 3 task còn chừng 85, thêm một lần bị bắt và vài lần hù thì còn chừng 50
+	-- Mỗi phút −3, mỗi task mình làm xong +15. Không bị bắt thì sanity gần như đầy; mất chủ yếu do bị bắt và bị hù
 	DrainEverySeconds = 20,       -- ✻ (15 → 20, Tiến 30/12)
 	LockerGraceSeconds = 20,      -- trong tủ quá 20 giây thì bắt đầu trừ
 	LockerDrainPerSecond = 1,     -- tạm
-	TaskFinisherGain = 5,         -- ✻ người làm bước cuối của task (15 → 5, Tiến 30/12)
-	TaskHelperGain = 2,           -- ✻ người giúp (5 → 2, Tiến 30/12)
+	TaskFinisherGain = 15,        -- người làm bước cuối của task
+	TaskHelperGain = 5,           -- người giúp
 	SafeZoneGainEverySeconds = 3, -- khu an toàn: +1 mỗi 3 giây...
 	SafeZoneCap = 70,             -- ...tới 70 thì dừng
 	-- 4 mức: 70–100, 30–69, 1–29, 0. FX và Detection dùng chung
