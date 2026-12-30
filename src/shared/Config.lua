@@ -116,9 +116,9 @@ Config.Task = {
 Config.Sanity = {
 	Max = 100,
 	-- (Tiến 30/12) Trong ca thì cứ bấy nhiêu giây −1, dù chỗ sáng hay tối (trước: chỉ ở chỗ tối, tắt đèn, 25 giây).
-	-- Mỗi phút −4. Task chỉ hồi +5 (cũ +15, một task bù gần 4 phút trừ nên sanity gần như luôn đầy).
-	-- Ca 10 phút làm 3 task còn chừng 75, thêm một lần bị bắt và vài lần hù thì còn chừng 35–40
-	DrainEverySeconds = 15,       -- ✻
+	-- Mỗi phút −3. Task chỉ hồi +5 (cũ +15, một task bù mấy phút trừ nên sanity gần như luôn đầy).
+	-- Ca 10 phút làm 3 task còn chừng 85, thêm một lần bị bắt và vài lần hù thì còn chừng 50
+	DrainEverySeconds = 20,       -- ✻ (15 → 20, Tiến 30/12)
 	LockerGraceSeconds = 20,      -- trong tủ quá 20 giây thì bắt đầu trừ
 	LockerDrainPerSecond = 1,     -- tạm
 	TaskFinisherGain = 5,         -- ✻ người làm bước cuối của task (15 → 5, Tiến 30/12)
