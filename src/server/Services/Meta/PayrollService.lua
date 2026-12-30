@@ -1,6 +1,7 @@
 --!strict
--- Lương cuối đêm, bản cơ bản (Tiến 18/12): theo số task cả đội làm xong.
--- Mỗi người của đêm nhận TasksDone × Config.Shop.PayPerTask, thắng cộng Config.Shop.WinBonus,
+-- Lương cuối đêm (Tiến 18/12, sửa 30/12): ai làm xong bao nhiêu task thì nhận tiền bấy nhiêu task.
+-- Task tính cho người làm bước cuối, như cột task của màn tổng kết (Night/NightSummary); người giúp không có tiền.
+-- Mỗi người của đêm nhận số task của mình × Config.Shop.PayPerTask, thắng cộng Config.Shop.WinBonus,
 -- thắng boss (Reason "BossWin") cộng thêm giá 2 món đắt nhất shop.
 -- Ghi attribute LastPay, LastPayTasks, LastPayBonus lên Player để màn tổng kết (Trường / Tâm) đọc.
 -- Nghe NightDirector.Ended; NightProgress cũng nghe Ended và chờ vài giây rồi mới nhả dữ liệu, teleport về lobby,
@@ -14,6 +15,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local PayrollService = {}
 
 local services: { [string]: any } = {}
+local tasksBy: { [number]: number } = {} -- UserId → số task tự làm xong trong đêm này
 
 -- Thưởng thắng boss: đủ mua 2 món đắt nhất shop
 local function bossBonus(): number
@@ -28,23 +30,22 @@ local function bossBonus(): number
 end
 
 local function onEnded(result: Types.NightResult)
-	local taskPay = math.max(0, result.TasksDone) * Config.Shop.PayPerTask
 	local bonus = (if result.Won then Config.Shop.WinBonus else 0)
 		+ (if result.Reason == "BossWin" then bossBonus() else 0)
-	local pay = taskPay + bonus
-	local list = services.NightDirector.Players()
-	for _, p in list do
+	print(`[PayrollService] Đêm {result.Night} {if result.Won then "thắng" else "thua"}, cả đội {result.TasksDone} task`)
+	for _, p in services.NightDirector.Players() do
+		local count = tasksBy[p.UserId] or 0
+		local taskPay = count * Config.Shop.PayPerTask
+		local pay = taskPay + bonus
 		PlayerData.Update(p, function(data)
 			data.Money += pay
 		end)
-		p:SetAttribute("LastPayTaskCount", math.max(0, result.TasksDone))
+		p:SetAttribute("LastPayTaskCount", count)
 		p:SetAttribute("LastPayTasks", taskPay)
 		p:SetAttribute("LastPayBonus", bonus)
 		p:SetAttribute("LastPay", pay)
+		print(`[PayrollService] {p.Name}: {count} task → +{pay} (thưởng {bonus})`)
 	end
-	print(
-		`[PayrollService] Đêm {result.Night} {if result.Won then "thắng" else "thua"}: {result.TasksDone} task → +{pay} cho {#list} người`
-	)
 end
 
 function PayrollService.Init(s: { [string]: any })
@@ -52,7 +53,20 @@ function PayrollService.Init(s: { [string]: any })
 end
 
 function PayrollService.Start()
+	services.TaskService.TaskDone:Connect(function(_taskId: string, finisher: Player, _helpers: { Player })
+		tasksBy[finisher.UserId] = (tasksBy[finisher.UserId] or 0) + 1
+	end)
 	services.NightDirector.Ended:Connect(onEnded)
+
+	-- Vào ca mới thì đếm lại từ 0
+	local state = ReplicatedStorage:WaitForChild("NightState", 10)
+	if state then
+		state:GetAttributeChangedSignal("Phase"):Connect(function()
+			if state:GetAttribute("Phase") == "Night" then
+				table.clear(tasksBy)
+			end
+		end)
+	end
 end
 
 return PayrollService

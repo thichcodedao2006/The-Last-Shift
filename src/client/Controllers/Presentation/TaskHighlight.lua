@@ -7,6 +7,8 @@
 --   Highlight cố định và gán cho các node gần nhân vật nhất, tính lại mỗi RefreshSeconds.
 --   Node có Attribute VienXuyenTuong = true (vật nằm khuất trong phòng, vd cửa phòng máy, micro Hội trường)
 --   thì viền thấy xuyên tường khi nhân vật trong Config.TaskHighlight.SeeThroughRange; ngoài bán kính đó như node thường.
+--   Việc đồng đội đang cầm (ActiveTask của họ) có viền hồng nhạt, chỉ hiện khi nhân vật mình trong bán kính
+--   SeeThroughRange × TeammateScale; vật vừa của mình vừa của đồng đội thì giữ viền vàng (Tiến 30/12).
 --   Chỉ đổi trên client, không gửi gì lên server.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -23,6 +25,7 @@ local BOARD_TAG = "TaskBoard" -- bảng giao việc: có viền để người c
 -- Thông số hình ảnh, không phải số cân bằng game
 local LOOK = {
 	Color = Color3.fromRGB(255, 210, 60),
+	TeammateColor = Color3.fromRGB(255, 182, 203), -- hồng nhạt: chỗ làm của việc đồng đội đang cầm
 	OutlineTransparency = 0,
 	FillTransparency = 1, -- chỉ viền, không tô kín
 	DepthMode = Enum.HighlightDepthMode.Occluded, -- khuất sau tường thì không thấy, tránh lộ vị trí xuyên tường
@@ -65,21 +68,41 @@ local function refresh()
 	local active = player:GetAttribute("ActiveTask")
 	local mine = if typeof(active) == "string" then active else ""
 
-	local list: { { node: Instance, distance: number } } = {}
-	for node in nodes do
-		local position = positionOf(node)
-		if mine ~= "" and node:GetAttribute("TaskId") == mine
-			and position and node:IsDescendantOf(workspace) then
-				table.insert(list, { node = node, distance = (position - origin).Magnitude })
+	-- Việc đồng đội đang cầm: viền hồng, chỉ trong bán kính nhỏ hơn quanh mình
+	local theirs: { [string]: true } = {}
+	for _, other in Players:GetPlayers() do
+		local id = other:GetAttribute("ActiveTask")
+		if other ~= player and typeof(id) == "string" and id ~= "" and id ~= mine then
+			theirs[id] = true
 		end
 	end
+	local teammateRange = Config.TaskHighlight.SeeThroughRange * Config.TaskHighlight.TeammateScale
+
+	local list: { { node: Instance, distance: number, teammate: boolean } } = {}
+	for node in nodes do
+		local position = positionOf(node)
+		local id = node:GetAttribute("TaskId")
+		if position and typeof(id) == "string" and node:IsDescendantOf(workspace) then
+			local distance = (position - origin).Magnitude
+			if mine ~= "" and id == mine then
+				table.insert(list, { node = node, distance = distance, teammate = false })
+			elseif theirs[id] and distance <= teammateRange then
+				table.insert(list, { node = node, distance = distance, teammate = true })
+			end
+		end
+	end
+	-- Việc của mình trước, rồi tới gần nhất: đồng đội không chiếm mất Highlight của mình
 	table.sort(list, function(a, b)
+		if a.teammate ~= b.teammate then
+			return b.teammate
+		end
 		return a.distance < b.distance
 	end)
 
 	-- Nhiều node có thể chung một vật: mỗi vật chỉ một Highlight
 	local adornees: { Instance } = {}
 	local seeThrough: { [Instance]: true } = {} -- vật được viền xuyên tường
+	local pink: { [Instance]: true } = {} -- vật thuộc việc của đồng đội
 	local seen: { [Instance]: true } = {}
 	-- Bảng giao việc có viền (trừ lúc bị tắt tương tác, hoặc mình đang cầm việc chưa xong: viền vàng lúc đó chỉ
 	-- dành cho chỗ cần làm), đặt trước để không bị node khác chiếm chỗ
@@ -108,6 +131,9 @@ local function refresh()
 		if visual and not seen[visual] then
 			seen[visual] = true
 			table.insert(adornees, visual)
+			if entry.teammate then
+				pink[visual] = true
+			end
 			if entry.node:GetAttribute("VienXuyenTuong") == true
 				and entry.distance <= Config.TaskHighlight.SeeThroughRange then
 				seeThrough[visual] = true
@@ -122,6 +148,10 @@ local function refresh()
 		local depth = if adornee and seeThrough[adornee] then Enum.HighlightDepthMode.AlwaysOnTop else LOOK.DepthMode
 		if highlight.DepthMode ~= depth then
 			highlight.DepthMode = depth
+		end
+		local color = if adornee and pink[adornee] then LOOK.TeammateColor else LOOK.Color
+		if highlight.OutlineColor ~= color then
+			highlight.OutlineColor = color
 		end
 	end
 end

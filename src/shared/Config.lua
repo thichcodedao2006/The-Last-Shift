@@ -115,7 +115,9 @@ Config.Task = {
 
 Config.Sanity = {
 	Max = 100,
-	DarkDrainEverySeconds = 25,   -- ở chỗ tối, tắt đèn: −1 mỗi 25 giây
+	-- (Tiến 30/12) Trong ca thì cứ bấy nhiêu giây −1, dù chỗ sáng hay tối (trước: chỉ ở chỗ tối, tắt đèn, 25 giây).
+	-- Ca dài 15–20 phút mất 60–80, làm task hồi 40–60; bị bắt một lần (−25) và vài lần hù (−5) thì cuối ca còn chừng 40
+	DrainEverySeconds = 15,       -- ✻
 	LockerGraceSeconds = 20,      -- trong tủ quá 20 giây thì bắt đầu trừ
 	LockerDrainPerSecond = 1,     -- tạm
 	TaskFinisherGain = 15,        -- người làm bước cuối của task
@@ -256,7 +258,7 @@ Config.Items = {
 -- Ví dụ thắng Đêm 1 với 6 task: 6 × 40 + 100 = 340 lương, đủ mua 2–3 món.
 Config.Shop = {
 	CounterRange = 14,      -- stud: phải đứng gần quầy QuayMuaDo mới mua/trả được
-	PayPerTask = 40,        -- ✻ mỗi task cả đội làm xong, mọi người trong đêm được bấy nhiêu
+	PayPerTask = 40,        -- ✻ mỗi task tự mình làm xong được bấy nhiêu (Tiến 30/12; trước: trả theo task của cả đội)
 	WinBonus = 100,         -- ✻ thắng đêm cộng thêm; thua chỉ nhận phần task
 	-- Thắng boss (Đêm 2) cộng thêm đủ tiền mua 2 món đắt nhất shop (tính từ Config.Items.Price, PayrollService)
 	GiveWaitSeconds = 10,   -- đầu đêm chờ dữ liệu người chơi tối đa bấy nhiêu giây rồi mới phát đồ
@@ -1128,6 +1130,7 @@ Config.Interaction = {
 
 Config.TaskHighlight = {
 	SeeThroughRange = 60, -- stud: node có Attribute VienXuyenTuong = true thì viền vàng thấy xuyên tường trong bán kính này
+	TeammateScale = 0.6, -- viền hồng của việc đồng đội đang cầm chỉ hiện trong SeeThroughRange × số này (60 × 0,6 = 36 stud)
 }
 
 Config.Door = {
@@ -1150,6 +1153,8 @@ Config.Minimap = {
 
 -- Nhạc nền ambience theo đêm, quái ở gần, trận boss và lobby (Presentation/AmbienceMusic, LobbyAudio)
 Config.Music = {
+	Volume = 0.3, -- (Tiến 30/12) nhân vào mọi bài nhạc nền, cả sảnh; tiếng hù và tiếng động không đổi
+
 	LobbyFadeInSeconds = 2, -- lobby: mờ vào êm
 	LobbyFadeOutSeconds = 1.2, -- lobby: nhỏ dần khi xe khởi hành sang đêm
 

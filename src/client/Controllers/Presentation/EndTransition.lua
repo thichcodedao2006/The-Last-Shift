@@ -8,7 +8,7 @@
 --      đầu tờ + n mảnh dòng (mỗi người của đêm đúng một mảnh) + chân tờ, nên tờ dài ra theo số người ·
 --      dòng lý do (NightState.ResultReason) viết ra từ trái sang · 3 chỉ số cả nhóm hiện lần lượt ·
 --      từng người viết vào (tên mình mực đỏ, khoanh bút đỏ như "your task" ở bảng giao ca) ·
---      một dòng lương chung ở chân tờ đếm lên (PayrollService trả đều cả đội nên không có cột lương từng người) ·
+--      một dòng lương của mình ở chân tờ đếm lên (PayrollService trả theo số task mỗi người tự làm xong) ·
 --      con dấu SURVIVED / FAILED đập xuống, tờ giấy rung · dòng ca sau · đếm ngược về lobby.
 --   Dữ liệu: NightState.Result, ResultReason, Summary (JSON, Services/Night/NightSummary), Player.LastPay* (PayrollService).
 -- Server chờ NightProgress RESULT_SECONDS (20) giây rồi mới đưa về lobby; LOOK.LobbySeconds khớp số đó.
@@ -146,7 +146,7 @@ local function play(key: string)
 	end
 end
 
--- Lương đêm nay: cả đội nhận như nhau. Demo ghi sẵn trong Summary.pay, thật thì Player.LastPay của mình
+-- Lương đêm nay của mình. Demo ghi sẵn trong Summary.pay, thật thì Player.LastPay của mình
 local function payNumber(s: { [string]: any }): number?
 	local pay = if type(s.pay) == "number" then s.pay else player:GetAttribute("LastPay")
 	return if type(pay) == "number" then pay else nil
@@ -163,6 +163,8 @@ local function payDetail(s: { [string]: any }): string
 	local parts: { string } = {}
 	if count > 0 then
 		table.insert(parts, `{count} task{if count == 1 then "" else "s"} x ${math.floor(taskPay / count + 0.5)}`)
+	else
+		table.insert(parts, "0 tasks")
 	end
 	if bonus > 0 then
 		table.insert(parts, `${bonus} bonus`)
@@ -714,13 +716,12 @@ local function runSequence(won: boolean, reason: string, getData: () -> { [strin
 		end)
 	end
 
-	-- Lương chung: một dòng cho cả đội
+	-- Lương của mình
 	step(look.RowGap + 0.3, function(animated)
-		local people = if type(data.list) == "table" then #data.list else 1
 		local foot = look.Foot.Pay
 		local y = footY + foot.Y
 		local caption = label(holder, {
-			Text = if people > 1 then "Everyone earned" else "You earned",
+			Text = "You earned",
 			TextSize = foot.Size,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Position = UDim2.fromOffset(pad, y),
@@ -883,6 +884,7 @@ local function demoData(won: boolean, count: number): { [string]: any }
 		})
 	end
 	local bonus = if won then Config.Shop.WinBonus else 0
+	local mine = people[1][3] :: number
 	return {
 		night = 1,
 		won = won,
@@ -890,8 +892,8 @@ local function demoData(won: boolean, count: number): { [string]: any }
 		tasksDone = tasks,
 		list = list,
 		rollCall = { missed = if won then 0 else 1 },
-		pay = tasks * Config.Shop.PayPerTask + bonus,
-		payDetail = `{tasks} tasks x ${Config.Shop.PayPerTask}{if won then ` + ${bonus} bonus` else ""}`,
+		pay = mine * Config.Shop.PayPerTask + bonus,
+		payDetail = `{mine} tasks x ${Config.Shop.PayPerTask}{if won then ` + ${bonus} bonus` else ""}`,
 	}
 end
 
