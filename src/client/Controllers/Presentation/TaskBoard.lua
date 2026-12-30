@@ -3,7 +3,7 @@
 -- Bảng giao task trong nhà bảo vệ 41: liệt kê task của đêm để người chơi đọc lúc vào ca (C1.1).
 --   Bảng là Part có tag "TaskBoard", trong có SurfaceGui và TextLabel tiêu đề (giữ nguyên chữ của Builder).
 --   Code thu tiêu đề lên phần trên, thêm TextLabel "TaskList" phía dưới. Chỉ đổi trên client, không gửi gì lên server.
---   Đọc NightState.Tasks/<mã> (Title, Building, Main, Order, Done) và NightState (Phase, TasksDone, TasksMin), giống sổ giao ca (Presentation/Notebook).
+--   Đọc NightState.Tasks/<mã> (Title, Building, Main, Order, Done) và NightState (Phase, TasksDone, TasksTotal, TasksMin), giống sổ giao ca (Presentation/Notebook).
 --   Thứ tự: task chính trước, task phụ sau, cùng nhóm theo Order. Task xong gạch ngang, chữ xanh.
 --   StreamingEnabled: ở xa bảng có thể bị gỡ rồi tới lại thành instance mới, nên dựng lại mỗi lần tag xuất hiện.
 local CollectionService = game:GetService("CollectionService")
@@ -102,9 +102,12 @@ local function buildText(): string
 		table.insert(lines, "• " .. text)
 	end
 	local done = nightState:GetAttribute("TasksDone")
+	local total = nightState:GetAttribute("TasksTotal")
 	local minimum = nightState:GetAttribute("TasksMin")
-	if typeof(done) == "number" and typeof(minimum) == "number" and minimum > 0 then
-		table.insert(lines, dim(`Required: {done}/{minimum}`))
+	if typeof(done) == "number" and typeof(total) == "number" and total > 0 then
+		-- Chưa đủ số tối thiểu thì ghi thêm, vì thiếu là đồng hồ khoá ở 5h
+		local need = if typeof(minimum) == "number" and done < minimum then ` · {minimum} required` else ""
+		table.insert(lines, dim(`Done: {done}/{total}{need}`))
 	end
 	return table.concat(lines, "\n")
 end
@@ -181,7 +184,7 @@ function TaskBoard.Start()
 	nightState = ReplicatedStorage:WaitForChild("NightState")
 
 	nightState.AttributeChanged:Connect(function(name: string)
-		if name == "Phase" or name == "TasksDone" or name == "TasksMin" then
+		if name == "Phase" or name == "TasksDone" or name == "TasksTotal" or name == "TasksMin" then
 			queueRender()
 		end
 	end)

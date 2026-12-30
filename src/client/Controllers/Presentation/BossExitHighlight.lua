@@ -1,10 +1,11 @@
 --!strict
 -- Controllers/Presentation/BossExitHighlight (cụm K7 Trình bày, phía client)
 -- Chỉ chỗ thoát của trận boss khi cổng đã mở (Quoc chọn phương án 3, 30/12): khung xanh sáng quanh cửa, biển EXIT
--- phía trên, và mũi tên nhìn xuyên kệ kèm số người đã đứng trong vùng thoát của cửa đó (vd 2/4; một người thì ẩn số).
---   - Đọc Attribute Phase, EscapeOpen của ReplicatedStorage.BossState (BossService ghi) và BossIn, State trên Player.
+-- phía trên, và mũi tên nhìn xuyên kệ kèm số người cả nhóm đã thoát (vd 2/4; một người thì ẩn số).
+--   - Đọc Attribute Phase, EscapeOpen, Out, Players của ReplicatedStorage.BossState và BossIn, BossOut trên Player.
 --   - Vị trí lấy từ map: part có Attribute BossGateBlock (ô cửa) và BossExit (vùng thoát), ghép theo cùng tên cổng.
---   - Chỉ là hình ảnh trên máy người chơi: không va chạm, không đổi luật thắng (BossService.allAtOneGate).
+--   - Mình đã qua cửa (BossOut) thì tắt mũi tên và khung.
+--   - Chỉ là hình ảnh trên máy người chơi: không va chạm, không đổi luật thoát (BossService.tickEscapes).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -25,7 +26,7 @@ local LOOK = {
 	LightRange = 14,
 	MarkerSize = UDim2.fromOffset(80, 64), -- px, xa hay gần vẫn to như nhau
 	ArrowRows = 14, -- số vạch ngang ghép thành đầu mũi tên
-	RefreshSeconds = 0.2, -- đếm lại người trong vùng thoát
+	RefreshSeconds = 0.2, -- cập nhật số người đã thoát
 	ScanSeconds = 2, -- tìm lại cổng chưa tải về máy
 }
 local FONT = Font.new("rbxasset://fonts/families/SpecialElite.json") -- như HUD/Clock
@@ -217,33 +218,12 @@ local function buildMissing()
 	end
 end
 
--- Cùng cách tính với BossService: gốc nhân vật nằm trong hộp vùng thoát và đang Alive
-local function isInside(p: Player, exit: BasePart): boolean
-	local character = p.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if root == nil or not root:IsA("BasePart") or p:GetAttribute("State") ~= "Alive" then
-		return false
-	end
-	local rel = exit.CFrame:PointToObjectSpace(root.Position)
-	local half = exit.Size / 2
-	return math.abs(rel.X) <= half.X and math.abs(rel.Y) <= half.Y and math.abs(rel.Z) <= half.Z
-end
-
-local function updateCounts()
-	local team = {}
-	for _, p in Players:GetPlayers() do
-		if p:GetAttribute("BossIn") == true then
-			table.insert(team, p)
-		end
-	end
+-- Số người cả nhóm đã thoát, BossService đếm sẵn
+local function updateCounts(state: Instance)
+	local out, total = state:GetAttribute("Out"), state:GetAttribute("Players")
+	local text = if typeof(out) == "number" and typeof(total) == "number" and total > 1 then `{out}/{total}` else ""
 	for _, gate in shown do
-		local inside = 0
-		for _, p in team do
-			if isInside(p, gate.exit) then
-				inside += 1
-			end
-		end
-		gate.count.Text = if #team > 1 then `{inside}/{#team}` else ""
+		gate.count.Text = text
 	end
 end
 
@@ -255,6 +235,7 @@ function BossExitHighlight.Start()
 		return state:GetAttribute("EscapeOpen") == true
 			and state:GetAttribute("Phase") == "Fight"
 			and player:GetAttribute("BossIn") == true
+			and player:GetAttribute("BossOut") ~= true
 	end
 
 	local function refresh()
@@ -269,7 +250,7 @@ function BossExitHighlight.Start()
 				scanAt = os.clock() + LOOK.ScanSeconds
 				buildMissing()
 			end
-			updateCounts()
+			updateCounts(state)
 			task.wait(LOOK.RefreshSeconds)
 		end
 		RunService:UnbindFromRenderStep(RENDER_NAME)

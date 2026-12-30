@@ -5,12 +5,12 @@
 --   tên việc (+ nhãn PHỤ), toà, checklist các bước (ô tích, số vật, dòng phòng), bước hiện tại có mũi tên đỏ và
 --   gạch chân; bước xong có dấu tích và gạch ngang; việc làm theo thứ tự thì bước chưa tới mờ đi. Xong việc: dấu
 --   ĐÃ XONG và dòng nhắc về bảng giao ca. Chưa nhận việc: trang ghi hướng dẫn ra bảng giao ca ở nhà bảo vệ 41.
---   Góc trên phải (cùng hàng SỔ GIAO CA): tiến độ cả đội "Đội: x/y việc" (TasksDone/TasksMin).
+--   Góc trên phải (cùng hàng SỔ GIAO CA): tiến độ cả đội "Đội: x/y việc" (TasksDone/TasksTotal).
 --   Nút J ở giữa mép phải màn hình; có cập nhật thì nút nhích ra, hiện chấm cam và một dòng ngắn bên cạnh.
 --   Phím: R (hoặc J) mở (Input "TaskList"), R/J đóng (context Notebook của Input, "NotebookClose"). Khi sổ mở, Input chặn Q/E.
 --
 -- Nguồn dữ liệu: ReplicatedStorage.NightState.Tasks/<mã> (Title, Building, Main, Order, Kind, Step, Done,
---   S<i>Text, S<i>Building, S<i>Rooms, S<i>Count, S<i>Max, S<i>Done) và NightState (TasksDone, TasksMin).
+--   S<i>Text, S<i>Building, S<i>Rooms, S<i>Count, S<i>Max, S<i>Done) và NightState (TasksDone, TasksTotal).
 --   Việc đang cầm: Attribute "ActiveTask" trên Player (mã task; "" là chưa nhận), do server Night/TaskClaim ghi (bản demo).
 --   Khi server chưa ghi (Attribute không tồn tại) và LOOK.FallbackFirstOpen = true: tạm hiện việc chưa xong đầu
 --   tiên (việc chính trước) để sổ không trống lúc thử.
@@ -416,11 +416,11 @@ local function renderPage()
 
 	local team = nightState
 	local doneCount = number(team and team:GetAttribute("TasksDone"), 0)
-	local minCount = number(team and team:GetAttribute("TasksMin"), 0)
-	if demoMode and minCount == 0 then
-		doneCount, minCount = 2, 5 -- bản thử: số giả để xem chân trang
+	local totalCount = number(team and team:GetAttribute("TasksTotal"), 0)
+	if demoMode and totalCount == 0 then
+		doneCount, totalCount = 2, 5 -- bản thử: số giả để xem chân trang
 	end
-	footerTeam.Text = if minCount > 0 then string.format("Team: <b>%d/%d</b> tasks", doneCount, minCount) else ""
+	footerTeam.Text = if totalCount > 0 then string.format("Team: <b>%d/%d</b> tasks", doneCount, totalCount) else ""
 
 	local t = activeTask()
 	if t == nil then
@@ -498,7 +498,7 @@ local function renderPage()
 			line.ScaleType = Enum.ScaleType.Stretch
 			followWidth(stepLabel, line, 6, stepW)
 		elseif s.done then
-			local line = newImage(content, look.StrikeImage, Vector2.new(stepX - 2, lineY - 12), Vector2.new(0, 7))
+			local line = newImage(content, look.StrikeImage, Vector2.new(stepX - 2, lineY - 5), Vector2.new(0, 7)) -- ngang giữa thân chữ (chữ hạ TextDrop nên thấp hơn StepMid)
 			line.ScaleType = Enum.ScaleType.Stretch
 			line.ImageTransparency = 0.2
 			followWidth(stepLabel, line, 4, stepW)
@@ -902,7 +902,7 @@ function Notebook.Start()
 		local state = ReplicatedStorage:WaitForChild("NightState")
 		nightState = state
 		state.AttributeChanged:Connect(function(name: string)
-			if name == "TasksDone" or name == "TasksMin" then
+			if name == "TasksDone" or name == "TasksTotal" then
 				dirty = true
 			end
 		end)

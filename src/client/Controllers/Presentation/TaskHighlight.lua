@@ -7,8 +7,10 @@
 --   Highlight cố định và gán cho các node gần nhân vật nhất, tính lại mỗi RefreshSeconds.
 --   Node có Attribute VienXuyenTuong = true (vật nằm khuất trong phòng, vd cửa phòng máy, micro Hội trường)
 --   thì viền thấy xuyên tường khi nhân vật trong Config.TaskHighlight.SeeThroughRange; ngoài bán kính đó như node thường.
---   Việc người khác đang cầm (NightState.Tasks/<mã>.OwnerId do TaskClaim ghi) cũng có viền như vậy, mỗi việc một
---   màu trong LOOK.OtherColors; màu vàng chỉ dành cho việc của mình. Việc chưa ai nhận thì không có viền.
+--   Việc người khác đang cầm (NightState.Tasks/<mã>.OwnerId do TaskClaim ghi) cũng có viền, màu lấy trong
+--   LOOK.OtherColors (Tiến 30/12: một màu hồng nhạt cho mọi đồng đội; thêm màu vào bảng thì mỗi việc một màu), chỉ hiện
+--   khi mình trong bán kính SeeThroughRange × TeammateScale. Màu vàng chỉ dành cho việc của mình; việc chưa ai nhận
+--   thì không có viền.
 --   Chỉ đổi trên client, không gửi gì lên server.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -27,12 +29,7 @@ local LOOK = {
 	Color = Color3.fromRGB(255, 210, 60), -- việc của mình và bảng giao việc
 	-- Việc của người khác. Tránh vàng (việc của mình) và trắng (viền của Interaction)
 	OtherColors = {
-		Color3.fromRGB(70, 140, 255), -- xanh dương
-		Color3.fromRGB(255, 90, 190), -- hồng
-		Color3.fromRGB(70, 220, 100), -- xanh lá
-		Color3.fromRGB(255, 110, 40), -- cam
-		Color3.fromRGB(165, 95, 255), -- tím
-		Color3.fromRGB(60, 225, 235), -- xanh ngọc
+		Color3.fromRGB(255, 182, 203), -- hồng nhạt
 	},
 	OutlineTransparency = 0,
 	FillTransparency = 1, -- chỉ viền, không tô kín
@@ -130,6 +127,7 @@ local function refresh()
 	local state = ReplicatedStorage:FindFirstChild("NightState")
 	local tasks = state and state:FindFirstChild("Tasks")
 	local others = otherColors(tasks, mine)
+	local teammateRange = Config.TaskHighlight.SeeThroughRange * Config.TaskHighlight.TeammateScale
 
 	local list: { { node: Instance, distance: number, own: boolean, color: Color3 } } = {}
 	for node in nodes do
@@ -141,7 +139,10 @@ local function refresh()
 		local color = if own then LOOK.Color else others[id]
 		local position = positionOf(node)
 		if color and position and node:IsDescendantOf(workspace) then
-			table.insert(list, { node = node, distance = (position - origin).Magnitude, own = own, color = color })
+			local distance = (position - origin).Magnitude
+			if own or distance <= teammateRange then
+				table.insert(list, { node = node, distance = distance, own = own, color = color })
+			end
 		end
 	end
 	-- Việc của mình trước, để việc người khác không chiếm hết Highlight; rồi tới gần trước xa sau

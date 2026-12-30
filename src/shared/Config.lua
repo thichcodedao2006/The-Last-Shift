@@ -115,7 +115,9 @@ Config.Task = {
 
 Config.Sanity = {
 	Max = 100,
-	DarkDrainEverySeconds = 25,   -- ở chỗ tối, tắt đèn: −1 mỗi 25 giây
+	-- (Tiến 30/12) Trong ca thì cứ bấy nhiêu giây −1, dù chỗ sáng hay tối (trước: chỉ ở chỗ tối, tắt đèn, 25 giây).
+	-- Ca dài 15–20 phút mất 60–80, làm task hồi 40–60; bị bắt một lần (−25) và vài lần hù (−5) thì cuối ca còn chừng 40
+	DrainEverySeconds = 15,       -- ✻
 	LockerGraceSeconds = 20,      -- trong tủ quá 20 giây thì bắt đầu trừ
 	LockerDrainPerSecond = 1,     -- tạm
 	TaskFinisherGain = 15,        -- người làm bước cuối của task
@@ -256,7 +258,7 @@ Config.Items = {
 -- Ví dụ thắng Đêm 1 với 6 task: 6 × 40 + 100 = 340 lương, đủ mua 2–3 món.
 Config.Shop = {
 	CounterRange = 14,      -- stud: phải đứng gần quầy QuayMuaDo mới mua/trả được
-	PayPerTask = 40,        -- ✻ mỗi task cả đội làm xong, mọi người trong đêm được bấy nhiêu
+	PayPerTask = 40,        -- ✻ mỗi task tự mình làm xong được bấy nhiêu (Tiến 30/12; trước: trả theo task của cả đội)
 	WinBonus = 100,         -- ✻ thắng đêm cộng thêm; thua chỉ nhận phần task
 	-- Thắng boss (Đêm 2) cộng thêm đủ tiền mua 2 món đắt nhất shop (tính từ Config.Items.Price, PayrollService)
 	GiveWaitSeconds = 10,   -- đầu đêm chờ dữ liệu người chơi tối đa bấy nhiêu giây rồi mới phát đồ
@@ -1132,6 +1134,7 @@ Config.Interaction = {
 
 Config.TaskHighlight = {
 	SeeThroughRange = 60, -- stud: node có Attribute VienXuyenTuong = true thì viền vàng thấy xuyên tường trong bán kính này
+	TeammateScale = 0.6, -- viền hồng của việc đồng đội đang cầm chỉ hiện trong SeeThroughRange × số này (60 × 0,6 = 36 stud)
 }
 
 Config.Door = {
@@ -1154,6 +1157,8 @@ Config.Minimap = {
 
 -- Nhạc nền ambience theo đêm, quái ở gần, trận boss và lobby (Presentation/AmbienceMusic, LobbyAudio)
 Config.Music = {
+	Volume = 0.3, -- (Tiến 30/12) nhân vào mọi bài nhạc nền, cả sảnh; tiếng hù và tiếng động không đổi
+
 	LobbyFadeInSeconds = 2, -- lobby: mờ vào êm
 	LobbyFadeOutSeconds = 1.2, -- lobby: nhỏ dần khi xe khởi hành sang đêm
 
@@ -1224,12 +1229,13 @@ Config.Story = {
 -- Nam chốt lại 17/12 (khó hơn). ✻ là số đề xuất, chỉnh sau playtest. Bảng 4 số là theo số người vào trận 1 / 2 / 3 / 4.
 Config.Boss = {
 	FightSeconds = 240,             -- ✻ đồng hồ trận 4:00 (3:00 → 5:00, Nam 19/12; 5:00 → 4:00, góp ý 20/12; 4:00 → 4:30, 21/12; 4:30 → 4:00, Tiến 29/12)
-	GuideSeconds = 12,              -- ✻ lượt đầu: bảng cách chơi hiện bấy nhiêu giây, xong đồng hồ trận và lịch cắt đèn mới chạy
+	GuideSeconds = 25,              -- ✻ lượt đầu: bảng cách chơi hiện bấy nhiêu giây, xong đồng hồ trận và lịch cắt đèn mới chạy
 	MaxAttempts = 2,                -- lượt đầu + đánh lại 1 lần (Nam chốt 17/12)
 	RetryDelaySeconds = 5,          -- thua lượt đầu: chờ bấy nhiêu giây rồi đưa cả nhóm về cửa đánh lại
 	TickSeconds = 0.1,
 	SanityFloor = 25,               -- trong trận sanity không xuống dưới mức này: không ai chết hẳn
 	LightRadius = 22,               -- ✻ stud: bán kính vùng sáng mỗi đèn (ngang), Shade không vào
+	SwitchGlowRange = 20,           -- ✻ stud: đến gần hộp cầu dao bấy nhiêu thì viền của hộp mới hiện (BossHUD, Tiến 30/12)
 
 	UniformsNeed = { 3, 5, 7, 10 }, -- ✻ tổng số bộ cả nhóm phải mang, theo số người trong trận 1–4 (cũ 3 bộ mỗi người, Tiến 29/12)
 	MaxCarry = 3,                   -- mỗi người mang tối đa bấy nhiêu bộ (MaxCarry × số người phải >= UniformsNeed)
@@ -1261,13 +1267,13 @@ Config.Boss = {
 	WarnBlinkPerSecond = 1.6,       -- đèn sắp bị cắt chớp chậm
 	CutCount = { 1, 1, 2, 2 },      -- ✻ (cũ { 2, 2, 3, 4 }, dễ hơn 29/12) số đèn bị cắt mỗi đợt (sảnh gấp đôi, 11 đèn có cầu dao)
 	-- Vùng sáng (góp ý 20/12, thay cầu dao bật tắt): mỗi đèn có cầu dao là một vùng, thanh tiến độ 0–1. Giữ E vặn
-	-- thì thanh lên; thả ra thì thanh tụt chậm. Thanh từ ZoneLitAt trở lên thì vùng sáng. Đợt cắt đèn: vùng tắt ngay,
-	-- thanh tụt về 0 trong ZoneCutDrainSeconds. Thắng = mọi người đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
+	-- thì thanh lên; thả ra thì thanh giữ nguyên (Tiến 30/12, trước đó tụt chậm). Thanh từ ZoneLitAt trở lên thì vùng
+	-- sáng và sáng luôn. Đợt cắt đèn chỉ tắt tạm CutOffSeconds rồi tự sáng lại; bị Shade ăn thì mới phải vặn lại từ
+	-- đầu. Mở cổng = cả nhóm đủ quân trang + cùng lúc đủ ZonesToWin vùng sáng
 	SwitchHoldSeconds = { 4, 5, 6, 6 }, -- ✻ giây vặn thanh từ 0 lên đầy (cũ { 6, 8, 10, 10 }, dễ hơn 29/12)
 	ZonesToWin = { 2, 4, 5, 6 },    -- ✻ số vùng phải sáng cùng lúc để mở cổng, theo số người 1–4 (Tiến 30/12; trước đó { 3, 4, 5, 6 }, và { 2, 3, 3, 4 } hôm 29/12 dễ quá)
 	ZoneLitAt = 0.7,                -- thanh từ mức này trở lên thì vùng có đèn
-	ZoneDrainSeconds = { 360, 300, 240, 240 }, -- ✻ không ai vặn: thanh tụt từ đầy về 0 mất bấy nhiêu giây, theo nấc Shade 0–3 (nấc 0: đầy → tắt ≈ 108 giây)
-	ZoneCutDrainSeconds = 5,        -- ✻ đợt cắt đèn: thanh về 0 trong bấy nhiêu giây
+	GateSafeDepth = 1.5,            -- ✻ stud: bước qua cửa chắn của cổng đang mở bấy nhiêu là thoát (Tiến 30/12)
 	SelfReviveSeconds = { 15, 20, 30, 30 }, -- ✻ nằm bò tự đứng dậy sau bấy nhiêu giây
 	DarkPointSpacing = 6,           -- stud: lưới điểm lượn của Shade trên sàn sảnh boss
 	ShadeWanderRatio = 0.55,        -- ✻ lượn = 55% tốc độ đuổi
@@ -1277,9 +1283,11 @@ Config.Boss = {
 	-- Càng gần mở cổng thì trận càng khó (Tiến 30/12; trước đó nấc chỉ tính theo số bộ, và mọi nấc chậm hơn người chạy).
 	-- Tiến độ = trung bình của (số bộ cả nhóm đang mang / số bộ cần) và (số vùng đang sáng / số vùng cần).
 	-- Nấc 0 lúc đầu, nấc 1 từ 1/3 tiến độ, nấc 2 từ 2/3, nấc 3 khi cổng mở; mất bộ hay mất đèn thì xuống nấc.
-	-- Mỗi nấc: Shade nhanh hơn (Config.Shade_<nấc>), nhìn xa hơn, ăn đèn nhanh hơn, đèn tụt nhanh hơn, thêm đồ bị ám.
+	-- Nấc 0–2: Shade nhanh dần (Config.Shade_<nấc>), nhìn xa hơn, ăn đèn nhanh hơn, thêm đồ bị ám. Nấc 3: chậm lại nhưng không sợ sáng.
 	-- Người chơi chạy 22 / 21 / 20 / 19 stud/giây khi mang 0 / 1 / 2 / 3 bộ.
-	ShadeSpeed = { 18.7, 19.6, 20.4, 21 }, -- ✻ stud/giây lúc đuổi, theo nấc (bản khó cũ 20 / 21,6 / 21,4 / 21,1; bản 29/12 18,7 / 19,3 / 19 / 18,6)
+	-- Nấc cuối (cổng mở) Shade đi xuyên được vùng sáng nên phải chậm hơn người mang 3 bộ (19), không thì hết đường thoát
+	-- (Tiến 30/12, cũ 21). MonsterAI còn nhân tối đa 1,023 khi đã xong hết task (Monster.TaskScaling): 17 → 17,4
+	ShadeSpeed = { 18.7, 19.6, 20.4, 17 }, -- ✻ stud/giây lúc đuổi, theo nấc (bản khó cũ 20 / 21,6 / 21,4 / 21,1; bản 29/12 18,7 / 19,3 / 19 / 18,6)
 	-- Hù từ xa (Nam 20/12): người trong tầm này (và Shade thấy được) là khoá người + hù ngay. Clip Hù (Shade_Hu) lao
 	-- ~10 stud tới trước (Shade phóng to ×1,15 ngày 20/12, cao 7,5; trước là 8,7), nên tầm 12 thì mặt Shade dừng
 	-- cách mắt người bị bắt ~2 stud (vừa khung hình)

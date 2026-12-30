@@ -10,6 +10,9 @@
 --   - Giữa màn hình: bảng cách chơi (đầu lượt 1, BossState.GuideUntil), hết giờ / đánh lại, kết quả.
 --   - Viền gói quân trang trong tầm OUTLINE_RANGE (khi mình còn mang được thêm).
 --   - Thanh tiến độ vùng sáng nổi trên mỗi cầu dao (tag BossSwitch, Attribute BossCharge), vạch ở ZoneLitAt.
+--   - Viền sáng quanh hộp cầu dao (Tiến 30/12, thay bóng đèn treo): chưa vặn thì viền mảnh, đang sáng thì vàng đậm, sắp
+--     bị cắt thì chớp, đang bị cắt thì đỏ. Khuất sau vật khác thì không thấy.
+--   - Đã qua cổng (Player.BossOut): báo đã thoát và đang chờ mấy người.
 --   - Trong trận tắt phím R/J (sổ nhiệm vụ) và M/Tab (sơ đồ), ẩn 2 nút R, M bên phải màn hình.
 -- Chữ cùng kiểu HUD/Clock, HUD/Sanity: Special Elite, màu giấy cũ, viền mờ, bóng đổ lệch (2, 3).
 local CollectionService = game:GetService("CollectionService")
@@ -43,6 +46,13 @@ local MIN_SCALE, MAX_SCALE = 0.5, 1.4 -- HUD/Hotbar LOOK.MinScale, HUD/Util.MaxS
 local HOTBAR_SCALE = 1.5 -- HUD/Hotbar LOOK.Scale: thanh túi đồ phóng thêm bấy nhiêu lần
 
 local BAR_RANGE = 60 -- stud: thanh vùng sáng trên cầu dao hiện trong tầm này
+-- Viền hộp cầu dao theo trạng thái vùng: độ trong của viền và của phần tô
+local SWITCH_LOOK = {
+	Idle = { Color = LAMP, Outline = 0.35, Fill = 0.9 },
+	Lit = { Color = Color3.fromRGB(255, 214, 110), Outline = 0, Fill = 0.45 },
+	Cut = { Color = RED, Outline = 0.1, Fill = 0.6 },
+}
+local WARN_BLINKS = 3 -- lần chớp mỗi giây khi vùng sắp bị cắt
 
 local LOCKED_ACTIONS = { "TaskList", "Map" } -- InputAction trong PlayerGui.PlayerActions (Player/Input)
 
@@ -226,6 +236,61 @@ local function addBar(switch: Instance)
 	end)
 end
 
+-- Viền hộp cầu dao: thanh `bars` có cho cầu dao nào thì cầu dao đó có viền, chỉ hiện khi mình đứng trong SwitchGlowRange
+local glows: { [BasePart]: Highlight } = {}
+local function hasId(ids: any, id: any): boolean
+	if type(ids) ~= "string" then
+		return false
+	end
+	for found in string.gmatch(ids, "[^,%s]+") do
+		if found == tostring(id) then
+			return true
+		end
+	end
+	return false
+end
+
+local function updateGlows(show: boolean, state: Instance)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local here = if root and root:IsA("BasePart") then root.Position else nil
+	for switch, glow in glows do
+		if switch.Parent == nil then
+			glow:Destroy()
+			glows[switch] = nil
+		else
+			glow.Enabled = show and here ~= nil and (switch.Position - here).Magnitude <= Config.Boss.SwitchGlowRange
+		end
+	end
+	if not show then
+		return
+	end
+	local cutOff, cutWarn = state:GetAttribute("CutOff"), state:GetAttribute("CutWarn")
+	for switch in bars do
+		local glow = glows[switch]
+		if glow == nil then
+			glow = Instance.new("Highlight")
+			glow.Name = "BossSwitchGlow"
+			glow.Adornee = switch
+			glow.DepthMode = Enum.HighlightDepthMode.Occluded
+			glow.Enabled = false -- khung hình sau mới xét khoảng cách
+			glow.Parent = switch
+			glows[switch] = glow
+		end
+		local id = switch:GetAttribute("BossSwitch")
+		local charge = switch:GetAttribute("BossCharge")
+		local lit = typeof(charge) == "number" and charge >= Config.Boss.ZoneLitAt
+		local look = if hasId(cutOff, id) then SWITCH_LOOK.Cut elseif lit then SWITCH_LOOK.Lit else SWITCH_LOOK.Idle
+		if hasId(cutWarn, id) and math.floor(os.clock() * WARN_BLINKS * 2) % 2 == 0 then
+			look = SWITCH_LOOK.Cut
+		end
+		glow.OutlineColor = look.Color
+		glow.FillColor = look.Color
+		glow.OutlineTransparency = look.Outline
+		glow.FillTransparency = look.Fill
+	end
+end
+
 function BossHUD.Start()
 	for _, switch in CollectionService:GetTagged("BossSwitch") do
 		addBar(switch)
@@ -302,7 +367,7 @@ function BossHUD.Start()
 		set(guideLines[1], "HOW TO SURVIVE", INK)
 		set(guideLines[2], `1. Collect {need} uniforms as a team. {hold} to take one.`, INK)
 		set(guideLines[3], `2. {hold} at the breakers. Keep {zonesNeed} lights on at once.`, INK)
-		set(guideLines[4], "3. The gates open. Leave together through the same gate.", INK)
+		set(guideLines[4], "3. The gates open. Get out through either one. It can't follow you.", INK)
 		set(guideLines[5], "The Shade hunts in the dark. If a shelf shakes, look away.", RED)
 		set(guideLines[6], `The clock starts in {math.ceil(seconds)}s`, LAMP)
 	end
@@ -364,11 +429,13 @@ function BossHUD.Start()
 		local maxCarry = state:GetAttribute("MaxCarry") or 3
 		local teamDone = (state:GetAttribute("Got") or 0) >= (state:GetAttribute("Need") or 0)
 		local carrying = player:GetAttribute("BossCarry") or 0
+		local out = player:GetAttribute("BossOut") == true -- đã qua cổng, đang chờ người còn trong sảnh
 		setLocked(inFight)
 		for _, board in bars do
-			board.Enabled = inFight
+			board.Enabled = inFight and not out
 		end
-		updateOutlines(inFight and phase == "Fight" and carrying < maxCarry and not teamDone)
+		updateGlows(inFight and phase == "Fight" and not out, state)
+		updateOutlines(inFight and phase == "Fight" and not out and carrying < maxCarry and not teamDone)
 		gui.Enabled = inFight or showResult
 		if not gui.Enabled then
 			guide.Visible = false
@@ -408,23 +475,27 @@ function BossHUD.Start()
 		-- Dòng báo dưới đồng hồ: cắt đèn, mở cổng; dòng trống thì dòng sau dồn lên
 		local messages: { { text: string, color: Color3 } } = {}
 		local phaseAt = state:GetAttribute("ShadePhaseAt") or 0
-		if phaseAt > 0 and now - phaseAt < PHASE_NOTICE_SECONDS then
+		local outCount = state:GetAttribute("Out") or 0
+		local total = state:GetAttribute("Players") or 1
+		if out then
+			table.insert(messages, { text = "You made it out. It can't reach you here.", color = OLIVE })
+		elseif phaseAt > 0 and now - phaseAt < PHASE_NOTICE_SECONDS then
 			local text = if escape then "It no longer fears the light." else "The closer you get, the harder it hunts."
 			table.insert(messages, { text = text, color = RED })
 		end
 		local warnCount = lights(state:GetAttribute("CutWarn") or "")
 		local offCount = lights(state:GetAttribute("CutOff") or "")
-		if offCount > 0 then
+		if offCount > 0 and not out then
 			local back = math.ceil((state:GetAttribute("CutOffUntil") or now) - now)
 			local what = if offCount == 1 then "A light is out" else `{offCount} lights are out`
 			table.insert(messages, { text = `{what}, back on in {back}s`, color = RED })
-		elseif warnCount > 0 then
+		elseif warnCount > 0 and not out then
 			local at = math.ceil((state:GetAttribute("CutWarnAt") or now) - now)
 			local what = if warnCount == 1 then "A light goes out" else `{warnCount} lights go out`
 			table.insert(messages, { text = `{what} in {at}s`, color = LAMP })
 		end
-		if escape then
-			table.insert(messages, { text = "All uniforms collected. Leave together through one door.", color = OLIVE })
+		if escape and not out then
+			table.insert(messages, { text = "The gates are open. You're safe once you're through.", color = OLIVE })
 		end
 		for i, l in notices do
 			local m = messages[i]
@@ -440,8 +511,11 @@ function BossHUD.Start()
 			`Uniforms {got}/{need}  ·  Lights {zonesLit}/{zonesNeed}`
 				.. (if maxAttempts > 1 then `  ·  Attempt {attempt}/{maxAttempts}` else "")
 		)
-		if escape then
-			set(mine, "Get to the same door as everyone else.", OLIVE)
+		if out then
+			set(mine, `Waiting for the others. {outCount}/{total} are out.`, OLIVE)
+		elseif escape then
+			local others = if outCount > 0 then ` {outCount}/{total} are out.` else ""
+			set(mine, "Run for either gate." .. others, OLIVE)
 		elseif got >= need and zonesLit < zonesNeed then
 			set(mine, `Now the breakers: hold until {zonesNeed} lights are on at once.`, LAMP)
 		elseif carrying >= maxCarry then

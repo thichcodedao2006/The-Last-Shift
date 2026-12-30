@@ -51,7 +51,7 @@ function LobbyAudio.Start()
 	local group = def.Group or "Music"
 	local groupVol = AudioDefs.GroupVolumes[group] or 1
 	local masterVol = AudioDefs.GroupVolumes.Master or 1
-	local baseVolume = (def.Volume or 1) * groupVol * masterVol
+	local baseVolume = (def.Volume or 1) * groupVol * masterVol * Config.Music.Volume
 
 	local audioPlayer = Instance.new("AudioPlayer")
 	audioPlayer.Name = `Lobby_{id}`

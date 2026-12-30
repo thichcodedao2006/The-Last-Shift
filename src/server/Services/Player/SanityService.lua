@@ -2,8 +2,8 @@
 -- Server giữ số sanity thật, ghi Attribute Sanity và MaxSanity lên Player (HUD chỉ đọc).
 --   Change(p, delta, reason): mọi nguồn cộng trừ đi qua đây; về 0 thì PlayerState → Dead và phát Died.
 --   Nguồn service này tự lo (B5.2, B5.3):
---     - Chỗ tối, tắt đèn: −1 mỗi DarkDrainEverySeconds liên tục (ra chỗ sáng hoặc bật đèn thì đếm lại).
---       Chỉ tính khi State = Alive: đang trốn, nằm bò hoặc ở khu an toàn thì không tính.
+--     - Trong ca (Phase = Night): −1 mỗi DrainEverySeconds, dù chỗ sáng hay tối, kể cả đang trốn (Tiến 30/12).
+--       Nằm bò (Knockdown tự trừ), ở khu an toàn, hoặc ngoài ca (chờ vào ca, trận boss, hết đêm) thì ngừng đếm.
 --     - Trong tủ (Locker, đã khuất): quá LockerGraceSeconds thì −LockerDrainPerSecond mỗi giây.
 --     - Xong task: +TaskFinisherGain cho người làm bước cuối, +TaskHelperGain cho người giúp.
 --     - Khu an toàn: +1 mỗi SafeZoneGainEverySeconds tới SafeZoneCap; trên mốc đó thì giữ nguyên.
@@ -27,7 +27,7 @@ local TICK_SECONDS = 0.25 -- nhịp kiểm tra các nguồn theo thời gian
 type Track = {
 	value: number,
 	max: number,
-	darkTime: number, -- giây liên tục ở chỗ tối không đèn, chưa đổi thành −1
+	drainTime: number, -- giây trong ca, chưa đổi thành −1
 	safeTime: number, -- giây ở khu an toàn, chưa đổi thành +1
 	lockerSince: number?, -- os.clock() lúc khuất trong tủ; nil khi không ở tủ
 	lockerDebt: number, -- phần lẻ của lượng trừ trong tủ, đủ 1 thì trừ
@@ -37,10 +37,12 @@ local services: { [string]: any } = {}
 local tracks: { [Player]: Track } = {}
 local watch = false -- /debug sanity watch: in mỗi lần sanity đổi
 
-local function rootOf(p: Player): BasePart?
-	local character = p.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	return if root and root:IsA("BasePart") then root else nil
+-- Đang trong ca: Phase = Night và hết đếm ngược đầu ca (như bảng giao ca, Night/TaskClaim)
+local function inShift(): boolean
+	local nightState = ReplicatedStorage:FindFirstChild("NightState")
+	return nightState ~= nil
+		and nightState:GetAttribute("Phase") == "Night"
+		and nightState:GetAttribute("StartAt") == nil
 end
 
 local function maxOf(p: Player): number
@@ -106,7 +108,7 @@ function SanityService.Reset(p: Player)
 	local track: Track = {
 		value = max,
 		max = max,
-		darkTime = 0,
+		drainTime = 0,
 		safeTime = 0,
 		lockerSince = nil,
 		lockerDebt = 0,
@@ -165,19 +167,8 @@ local function tick(p: Player, track: Track, dt: number, now: number)
 		end
 	end
 
-	if state ~= "Alive" then
-		track.darkTime = 0
-		track.safeTime = 0
-		return
-	end
-	local root = rootOf(p)
-	if root == nil then
-		return
-	end
-
 	-- Khu an toàn: hồi tới SafeZoneCap
-	if p:GetAttribute("InSafeZone") == true then
-		track.darkTime = 0
+	if state == "Alive" and p:GetAttribute("InSafeZone") == true then
 		if track.value < cfg.SafeZoneCap then
 			track.safeTime += dt
 			if track.safeTime >= cfg.SafeZoneGainEverySeconds then
@@ -191,15 +182,13 @@ local function tick(p: Player, track: Track, dt: number, now: number)
 	end
 	track.safeTime = 0
 
-	-- Chỗ tối, tắt đèn
-	if not services.LightingService.IsLit(root.Position) and not services.FlashlightService.IsOn(p) then
-		track.darkTime += dt
-		if track.darkTime >= cfg.DarkDrainEverySeconds then
-			track.darkTime -= cfg.DarkDrainEverySeconds
-			SanityService.Change(p, -1, "dark")
+	-- Trong ca: trừ đều, chỗ sáng cũng trừ
+	if (state == "Alive" or state == "Hiding") and inShift() then
+		track.drainTime += dt
+		if track.drainTime >= cfg.DrainEverySeconds then
+			track.drainTime -= cfg.DrainEverySeconds
+			SanityService.Change(p, -1, "shift")
 		end
-	else
-		track.darkTime = 0
 	end
 end
 
@@ -242,7 +231,7 @@ local function sanityCommand(caller: Player, action: string?, arg: string?, who:
 			local locker = if track.lockerSince then string.format("%.0fs", now - track.lockerSince) else "—"
 			print(
 				`[Debug] {p.Name}: {track.value}/{track.max} · {SanityService.TierOf(track.value)}`
-					.. ` · tối {string.format("%.1f", track.darkTime)}s · an toàn {string.format("%.1f", track.safeTime)}s`
+					.. ` · chờ trừ {string.format("%.1f", track.drainTime)}s · an toàn {string.format("%.1f", track.safeTime)}s`
 					.. ` · tủ {locker}`
 			)
 		end

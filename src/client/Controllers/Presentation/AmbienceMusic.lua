@@ -234,7 +234,7 @@ local function stepAudio(dt: number, now: number, desired: Mode, night: number)
 
 		if fadingOut then
 			level = math.max(0, level - dt / fadeOutSeconds)
-			handle:SetVolume(level)
+			handle:SetVolume(level * M.Volume)
 			if level <= 0 then
 				handle:Stop()
 				clearSlot(now, false)
@@ -244,7 +244,7 @@ local function stepAudio(dt: number, now: number, desired: Mode, night: number)
 		elseif handle:IsPlaying() and level < 1 then
 			-- Chỉ bắt đầu tăng âm lượng khi file đã tải xong và bắt đầu chạy để mờ vào mượt từ 0
 			level = math.min(1, level + dt / fadeInSeconds)
-			handle:SetVolume(level)
+			handle:SetVolume(level * M.Volume)
 		end
 		return
 	end
